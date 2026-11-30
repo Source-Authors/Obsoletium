@@ -277,8 +277,8 @@ void RemoveDuplicatedGameParameters( ICommandLine *command_line )
 	{
 		if ( V_strieq( command_line->GetParm( i ), "-game" ) )
 		{
-			Q_snprintf( last_game_arg, sizeof( last_game_arg ), "\"%s\"",
-			            command_line->GetParm( i + 1 ) );
+			V_sprintf_safe( last_game_arg, "\"%s\"",
+			                command_line->GetParm( i + 1 ) );
 
 			++game_args_count;
 			++i;

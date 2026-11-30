@@ -187,9 +187,9 @@ void ResourceListing::CollateFiles( const char *pchResListFilename )
 
 	for ( auto &wi : work_items_ )
 	{
-		Q_snprintf( fn, sizeof( fn ), R"(%s\%s\%s\%s)", full_game_path_.String(),
-		            working_dir_.String(), wi.m_sSubDir.String(),
-		            pchResListFilename );
+		V_sprintf_safe( fn, R"(%s\%s\%s\%s)", full_game_path_.String(),
+		                working_dir_.String(), wi.m_sSubDir.String(),
+		                pchResListFilename );
 
 		vecReslists.AddToTail( fn );
 	}
@@ -215,8 +215,8 @@ void ResourceListing::Init( const char *pchBaseDir, const char *pchGameDir )
 	game_dir_ = pchGameDir;
 
 	char path[MAX_PATH];
-	Q_snprintf( path, sizeof( path ), "%s/%s", base_dir_.String(),
-	            game_dir_.String() );
+	V_sprintf_safe( path, "%s/%s", base_dir_.String(),
+	                game_dir_.String() );
 	Q_FixSlashes( path );
 	Q_strlower( path );
 	full_game_path_ = path;
@@ -309,8 +309,8 @@ void ResourceListing::SetupCommandLine()
 			// Prepare stuff
 			// Reset command line based on current state
 			char szCmd[512];
-			Q_snprintf( szCmd, sizeof( szCmd ), "%s -reslistdir %s -rebuildaudio",
-			            original_command_line_.String(), final_dir_.String() );
+			V_sprintf_safe( szCmd, "%s -reslistdir %s -rebuildaudio",
+			                original_command_line_.String(), final_dir_.String() );
 
 			Warning( "Caches:  Setting command line:\n'%s'\n", szCmd );
 
@@ -370,7 +370,7 @@ void ResourceListing::LoadMapList( const char               *pchGameDir,
                                    const char               *pchMapFile )
 {
 	char fullpath[512];
-	Q_snprintf( fullpath, sizeof( fullpath ), "%s/%s", pchGameDir, pchMapFile );
+	V_sprintf_safe( fullpath, "%s/%s", pchGameDir, pchMapFile );
 
 	// Load them in
 	CUtlBuffer buf( (intp)0, 0, CUtlBuffer::TEXT_BUFFER );
@@ -413,7 +413,7 @@ bool ResourceListing::InitCommandFile( const char *pchGameDir,
 	}
 
 	char fullpath[512];
-	Q_snprintf( fullpath, sizeof( fullpath ), "%s/%s", pchGameDir, pchCommandFile );
+	V_sprintf_safe( fullpath, "%s/%s", pchGameDir, pchCommandFile );
 
 	CUtlBuffer buf;
 	if ( !file_system_->ReadFile( fullpath, "GAME", buf ) )
