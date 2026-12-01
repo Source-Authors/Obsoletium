@@ -47,7 +47,8 @@ $Configuration
 		$TreatWarningsAsErrors				"No (/WX-)"
 
 		// Defines to differentiate 32 from 64 bit builds
-		$PreprocessorDefinitions			"$BASE;COMPILER_MSVC;COMPILER_MSVC64;PLATFORM_64BITS;WIN64;_WIN64" [$WIN64]
+		// dimhotepus: ARM64 is 64 bit Windows too (_WIN64 is defined by the compiler there as well).
+		$PreprocessorDefinitions			"$BASE;COMPILER_MSVC;COMPILER_MSVC64;PLATFORM_64BITS;WIN64;_WIN64" [$WIN64 || $WINARM64]
 		$PreprocessorDefinitions			"$BASE;COMPILER_MSVC;COMPILER_MSVC32" [$WIN32]
 
 		// dimhotepus: Enable CFG by default.

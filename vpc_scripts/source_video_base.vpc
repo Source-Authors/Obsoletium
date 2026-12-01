@@ -24,7 +24,8 @@
 // 2) Uncomment the following $macro line out to enable Quicktime (and AVI and WMV) playback of videos and
 //     - the Quicktime file override ( the Quicktime .mov is played if present even if a .bnk, .avi or .wmv file was specified )
 
-$Conditional GL "1" [!$DEDICATED && !$WIN32 && !$WIN64]
+// dimhotepus: Not on Windows ARM64 either.
+$Conditional GL "1" [!$DEDICATED && !$WIN32 && !$WIN64 && !$WINARM64]
 // If we're using OpenGL, we're implicitly using SDL.
 $Macro SDL "1" [$GL && !$DEDICATED]
 

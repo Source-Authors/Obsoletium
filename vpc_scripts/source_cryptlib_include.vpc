@@ -49,5 +49,15 @@ $Project
 		{
 			$Configuration "Release" { $ExcludedFromBuild "Yes" }
 		}
+
+		// dimhotepus: ARM64 build of cryptlib, same $(Platform)\Output layout.
+		$File "$SRCDIR/thirdparty/cryptopp/ARM64/Output/Release/cryptlib.lib" [$WINARM64]
+		{
+			$Configuration "Debug" 	{ $ExcludedFromBuild "Yes" }
+		}
+		$File "$SRCDIR/thirdparty/cryptopp/ARM64/Output/Debug/cryptlib.lib" [$WINARM64]
+		{
+			$Configuration "Release" { $ExcludedFromBuild "Yes" }
+		}
 	}
 }

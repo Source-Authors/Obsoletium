@@ -35,7 +35,8 @@ $Configuration
 
 	$Compiler [$WIN32]
 	{
-		$EnableEnhancedInstructionSet		"Streaming SIMD Extensions 2 (/arch:SSE2)"
+		// dimhotepus: SSE2 is x86 only, ARM64 compilers reject /arch:SSE2.
+		$EnableEnhancedInstructionSet		"Streaming SIMD Extensions 2 (/arch:SSE2)"	[!$ARM64]
 	}
 	
 	$PreBuildEvent

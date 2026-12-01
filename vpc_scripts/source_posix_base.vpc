@@ -46,12 +46,15 @@ $Configuration
 		$PreprocessorDefinitions		"$BASE;_OSX;OSX;_DARWIN_UNLIMITED_SELECT;FD_SETSIZE=10240;" [$OSXALL]
 		$PreprocessorDefinitions		"$BASE;OVERRIDE_V_DEFINES"	  [$OSXALL]						
 		$PreprocessorDefinitions		"$BASE;_LINUX;LINUX;" [$LINUXALL]
-		$PreprocessorDefinitions		"$BASE;PLATFORM_64BITS" [$LINUX64]
+		// dimhotepus: ARM64 platforms are 64 bit too.
+		$PreprocessorDefinitions		"$BASE;PLATFORM_64BITS" [$LINUX64 || $LINUXARM64]
 		$SymbolVisibility				"hidden" 					[$POSIX]
 		$PreprocessorDefinitions		"$BASE;POSIX;_POSIX"		[$POSIX]
 
-		$PreprocessorDefinitions		"$BASE;PLATFORM_64BITS"		[$OSX64]
+		$PreprocessorDefinitions		"$BASE;PLATFORM_64BITS"		[$OSX64 || $OSXARM64]
 		$GCC_ExtraCompilerFlags			"$BASE -arch x86_64"		[$OSX64]
+		// dimhotepus: Apple silicon.
+		$GCC_ExtraCompilerFlags			"$BASE -arch arm64"			[$OSXARM64]
 
 		$Create/UsePCHThroughFile	"stdafx.h"
 	}
@@ -59,6 +62,7 @@ $Configuration
 	$Linker
 	{
 		$GCC_ExtraLinkerFlags			"$BASE -arch x86_64"		[$OSX64]
+		$GCC_ExtraLinkerFlags			"$BASE -arch arm64"			[$OSXARM64]
 	}
 
 }

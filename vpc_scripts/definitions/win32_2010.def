@@ -803,9 +803,11 @@
 			{
 				"Not Set"								"NotSet"
 				"MachineARM (/MACHINE:ARM)"				"MachineARM"
+				// dimhotepus: ARM64 targets (WINARM64).
+				"MachineARM64 (/MACHINE:ARM64)"			"MachineARM64"
 				"MachineEBC (/MACHINE:EBC)"				"MachineEBC"
 				"MachineIA64 (/MACHINE:IA64)"			"MachineIA64"
-				"MachineMIPS (/MACHINE:MIPS)"			"MachineIA64"
+				"MachineMIPS (/MACHINE:MIPS)"			"MachineMIPS"
 				"MachineMIPS16 (/MACHINE:MIPS16)"		"MachineMIPS16"
 				"MachineMIPSFPU (/MACHINE:MIPSFPU)"		"MachineMIPSFPU"
 				"MachineMIPSFPU16 (/MACHINE:MIPSFPU16)"	"MachineMIPSFPU16"
@@ -1382,9 +1384,11 @@
 			{
 				"Not Set"								"NotSet"
 				"MachineARM (/MACHINE:ARM)"				"MachineARM"
+				// dimhotepus: ARM64 targets (WINARM64).
+				"MachineARM64 (/MACHINE:ARM64)"			"MachineARM64"
 				"MachineEBC (/MACHINE:EBC)"				"MachineEBC"
 				"MachineIA64 (/MACHINE:IA64)"			"MachineIA64"
-				"MachineMIPS (/MACHINE:MIPS)"			"MachineIA64"
+				"MachineMIPS (/MACHINE:MIPS)"			"MachineMIPS"
 				"MachineMIPS16 (/MACHINE:MIPS16)"		"MachineMIPS16"
 				"MachineMIPSFPU (/MACHINE:MIPSFPU)"		"MachineMIPSFPU"
 				"MachineMIPSFPU16 (/MACHINE:MIPSFPU16)"	"MachineMIPSFPU16"

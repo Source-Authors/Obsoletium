@@ -37,19 +37,22 @@ $Configuration
 
 	$Compiler [$WIN32]
 	{
-		$EnableEnhancedInstructionSet		"Streaming SIMD Extensions 2 (/arch:SSE2)"
+		// dimhotepus: SSE2 is x86 only, ARM64 compilers reject /arch:SSE2.
+		$EnableEnhancedInstructionSet		"Streaming SIMD Extensions 2 (/arch:SSE2)"	[!$ARM64]
 	}
 	
 	$Linker
 	{
 		$TargetMachine						"MachineX86 (/MACHINE:X86)"	[$WIN32]
 		$TargetMachine						"MachineX64 (/MACHINE:X64)"	[$WIN64]
+		// dimhotepus: ARM64 targets.
+		$TargetMachine						"MachineARM64 (/MACHINE:ARM64)"	[$WINARM64]
 		// dimhotepus: Hardening build.
 		$TreatLinkerWarningsAsErrors		True
 		// dimhotepus: Hardening runtime.
 		$RandomizedBaseAddress				True
 		// dimhotepus: Hardening runtime. Requires /LARGEADDRESSAWARE and /DYNAMICBASE
-		$AdditionalOptions					"$BASE /HIGHENTROPYVA"	[$WIN64]
+		$AdditionalOptions					"$BASE /HIGHENTROPYVA"	[$WIN64 || $WINARM64]
 		// Suppress this pointless warning using the undocumented /ignore linker switch
 		// schemalib.lib(schemaclassinfo.obj) : warning LNK4221: This object file does not define any previously undefined public symbols, so it will not be used by any link operation that consumes this library
 		// $AdditionalOptions				"$BASE /ignore:4221"

@@ -41,19 +41,22 @@ $Configuration
 
 	$Compiler [$WIN32]
 	{
-		$EnableEnhancedInstructionSet		"Streaming SIMD Extensions 2 (/arch:SSE2)"
+		// dimhotepus: SSE2 is x86 only, ARM64 compilers reject /arch:SSE2.
+		$EnableEnhancedInstructionSet		"Streaming SIMD Extensions 2 (/arch:SSE2)"	[!$ARM64]
 	}
 	
 	$Linker
 	{
 		$TargetMachine						"MachineX86 (/MACHINE:X86)"	[$WIN32]
 		$TargetMachine						"MachineX64 (/MACHINE:X64)"	[$WIN64]
+		// dimhotepus: ARM64 targets.
+		$TargetMachine						"MachineARM64 (/MACHINE:ARM64)"	[$WINARM64]
 		// dimhotepus: Hardening build.
 		$TreatLinkerWarningsAsErrors		True
 		// dimhotepus: Hardening runtime.
 		$RandomizedBaseAddress				True
 		// dimhotepus: Hardening runtime. Requires /LARGEADDRESSAWARE and /DYNAMICBASE
-		$AdditionalOptions					"$BASE /HIGHENTROPYVA"	[$WIN64]
+		$AdditionalOptions					"$BASE /HIGHENTROPYVA"	[$WIN64 || $WINARM64]
 		// NXCOMPAT (also known as DEP or Data Access Protection) should be enabled for all
 		// executables for security and debugging reasons.
 		$AdditionalOptions					"/NXCOMPAT"

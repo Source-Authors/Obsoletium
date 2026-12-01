@@ -8,10 +8,12 @@ $Macro SRCDIR		".."
 $Macro OUTAPPBINDIR	"$SRCDIR\..\game"
 $Macro OUTBINDIR	"$OUTAPPBINDIR"
 
-$Macro OUTBINNAME	"srcds"			[$WIN32]
-$Macro OUTBINNAME	"srcds_win64"	[$WIN64]
-$Macro OUTBINNAME	"srcds_osx"		[$OSXALL]
-$Macro OUTBINNAME	"srcds_linux"	[$LINUXALL]
+$Macro OUTBINNAME	"srcds"				[$WIN32]
+$Macro OUTBINNAME	"srcds_win64"		[$WIN64]
+// dimhotepus: Windows on ARM.
+$Macro OUTBINNAME	"srcds_winarm64"	[$WIN_ARM64]
+$Macro OUTBINNAME	"srcds_osx"			[$OSXALL]
+$Macro OUTBINNAME	"srcds_linux"		[$LINUXALL]
 
 $Include "$SRCDIR\vpc_scripts\source_exe_base.vpc"
 $Include "$SRCDIR\tier0\tier0_exclude.vpc"

@@ -12,6 +12,8 @@ $Macro OUTBINDIR	"$OUTAPPBINDIR"
 
 $Macro OUTBINNAME	"hl2"			[$WIN32]
 $Macro OUTBINNAME	"hl2_win64"		[$WIN64]
+// dimhotepus: Windows on ARM.
+$Macro OUTBINNAME	"hl2_winarm64"	[$WIN_ARM64]
 $Macro OUTBINNAME	"hl2_osx"		[$OSXALL]
 $Macro OUTBINNAME	"hl2_linux"		[$LINUXALL]
 
