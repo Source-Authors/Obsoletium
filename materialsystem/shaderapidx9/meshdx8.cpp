@@ -2592,8 +2592,6 @@ bool CMeshDX8::Lock( int nVertexCount, bool bAppend, VertexDesc_t &desc )
 			Assert( 0 );
 			Error( "failed to lock vertex buffer in CMeshDX8::LockVertexBuffer: nVertexCount=%d, nFirstVertex=%d\n", nVertexCount, desc.m_nFirstVertex );
 		}
-		CVertexBufferBase::ComputeVertexDescription( 0, 0, desc );
-		return false;
 	}
 
 	// Set up the vertex descriptor
@@ -2661,8 +2659,6 @@ int CMeshDX8::Lock( bool bReadOnly, int nFirstIndex, int nIndexCount, IndexDesc_
 
 		Assert( 0 );
 		Error( "failed to lock index buffer in CMeshDX8::LockIndexBuffer\n" );
-
-		return 0;
 	}
 	
 	desc.m_nIndexSize = 1;

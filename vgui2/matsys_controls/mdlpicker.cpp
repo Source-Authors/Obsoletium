@@ -964,7 +964,8 @@ void CMDLPicker::GenerateBackpackIcons( void )
 			|| !TGALoader::GetInfo( largeTGAFileData, &nCheckWidth, &nCheckHeight, &largeFmt, &gamma )
 			|| nCheckWidth != width || nCheckHeight != height )
 		{
-			Error( "Failed to reload image header %s", pLargeTGAName );
+			// dimhotepus: Error -> Warning.
+			Warning( "Failed to reload image header %s", pLargeTGAName );
 			Assert( false );
 			return;
 		}
@@ -973,7 +974,8 @@ void CMDLPicker::GenerateBackpackIcons( void )
 		if ( !TGALoader::LoadRGBA8888( largeTGAFileData, largeTGAImageData, nCheckWidth, nCheckHeight )
 			|| nCheckWidth != width || nCheckHeight != height )
 		{
-			Error( "Failed to reload image data %s", pLargeTGAName );
+			// dimhotepus: Error -> Warning.
+			Warning( "Failed to reload image data %s", pLargeTGAName );
 			Assert( false );
 			return;
 		}
@@ -1002,7 +1004,8 @@ void CMDLPicker::GenerateBackpackIcons( void )
 
 	if ( !ImageLoader::ResampleRGBA8888( resampleInfo ) )
 	{
-		Error( "Failed to resample %s", pLargeTGAName );
+		// dimhotepus: Error -> Warning.
+		Warning( "Failed to resample %s", pLargeTGAName );
 		Assert( false );
 		return;
 	}

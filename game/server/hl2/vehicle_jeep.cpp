@@ -388,10 +388,11 @@ void CPropJeep::AimGunAt( Vector *endPos, float flInterval )
 		SetPoseParameter( JEEP_GUN_SPIN, 0 );
 		return;
 
+		// dimhotepus: Comment unreachable code.
 		// Make the gun go limp and look "down"
-		Vector	v_forward, v_up;
-		AngleVectors( GetLocalAngles(), NULL, &v_forward, &v_up );
-		aimPos = WorldSpaceCenter() + ( v_forward * -32.0f ) - Vector( 0, 0, 128.0f );
+		// Vector	v_forward, v_up;
+		// AngleVectors( GetLocalAngles(), NULL, &v_forward, &v_up );
+		// aimPos = WorldSpaceCenter() + ( v_forward * -32.0f ) - Vector( 0, 0, 128.0f );
 	}
 
 	matrix3x4_t gunMatrix;

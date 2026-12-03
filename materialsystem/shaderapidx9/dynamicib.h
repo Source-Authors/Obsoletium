@@ -455,8 +455,7 @@ inline unsigned short* CIndexBuffer::Lock( bool bReadOnly, int numIndices, int& 
 	// Ensure there is enough space in the IB for this data
 	if ( numIndices > m_IndexCount ) 
 	{ 
-		Error( "too many indices for index buffer. . tell a programmer (%d>%d)\n", numIndices, m_IndexCount );
-		return 0; 
+		Error( "Too many indices for index buffer. . tell a programmer (%d>%d)\n", numIndices, m_IndexCount );
 	}
 	
 	if ( !m_pIB && !m_pSysmemBuffer )

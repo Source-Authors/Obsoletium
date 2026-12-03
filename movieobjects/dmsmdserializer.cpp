@@ -731,14 +731,12 @@ static bool ParserAddJoint(
 	{
 		Error( "Error! %s(%d) : node error : invalid node id %d, must be >= 0: Line '%d \"%s\" %d'\n",
 			pszFilename, nLineNumber, nId, nId, pszName, nParentId );
-		return false;
 	}
 
 	if ( smdJointMap.IsValidIndex( smdJointMap.Find( nId ) ) )
 	{
 		Error( "Error! %s(%d) : node error : node id %d already defined\n",
 			pszFilename, nLineNumber, nId );
-		return false;
 	}
 
 	CDmSmdSerializer::SmdJoint_t &smdJoint = smdJointMap.Element( smdJointMap.Insert( nId ) );
@@ -773,18 +771,15 @@ static bool ParserCreateJoint(
 	{
 		Error( "%s(%d) : node error : can't create joint %d(%s)\n",
 			pszFilename, nLineNumber, nId, sName.Get() );
-		return false;
 	}
 
 	if ( nParentId < 0 )
 	{
 		if ( !pDmeModel )
 		{
+			DestroyElement( pDmeJoint );
 			Error( "%s(%d) : node error : No DmeModel passed for root joint %d(%s)\n",
 				pszFilename, nLineNumber, nId, sName.Get() );
-			DestroyElement( pDmeJoint );
-
-			return false;
 		}
 
 		pDmeModel->AddChild( pDmeJoint );
@@ -796,22 +791,18 @@ static bool ParserCreateJoint(
 	{
 		if ( nParentId == nId )
 		{
+			DestroyElement( pDmeJoint );
 			Error( "%s(%d) : node error : joint %d(%s) is its own parent\n",
 				pszFilename, nLineNumber, nId, sName.Get() );
-			DestroyElement( pDmeJoint );
-
-			return false;
 		}
 
 		const auto nParentIdIndex = smdJointMap.Find( nParentId );
 
 		if ( !smdJointMap.IsValidIndex( nParentIdIndex ) )
 		{
+			DestroyElement( pDmeJoint );
 			Error( "%s(%d) : node error : joint %d(%s) has invalid parentId (%d)\n",
 				pszFilename, nLineNumber, nId, sName.Get(), nParentId );
-			DestroyElement( pDmeJoint );
-
-			return false;
 		}
 
 		CDmeDag *pDmeDagParent = smdJointMap.Element( nParentIdIndex ).m_pDmeDag;
@@ -970,7 +961,6 @@ static intp GetActualId( const CDmSmdSerializer::SmdJointMap_t &smdJointMap, int
 	if ( !smdJointMap.IsValidIndex( nIdIndex ) )
 	{
 		Error( "Error! Invalid node id %d looked up\n", nId );
-		return -1;
 	}
 
 	return smdJointMap.Element( nIdIndex ).m_nActualId;
@@ -1437,7 +1427,8 @@ CDmElement *CDmSmdSerializer::ReadSMD(
 				continue;
 			}
 
-			Error( "%s(%d) : preamble error : expecting comment: \"%s\"\n",
+			// dimhotepus: Error -> Warning.
+			Warning( "%s(%d) : preamble error : expecting comment: \"%s\"\n",
 				pszFilename, nLineNumber, szLine );
 
 			++nBadPreambleCount;
@@ -1445,7 +1436,8 @@ CDmElement *CDmSmdSerializer::ReadSMD(
 			{
 				Error( "%s(%d) : preamble error : too many errors, not an SMD file, aborting\n",
 					pszFilename, nLineNumber );
-				break;
+				// dimhotepus: Comment unreachable code.
+				// break;
 			}
 		}
 		else if ( nParserState == kGeneral )

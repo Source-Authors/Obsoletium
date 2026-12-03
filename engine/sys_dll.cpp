@@ -745,7 +745,6 @@ SpewRetval_t Sys_SpewFunc( SpewType_t spewType, const char *pMsg )
 	if (spewType == SPEW_ERROR)
 	{
 		Sys_Error( "%s", message );
-		return SPEW_ABORT;
 	}
 	if (spewType == SPEW_ASSERT)
 	{

@@ -1504,13 +1504,14 @@ FileHandleTracker_t & CPackedStore::GetFileHandle( int nFileNumber )
 	}
 	Error( "Exceeded limit of number of vpk files supported (%d)!\n", MAX_ARCHIVE_FILES_TO_KEEP_OPEN_AT_ONCE );
 
-	static FileHandleTracker_t invalid;
-#ifdef IS_WINDOWS_PC
-	invalid.m_hFileHandle = INVALID_HANDLE_VALUE;
-#else
-	invalid.m_hFileHandle = FILESYSTEM_INVALID_HANDLE;
-#endif
-	return invalid;
+	// dimhotepus: Comment unreachable code.
+// 	static FileHandleTracker_t invalid;
+// #ifdef IS_WINDOWS_PC
+// 	invalid.m_hFileHandle = INVALID_HANDLE_VALUE;
+// #else
+// 	invalid.m_hFileHandle = FILESYSTEM_INVALID_HANDLE;
+// #endif
+// 	return invalid;
 }
 
 bool CPackedStore::RemoveFileFromDirectory( const char *pszName )

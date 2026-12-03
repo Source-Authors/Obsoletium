@@ -619,7 +619,6 @@ bool CGameUI::FindPlatformDirectory(char *platformDir, int bufferSize)
 #endif
 
 		Error( "Unable to determine platform directory.\n" );
-		return false;
 	}
 }
 

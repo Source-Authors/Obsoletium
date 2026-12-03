@@ -2690,7 +2690,6 @@ public:
 		if ( !g_pFileSystem )
 		{
 			Error( "IVTex3::VTex - fsFactory can't get '%s' interface.", FILESYSTEM_INTERFACE_VERSION );
-			return 0;
 		}
 
 		V_strcpy_safe( gamedir, pGameDir );

@@ -121,7 +121,6 @@ bool CSoundEmitterSystemBase::Connect( CreateInterfaceFn factory )
 	if( !filesystem )
 	{
 		Error( "The soundemittersystem system requires the filesystem to run!\n" );
-		return false;
 	}
 
 	return true;

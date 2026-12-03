@@ -178,7 +178,6 @@ bool CUserMessages::DispatchUserMessage( int msg_type, bf_read &msg_data )
 	return true;
 #else
 	Error( "%s: called from server code!!!\n", __FUNCTION__ );
-	return false;
 #endif
 }
 

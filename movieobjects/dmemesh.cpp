@@ -129,9 +129,6 @@ static const matrix3x4_t *ComputeSkinMatrix( int nBoneCount, const float *pJoint
 		}
 		return &result;
 	}
-
-	// dimhotepus: Unreachable.
-	unreachable();
 }
 
 

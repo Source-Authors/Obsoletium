@@ -2470,7 +2470,6 @@ static bool OpenSocketInternal( intp nModule, int nSetPort, int nDefaultPort, co
 	else
 	{
 		Sys_Error( "Unrecognized protocol type %d. Only TCP and UDP are supported.", nProtocol );
-		return false;
 	}
 
 	if ( !net_sockets[nModule].nPort )

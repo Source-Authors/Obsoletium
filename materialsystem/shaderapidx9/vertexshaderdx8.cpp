@@ -2268,9 +2268,12 @@ bool CShaderManager::CreateDynamicCombos_Ver5( void *pContext, uint8 *pComboBuff
 				// dimhotepus: Detailed assert and error when compression type is unknown.
 				AssertMsg( 0, "Unrecognized shader %s compression type %u = file corrupt?",
 					(debugLabel) ? debugLabel : "none", nBlockSize & 0xc0000000U );
-				Error("Unrecognized shader %s compression type %u = file corrupt?",
+				// dimhotepus: Error -> Warning.
+				Warning("Unrecognized shader %s compression type %u = file corrupt?",
 					(debugLabel) ? debugLabel : "none", nBlockSize & 0xc0000000U);
 				bOK = false;
+				// dimhotepus: Stop iteration, report error.
+				continue;
 			}
 		}
 		

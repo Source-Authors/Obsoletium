@@ -644,7 +644,6 @@ FileHandle_t SafeOpenRead(const char *filename) {
     }
 
     Error("Error opening %s\n", filename);
-    return f;
   }
 
   {

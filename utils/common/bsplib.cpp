@@ -2089,7 +2089,6 @@ int LoadLeafs( dheader_t *header )
 	default:
 		AssertMsg( 0, "Unknown LUMP_LEAFS version %d.", version );
 		Error( "Unknown LUMP_LEAFS version %d.\n", version );
-		return 0;
 	}
 }
 
@@ -2820,7 +2819,8 @@ bool WriteLumpToFile( dheader_t *header, char *filename, int lump )
 	FileHandle_t lumpfile = g_pFileSystem->Open(lumppre, "wb");
 	if ( !lumpfile )
 	{
-		Error ("Error opening %s! (Check for write enable).\n", lumppre);
+		// dimhotepus: Error -> warning.
+		Warning ("Error opening %s! (Check for write enable).\n", lumppre);
 		return false;
 	}
 

@@ -372,12 +372,13 @@ void DrawLightSprites( void )
 		case emit_surface:
 			// garymcthack - don't do surface lights
 			continue;
-			if( DotProduct( lightToEye, pLight->normal ) < 0.0f )
-			{
-				continue;
-			}
-			angleAttenFactor = 1.0f;
-			break;
+			// dimhotepus: Comment unreachable code.
+			// if( DotProduct( lightToEye, pLight->normal ) < 0.0f )
+			// {
+			// 	continue;
+			// }
+			// angleAttenFactor = 1.0f;
+			// break;
 		case emit_skylight:
 		case emit_skyambient:
 			continue;
@@ -445,14 +446,15 @@ void DrawLightDebuggingInfo( void )
 		case emit_surface:
 			// garymcthack - don't do surface lights
 			continue;
-			lightToEye = CurrentViewOrigin() - pLight->origin;
-			VectorNormalize( lightToEye );
-			if( DotProduct( lightToEye, pLight->normal ) < 0.0f )
-			{
-				continue;
-			}
-			angleAttenFactor = 1.0f;
-			break;
+			// dimhotepus: Comment unused code.
+			// lightToEye = CurrentViewOrigin() - pLight->origin;
+			// VectorNormalize( lightToEye );
+			// if( DotProduct( lightToEye, pLight->normal ) < 0.0f )
+			// {
+			// 	continue;
+			// }
+			// angleAttenFactor = 1.0f;
+			// break;
 		case emit_skylight:
 		case emit_skyambient:
 			continue;
