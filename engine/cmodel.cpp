@@ -2280,7 +2280,6 @@ const byte *CM_Vis( byte *dest, int destlen, int cluster, int visType )
 	if ( !dest || visType > DVIS_PAS || visType < DVIS_PVS )
 	{
 		Sys_Error( "CM_Vis: Vis type %d is unknown.", visType );
-		return NULL;
 	}
 
 	if ( cluster == -1 )

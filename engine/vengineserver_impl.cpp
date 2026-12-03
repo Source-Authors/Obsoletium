@@ -385,7 +385,6 @@ public:
 			{
 				Sys_Error( "GetPVSForOrigin: Called with insufficiently sized pvs array (%d), need %d bytes!",
 					outputpvslength, length );
-				return length;
 			}
 			
 			CM_Vis( outputpvs, outputpvslength, clusterIndex, DVIS_PVS );
@@ -414,7 +413,6 @@ public:
 		{
 			Sys_Error( "CheckOriginInPVS: Cluster offset (%d) would read past end of pvs data (%d).",
 				offset, checkpvssize );
-			return false;
 		}
 		
 		if ( !(checkpvs[offset] & (1<<(clusterIndex&7)) ) )
@@ -1022,7 +1020,6 @@ public:
 		if ( s_MsgData.started )
 		{
 			Sys_Error( "EntityMessageBegin: New message started before matching call to EndMessage." );
-			return NULL;
 		}
 		
 		s_MsgData.Reset();
@@ -1048,7 +1045,6 @@ public:
 		if ( s_MsgData.started )
 		{
 			Sys_Error( "UserMessageBegin: New message started before matching call to EndMessage." );
-			return NULL;
 		}
 		
 		s_MsgData.Reset();

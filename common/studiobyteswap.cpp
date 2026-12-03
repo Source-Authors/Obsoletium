@@ -308,7 +308,6 @@ int GetIntegerFromField( void *pData, fieldtype_t fieldType )
 		return SrcNative( (short*)pData );
 	}
 	Error( "Byteswap macro DEFINE_INDEX using unsupported fieldType %d\n", fieldType );
-	return 0;
 }
 
 //-----------------------------------------------------------------------------

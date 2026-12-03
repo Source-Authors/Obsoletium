@@ -187,8 +187,6 @@ SpewRetval_t DedicatedSpewOutputFunc( SpewType_t spewType, char const *pMsg )
 		// dimhotepus: Try to run destructors! 1 -> ENOTRECOVERABLE
 		exit( ENOTRECOVERABLE );
 #endif
-
-		return SPEW_ABORT;
 	}
 
 	if ( spewType == SPEW_ASSERT )

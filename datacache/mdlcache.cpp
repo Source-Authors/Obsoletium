@@ -3117,7 +3117,6 @@ void *CMDLCache::AllocData( MDLCacheDataType_t type, int size )
 	if ( !pData )
 	{
 		Error( "CMDLCache:: Out of memory for alloc %d cache type (%d bytes)", type, size );
-		return NULL;
 	}
 
 	return pData;

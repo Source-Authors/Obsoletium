@@ -188,7 +188,7 @@ const char *GetBaseDirectory( char ( &base_dir )[size],
 		}
 	}
 
-	const char *override_dir{ command_line->ParmValue("-basedir", "") };
+	const char *override_dir{ command_line->ParmValue( "-basedir", "" ) };
 	if ( !Q_isempty( override_dir ) )
 		V_strcpy_safe( base_dir, override_dir );
 
@@ -547,7 +547,6 @@ int BootMain( int argc, char **argv, bool is_console_mode, ISystem *system )
 		if ( !VCRStart( file_name, true, &vcr_helpers ) )
 		{
 			Error( "-vcrrecord: can't open '%s' for writing.\n", file_name );
-			return EINVAL;
 		}
 	}
 	else if ( command_line->CheckParm( "-vcrplayback", &file_name ) )
@@ -555,7 +554,6 @@ int BootMain( int argc, char **argv, bool is_console_mode, ISystem *system )
 		if ( !VCRStart( file_name, false, &vcr_helpers ) )
 		{
 			Error( "-vcrplayback: can't open '%s' for reading.\n", file_name );
-			return EINVAL;
 		}
 	}
 
@@ -565,8 +563,8 @@ int BootMain( int argc, char **argv, bool is_console_mode, ISystem *system )
 	if ( chdir( GetBaseDirectory( base_dir, command_line ) ) )
 	{
 		int rc = errno;
-		Error( "Unable to change current directory to '%s': %s.\n", base_dir,
-		       std::generic_category().message( rc ).c_str() );
+		Warning( "Unable to change current directory to '%s': %s.\n", base_dir,
+		         std::generic_category().message( rc ).c_str() );
 		return rc;
 	}
 

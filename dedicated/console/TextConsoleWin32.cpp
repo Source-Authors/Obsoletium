@@ -100,7 +100,6 @@ char *CTextConsoleWin32::GetLine( int index, char *buf, size_t buflen )
 		if ( !GetNumberOfConsoleInputEvents( hinput, &numevents ) )
 		{
 			Error( "CTextConsoleWin32::GetLine: !GetNumberOfConsoleInputEvents" );
-			return nullptr;
 		}
 
 		if ( numevents <= 0 )
@@ -109,7 +108,6 @@ char *CTextConsoleWin32::GetLine( int index, char *buf, size_t buflen )
 		if ( !ReadConsoleInput( hinput, recs, std::size( recs ), &numread ) )
 		{
 			Error( "CTextConsoleWin32::GetLine: !ReadConsoleInput" );
-			return nullptr;
 		}
 
 		if ( numread == 0 )

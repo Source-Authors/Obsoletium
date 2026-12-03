@@ -194,7 +194,6 @@ bool CDataCacheSection::AddEx( DataCacheClientID_t clientId, const void *pItemDa
 	if ( ( m_options & DC_VALIDATE ) && Find( clientId ) )
 	{
 		Error( "Duplicate add to data cache %zu\n", clientId );
-		return false;
 	}
 
 	EnsureCapacity( size );

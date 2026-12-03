@@ -573,7 +573,7 @@ bool CMatchmakingBasePanel::ValidateSigninAndStorage( bool bOnlineRequired, cons
 {
 	if ( bOnlineRequired )
 	{
-		// Player must sign in an online account 
+		// Player must sign in an online account
 		GameUI().ShowMessageDialog( MD_NOT_ONLINE_ENABLED );
 		return false;
 	}
@@ -583,11 +583,6 @@ bool CMatchmakingBasePanel::ValidateSigninAndStorage( bool bOnlineRequired, cons
 		xboxsystem->ShowSigninUI( 1, 0 ); // One user, no special flags
 		return false;
 	}
-
-	// If we succeeded, clear the command out
-	BasePanel()->ClearPostPromptCommand( pIssuingCommand );
-
-	return true;
 }
 
 //-----------------------------------------------------------------------------

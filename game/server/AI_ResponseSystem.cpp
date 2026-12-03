@@ -633,7 +633,6 @@ public:
 		if ( !p )
 		{
 			Error( "AI_ResponseSystem:  Unxpected TokenWaiting() with NULL buffer in %p", m_ScriptStack[ 0 ].name );
-			return false;
 		}
 
 
