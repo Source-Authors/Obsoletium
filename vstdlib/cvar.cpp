@@ -866,7 +866,7 @@ void CCvar::Find( const CCommand &args )
 
 	// dimhotepus: Check matches all arguments. CS:GO backport.
 	std::array<const char*, 32> search;
-	if ( searchCount > search.size() )
+	if ( searchCount > static_cast<intp>( search.size() ) )
 	{
 		ConMsg( "Too many arguments for find (%d > %zd max), sorry\n", searchCount, search.size() );
 		return;

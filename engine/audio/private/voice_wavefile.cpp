@@ -91,7 +91,7 @@ bool ReadWaveFile(
 	// SampledData
 	size_t num;
 	std::tie(num, errc) = f.read(pData, nDataBytes, 1, nDataBytes);
-	if (errc || num != nDataBytes)
+	if (errc || num != static_cast<size_t>(nDataBytes))
 	{
 		delete[] pData;
 		pData = nullptr;

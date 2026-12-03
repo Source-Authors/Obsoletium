@@ -358,7 +358,7 @@ void CRConClient::SendQueuedData()
 	while ( m_SendBuffer.TellMaxPut() - m_SendBuffer.TellGet() > static_cast<intp>(sizeof(int)) )
 	{
 		int nSize = *(const int*)m_SendBuffer.PeekGet();
-		Assert( nSize >= m_SendBuffer.TellMaxPut() - m_SendBuffer.TellGet() - sizeof( int ) );
+		Assert( nSize >= m_SendBuffer.TellMaxPut() - m_SendBuffer.TellGet() - static_cast<intp>(sizeof( int )) );
 		int ret = send( hSocket, (const char *)m_SendBuffer.PeekGet(), nSize + static_cast<intp>(sizeof( int )), 0 );
 		if ( ret != -1 )
 		{
