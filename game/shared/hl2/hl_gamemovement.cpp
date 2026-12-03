@@ -103,7 +103,8 @@ CReservePlayerSpot *CReservePlayerSpot::ReserveSpot(
 		Vector org2 = org + Vector( 0, 0, 1 );
 
 		// See if spot is valid
-		trace_t tr;
+		// dimhotepus: tr -> tr2.
+		trace_t tr2;
 		UTIL_TraceHull(
 			org2, 
 			org2, 
@@ -112,8 +113,8 @@ CReservePlayerSpot *CReservePlayerSpot::ReserveSpot(
 			MASK_PLAYERSOLID,
 			owner,
 			COLLISION_GROUP_PLAYER_MOVEMENT,
-			&tr );
-		validspot = !tr.startsolid;
+			&tr2 );
+		validspot = !tr2.startsolid;
 	}
 
 	return spot;

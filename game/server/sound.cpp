@@ -334,8 +334,9 @@ void CAmbientGeneric::ComputeMaxAudibleDistance( )
 	while ( true )
 	{
 		// First, find a min + max range surrounding the desired distance gain
-		float flGain = enginesound->GetDistGainFromSoundLevel( m_iSoundLevel, flMaxRadius );
-		if ( flGain <= MIN_AUDIBLE_VOLUME )
+		// dimhotepus: flGain -> flGainMax.
+		float flGainMax = enginesound->GetDistGainFromSoundLevel( m_iSoundLevel, flMaxRadius );
+		if ( flGainMax <= MIN_AUDIBLE_VOLUME )
 			break;
 
 		// Always audible.
@@ -353,9 +354,10 @@ void CAmbientGeneric::ComputeMaxAudibleDistance( )
 	int nInterations = 4;
 	while ( --nInterations >= 0 )
 	{
-		float flTestRadius = (flMinRadius + flMaxRadius) * 0.5f;
-		float flGain = enginesound->GetDistGainFromSoundLevel( m_iSoundLevel, flTestRadius );
-		if ( flGain <= MIN_AUDIBLE_VOLUME )
+		float flTestRadius = ( flMinRadius + flMaxRadius ) * 0.5f;
+		// dimhotepus: flGain -> flGainTest.
+		float flGainTest = enginesound->GetDistGainFromSoundLevel( m_iSoundLevel, flTestRadius );
+		if ( flGainTest <= MIN_AUDIBLE_VOLUME )
 		{
 			flMaxRadius = flTestRadius;
 		}

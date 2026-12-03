@@ -443,10 +443,11 @@ float CalculatePhysicsImpactDamage( int index, gamevcollisionevent_t *pEvent, co
 		if ( gpGlobals->maxClients == 1 )
 		{
 			// if the player is holding the object, use it's real mass (player holding reduced the mass)
-			CBasePlayer *pPlayer = UTIL_GetLocalPlayer();
-			if ( pPlayer )
+			// dimhotepus: pPlayer -> pPlayer2.
+			CBasePlayer *pPlayer2 = UTIL_GetLocalPlayer();
+			if ( pPlayer2 )
 			{
-				float mass = pPlayer->GetHeldObjectMass( pEvent->pObjects[index] );
+				float mass = pPlayer2->GetHeldObjectMass( pEvent->pObjects[index] );
 				if ( mass > 0 )
 				{
 					invMass = 1.0f / mass;

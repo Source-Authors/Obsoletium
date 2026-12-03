@@ -124,20 +124,21 @@ int CDecalEmitterSystem::GetDecalIndexForName( char const *decalname )
 
 	for ( intp i = 0; i < count; i++ )
 	{
-		UtlHashFastHandle_t idx = e->indices[ i ];
-		DecalListEntry *item = &m_AllDecals[ idx ];
+		// dimhotepus: idx -> idx2.
+		UtlHashFastHandle_t idx2 = e->indices[ i ];
+		DecalListEntry *item = &m_AllDecals[ idx2 ];
 		Assert( item );
 		
 		if ( !totalweight )
 		{
-			slot = idx;
+			slot = idx2;
 		}
 
 		// Always assume very first slot will match
 		totalweight += item->weight;
 		if ( !totalweight || random->RandomFloat(0,totalweight) < item->weight )
 		{
-			slot = idx;
+			slot = idx2;
 		}
 	}
 

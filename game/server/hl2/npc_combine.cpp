@@ -1864,9 +1864,10 @@ int CNPC_Combine::SelectSchedule( void )
 
 	case NPC_STATE_COMBAT:
 		{
-			int nSched = SelectCombatSchedule();
-			if ( nSched != SCHED_NONE )
-				return nSched;
+			// dimhotepus: nSched -> nSched2.
+			int nSched2 = SelectCombatSchedule();
+			if ( nSched2 != SCHED_NONE )
+				return nSched2;
 		}
 		break;
 	}

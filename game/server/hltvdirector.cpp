@@ -378,17 +378,18 @@ void CHLTVDirector::StartBestPlayerCameraShot()
 		// search for camera ranking events
 		if ( Q_strcmp( dc.m_Event->GetName(), "hltv_rank_entity") == 0 )
 		{
-			int index = dc.m_Event->GetInt("index"); 
+			// dimhotepus: index -> cameraIndex.
+			int cameraIndex = dc.m_Event->GetInt("index"); 
 
-			if ( index < MAX_PLAYERS )
+			if ( cameraIndex < MAX_PLAYERS )
 			{
-				flPlayerRanking[index] += dc.m_Event->GetFloat("rank" );
+				flPlayerRanking[cameraIndex] += dc.m_Event->GetFloat("rank" );
 
 				// find best camera
-				if ( flPlayerRanking[index] > flBestRank )
+				if ( flPlayerRanking[cameraIndex] > flBestRank )
 				{
-					iBestCamera = index;
-					flBestRank = flPlayerRanking[index];
+					iBestCamera = cameraIndex;
+					flBestRank = flPlayerRanking[cameraIndex];
 					iBestTarget = dc.m_Event->GetInt("target"); 
 				}
 			}
@@ -487,14 +488,15 @@ void CHLTVDirector::StartBestFixedCameraShot( bool bForce )
 		// search for camera ranking events
 		if ( Q_strcmp( dc.m_Event->GetName(), "hltv_rank_camera") == 0 )
 		{
-			int index = dc.m_Event->GetInt("index"); 
-			flCameraRanking[index] += dc.m_Event->GetFloat("rank" );
+			// dimhotepus: index -> cameraIndex.
+			int cameraIndex = dc.m_Event->GetInt("index"); 
+			flCameraRanking[cameraIndex] += dc.m_Event->GetFloat("rank" );
 
 			// find best camera
-			if ( flCameraRanking[index] > flBestRank )
+			if ( flCameraRanking[cameraIndex] > flBestRank )
 			{
-				iBestCamera = index;
-				flBestRank = flCameraRanking[index];
+				iBestCamera = cameraIndex;
+				flBestRank = flCameraRanking[cameraIndex];
 				iBestTarget = dc.m_Event->GetInt("target"); 
 			}
 		}
@@ -686,11 +688,12 @@ bool CHLTVDirector::SetCameraMan( int iPlayerIndex )
 
 	for ( int i = 1; i <= gpGlobals->maxClients; i++ )
 	{
-		CBasePlayer *pPlayer = UTIL_PlayerByIndex( i );
+		// dimhotepus: pPlayer -> pPlayer2
+		CBasePlayer *pPlayer2 = UTIL_PlayerByIndex( i );
 
-		if ( pPlayer && pPlayer->GetTeamNumber() == TEAM_SPECTATOR && !pPlayer->IsFakeClient() )
+		if ( pPlayer2 && pPlayer2->GetTeamNumber() == TEAM_SPECTATOR && !pPlayer2->IsFakeClient() )
 		{
-			filter.AddRecipient( pPlayer );
+			filter.AddRecipient( pPlayer2 );
 		}
 	}
 

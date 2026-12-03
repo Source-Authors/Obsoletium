@@ -1803,8 +1803,9 @@ void CSceneEntity::DispatchStartSpeak( CChoreoScene *scene, CBaseFlex *actor, CC
 				if ( !event->IsSuppressingCaptionAttenuation() && 
 					( filter.GetRecipientCount() > 0 ) )
 				{
-					intp c = filter.GetRecipientCount();
-					for ( intp i = c - 1 ; i >= 0; --i )
+					// dimhotepus: c -> c2.
+					intp c2 = filter.GetRecipientCount();
+					for ( intp i = c2 - 1 ; i >= 0; --i )
 					{
 						CBasePlayer *player = UTIL_PlayerByIndex( filter.GetRecipientIndex( i ) );
 						if ( !player )
@@ -2397,12 +2398,13 @@ void CSceneEntity::PrefetchAnimBlocks( CChoreoScene *scene )
 							if ( pStudioHdr )
 							{
 								// Now look up the animblock
-								mstudioseqdesc_t &seqdesc = pStudioHdr->pSeqdesc( seq );
-								for ( int i = 0 ; i < seqdesc.groupsize[ 0 ] ; ++i )
+								// dimhotepus: seqdesc -> seqdesc2. 
+								mstudioseqdesc_t &seqdesc2 = pStudioHdr->pSeqdesc( seq );
+								for ( int i = 0 ; i < seqdesc2.groupsize[ 0 ] ; ++i )
 								{
-									for ( int j = 0; j < seqdesc.groupsize[ 1 ]; ++j )
+									for ( int j = 0; j < seqdesc2.groupsize[ 1 ]; ++j )
 									{
-										int animation = seqdesc.anim( i, j );
+										int animation = seqdesc2.anim( i, j );
 										int baseanimation = pStudioHdr->iRelativeAnim( seq, animation );
 										mstudioanimdesc_t &animdesc = pStudioHdr->pAnimdesc( baseanimation );
 

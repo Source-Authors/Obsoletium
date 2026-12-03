@@ -511,8 +511,7 @@ void CBaseTrigger::EndTouch(CBaseEntity *pOther)
 {
 	if ( IsTouching( pOther ) )
 	{
-		EHANDLE hOther;
-		hOther = pOther;
+		EHANDLE hOther = pOther;
 		m_hTouchingEntities.FindAndRemove( hOther );
 		
 		//FIXME: Without this, triggers fire their EndTouch outputs when they are disabled!
@@ -527,20 +526,21 @@ void CBaseTrigger::EndTouch(CBaseEntity *pOther)
 		intp iSize = m_hTouchingEntities.Count();
 		for ( intp i = iSize-1; i >= 0; i-- )
 		{
-			EHANDLE hOther = m_hTouchingEntities[i];
+			// dimhotepus: hOther -> hTouching.
+			EHANDLE hTouching = m_hTouchingEntities[i];
 
-			if ( !hOther )
+			if ( !hTouching )
 			{
 				m_hTouchingEntities.Remove( i );
 			}
-			else if ( hOther->IsPlayer() && !hOther->IsAlive() )
+			else if ( hTouching->IsPlayer() && !hTouching->IsAlive() )
 			{
 #ifdef STAGING_ONLY
 				if ( !HushAsserts() )
 				{
-					AssertMsg( false, "Dead player [%s] is still touching this trigger at [%f %f %f]", hOther->GetEntityName().ToCStr(), XYZ( hOther->GetAbsOrigin() ) );
+					AssertMsg( false, "Dead player [%s] is still touching this trigger at [%f %f %f]", hTouching->GetEntityName().ToCStr(), XYZ( hTouching->GetAbsOrigin() ) );
 				}
-				Warning( "Dead player [%s] is still touching this trigger at [%f %f %f]", hOther->GetEntityName().ToCStr(), XYZ( hOther->GetAbsOrigin() ) );
+				Warning( "Dead player [%s] is still touching this trigger at [%f %f %f]", hTouching->GetEntityName().ToCStr(), XYZ( hTouching->GetAbsOrigin() ) );
 #endif
 				m_hTouchingEntities.Remove( i );
 			}

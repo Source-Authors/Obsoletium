@@ -914,11 +914,12 @@ bool CAntlionTemplateMaker::ValidateSpawnPosition( Vector &vOrigin, CBaseEntity 
 
 					if ( trVerify.fraction != 1.0f )
 					{
-						const surfacedata_t *psurf = physprops->GetSurfaceData( trVerify.surface.surfaceProps );
+						// dimhotepus: psurf -> psurf2.
+						const surfacedata_t *psurf2 = physprops->GetSurfaceData( trVerify.surface.surfaceProps );
 
-						if ( psurf )
+						if ( psurf2 )
 						{
-							if ( psurf->game.material == CHAR_TEX_DIRT )
+							if ( psurf2->game.material == CHAR_TEX_DIRT )
 							{
 								if ( g_debug_antlionmaker.GetInt() == 1 )
 								{
@@ -1123,16 +1124,17 @@ CBaseEntity *CAntlionTemplateMaker::AllHintsFromClusterBlocked( CAI_Hint *pNode,
 					int count = UTIL_EntitiesInBox( pList, 20, spawnOrigin + NAI_Hull::Mins( HULL_MEDIUM ), spawnOrigin + NAI_Hull::Maxs( HULL_MEDIUM ), 0 );
 
 					//Iterate over all the possible targets
-					for ( int i = 0; i < count; i++ )
+					// dimhotepus: i -> j.
+					for ( int j = 0; j < count; j++ )
 					{
-						if ( pList[i]->GetMoveType() != MOVETYPE_VPHYSICS )
+						if ( pList[j]->GetMoveType() != MOVETYPE_VPHYSICS )
 							continue;
 
-						if ( PhysGetEntityMass( pList[i] ) > ANTLION_MAKER_BLOCKED_MASS )
+						if ( PhysGetEntityMass( pList[j] ) > ANTLION_MAKER_BLOCKED_MASS )
 						{
 							bBlocked = true;
 							iNumBlocked++;
-							pBlocker = pList[i];
+							pBlocker = pList[j];
 
 							if ( pTestHint == pNode )
 							{
@@ -1265,12 +1267,13 @@ void CAntlionTemplateMaker::BlockedCheckFunc( void )
 				int count = UTIL_EntitiesInBox( pList, 20, vHintPos + NAI_Hull::Mins( HULL_MEDIUM ), vHintPos + NAI_Hull::Maxs( HULL_MEDIUM ), 0 );
 
 				//Iterate over all the possible targets
-				for ( int i = 0; i < count; i++ )
+				// dimhotepus: i -> j.
+				for ( int j = 0; j < count; j++ )
 				{
-					if ( pList[i]->GetMoveType() != MOVETYPE_VPHYSICS )
+					if ( pList[j]->GetMoveType() != MOVETYPE_VPHYSICS )
 						continue;
 
-					if ( PhysGetEntityMass( pList[i] ) > ANTLION_MAKER_BLOCKED_MASS )
+					if ( PhysGetEntityMass( pList[j] ) > ANTLION_MAKER_BLOCKED_MASS )
 					{
 						iBlocked++;
 						break;

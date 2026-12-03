@@ -1139,11 +1139,10 @@ void CNPC_BaseZombie::DieChopped( const CTakeDamageInfo &info )
 
 	if ( UTIL_ShouldShowBlood( BLOOD_COLOR_YELLOW ) )
 	{
-		int i;
 		Vector vecSpot;
 		Vector vecDir;
 
-		for ( i = 0 ; i < 4; i++ )
+		for ( int i = 0 ; i < 4; i++ )
 		{
 			vecSpot = WorldSpaceCenter();
 

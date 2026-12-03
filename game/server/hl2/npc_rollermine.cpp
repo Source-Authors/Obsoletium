@@ -2027,14 +2027,15 @@ void CNPC_RollerMine::ShockTouch( CBaseEntity *pOther )
 			Vector vecDamageForce = pOther->WorldSpaceCenter() - WorldSpaceCenter();
 			VectorNormalize( vecDamageForce );
 
-			IPhysicsObject *pPhysics = pOther->VPhysicsGetObject();
+			// dimhotepus: pPhysics -> pOtherPhysics.
+			IPhysicsObject *pOtherPhysics = pOther->VPhysicsGetObject();
 
-			if( pPhysics )
+			if( pOtherPhysics )
 			{
-				vecDamageForce *= (pPhysics->GetMass() * 200.0f);
+				vecDamageForce *= (pOtherPhysics->GetMass() * 200.0f);
 
 				// Slam Z component with some good, reliable upwards velocity.
-				vecDamageForce.z = pPhysics->GetMass() * 200.0f;
+				vecDamageForce.z = pOtherPhysics->GetMass() * 200.0f;
 			}
 
 			pOther->MyCombatCharacterPointer()->BecomeRagdollBoogie( this, vecDamageForce, 5.0f, SF_RAGDOLL_BOOGIE_ELECTRICAL );

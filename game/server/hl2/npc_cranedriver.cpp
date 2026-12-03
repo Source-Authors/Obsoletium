@@ -393,9 +393,10 @@ void CNPC_CraneDriver::StartTask( const Task_t *pTask )
 
 						// Now make sure it's within our reach
 						// Do our distance check in 2D
-						Vector2D vecOrigin2D( m_hCrane->GetAbsOrigin().x, m_hCrane->GetAbsOrigin().y );
+						// dimhotepus: vecOrigin2D -> vecOrigin2DCrane.
+						Vector2D vecOrigin2DCrane( m_hCrane->GetAbsOrigin().x, m_hCrane->GetAbsOrigin().y );
 						Vector2D vecEnemy2D( pList[i]->GetAbsOrigin().x, pList[i]->GetAbsOrigin().y );
-						float flDist = (vecOrigin2D - vecEnemy2D).Length();
+						float flDist = (vecOrigin2DCrane - vecEnemy2D).Length();
 						// Maximum & Minimum size of the crane's reach
 						if ( flDist > MAX_CRANE_FLAT_REACH )
 							continue;

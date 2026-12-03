@@ -1461,17 +1461,18 @@ void CPropCombineBall::DeflectTowardEnemy( float flSpeed, int index, gamevcollis
 		float flMaxDot = 0.966f;
 		if ( !WasWeaponLaunched() )
 		{
-			float flMaxDot = sk_combineball_seek_angle.GetFloat();
+			// dimhotepus: flMaxDot -> flMaxDot2.
+			float flMaxDot2 = sk_combineball_seek_angle.GetFloat();
 			float flGuideFactor = sk_combineball_guidefactor.GetFloat();
 			for ( int i = m_nBounceCount; --i >= 0; )
 			{
-				flMaxDot *= flGuideFactor;
+				flMaxDot2 *= flGuideFactor;
 			}
-			flMaxDot = cos( flMaxDot * M_PI_F / 180.0f );
+			flMaxDot2 = cos( flMaxDot2 * M_PI_F / 180.0f );
 
-			if ( flMaxDot > 1.0f )
+			if ( flMaxDot2 > 1.0f )
 			{
-				flMaxDot = 1.0f;
+				flMaxDot2 = 1.0f;
 			}
 		}
 
@@ -1502,11 +1503,12 @@ void CPropCombineBall::DeflectTowardEnemy( float flSpeed, int index, gamevcollis
 
 	if ( pBestTarget )
 	{
-		Vector vecDelta;
-		VectorSubtract( pBestTarget->WorldSpaceCenter(), vecStartPoint, vecDelta );
-		VectorNormalize( vecDelta );
-		vecDelta *= GetSpeed();
-		PhysCallbackSetVelocity( pEvent->pObjects[index], vecDelta ); 
+		// dimhotepus: vecDelta -> vdeDelta2.
+		Vector vecDelta2;
+		VectorSubtract( pBestTarget->WorldSpaceCenter(), vecStartPoint, vecDelta2 );
+		VectorNormalize( vecDelta2 );
+		vecDelta2 *= GetSpeed();
+		PhysCallbackSetVelocity( pEvent->pObjects[index], vecDelta2 ); 
 	}
 }
 

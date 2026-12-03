@@ -2509,30 +2509,31 @@ void CFlexCycler::Think( void )
 			char szTemp[32];
 
 			Q_strncpy( szExpression, pszExpression ,sizeof(szExpression));
-			char *pszExpression = szExpression;
+			// dimhotepus: pszExpression -> pszExpression2
+			char *pszExpression2 = szExpression;
 
-			while (*pszExpression != '\0')
+			while (*pszExpression2 != '\0')
 			{
-				if (*pszExpression == '+')
-					*pszExpression = ' ';
+				if (*pszExpression2 == '+')
+					*pszExpression2 = ' ';
 				
-				pszExpression++;
+				pszExpression2++;
 			}
 
-			pszExpression = szExpression;
+			pszExpression2 = szExpression;
 
-			while (*pszExpression)
+			while (*pszExpression2)
 			{
-				if (*pszExpression != ' ')
+				if (*pszExpression2 != ' ')
 				{
-					if (*pszExpression == '-')
+					if (*pszExpression2 == '-')
 					{
 						for (LocalFlexController_t i = LocalFlexController_t(0); i < GetNumFlexControllers(); i++)
 						{
 							m_flextarget[i] = 0;
 						}
 					}
-					else if (*pszExpression == '?')
+					else if (*pszExpression2 == '?')
 					{
 						for (LocalFlexController_t i = LocalFlexController_t(0); i < GetNumFlexControllers(); i++)
 						{
@@ -2543,7 +2544,7 @@ void CFlexCycler::Think( void )
 					}
 					else
 					{
-						if (sscanf( pszExpression, "%31s", szTemp ) == 1)
+						if (sscanf( pszExpression2, "%31s", szTemp ) == 1)
 						{
 							m_flexnum = LookupFlex( szTemp );
 
@@ -2552,11 +2553,11 @@ void CFlexCycler::Think( void )
 								m_flextarget[m_flexnum] = 1.0;
 								// SetFlexTarget( m_flexnum );
 							}
-							pszExpression += strlen( szTemp ) - 1;
+							pszExpression2 += strlen( szTemp ) - 1;
 						}
 					}
 				}
-				pszExpression++;
+				pszExpression2++;
 			}
 		}
 		else if (m_flextime < gpGlobals->curtime)

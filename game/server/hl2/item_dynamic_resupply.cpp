@@ -386,8 +386,7 @@ void CItem_DynamicResupply::SpawnFullItem( CItem_DynamicResupply *pMaster, CBase
 //-----------------------------------------------------------------------------
 void CItem_DynamicResupply::FindPotentialItems( int nCount, DynamicResupplyItems_t *pItems, int iDebug, SpawnInfo_t *pSpawnInfo )
 {
-	int i;
-	for ( i = 0; i < nCount; ++i )
+	for ( int i = 0; i < nCount; ++i )
 	{
 		pSpawnInfo[i].m_iPotentialItems = 0;
 	}
@@ -399,7 +398,7 @@ void CItem_DynamicResupply::FindPotentialItems( int nCount, DynamicResupplyItems
 		if ( pEntity->WorldSpaceCenter().DistToSqr( WorldSpaceCenter() ) > (POTENTIAL_ITEM_RADIUS * POTENTIAL_ITEM_RADIUS) )
 			continue;
 
-		for ( i = 0; i < nCount; ++i )
+		for ( int i = 0; i < nCount; ++i )
 		{
 			if ( !FClassnameIs( pEntity, pItems[i].sEntityName ) )
 				continue;

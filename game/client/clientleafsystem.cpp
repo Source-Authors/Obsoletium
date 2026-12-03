@@ -1736,11 +1736,11 @@ void CClientLeafSystem::CollateRenderablesInLeaf( LeafIndex_t leaf, int worldLis
 	// These don't have render handles!
 	if ( info.m_bDrawDetailObjects && ShouldDrawDetailObjectsInLeaf( leaf, info.m_nDetailBuildFrame ) )
 	{
-		int idx = m_Leaf[leaf].m_FirstDetailProp;
+		int idx2 = m_Leaf[leaf].m_FirstDetailProp;
 		int count = m_Leaf[leaf].m_DetailPropCount;
 		while( --count >= 0 )
 		{
-			IClientRenderable* pRenderable = DetailObjectSystem()->GetDetailModel(idx);
+			IClientRenderable* pRenderable = DetailObjectSystem()->GetDetailModel(idx2);
 
 			// FIXME: This if check here is necessary because the detail object system also maintains lists of sprites...
 			if (pRenderable)
@@ -1763,7 +1763,7 @@ void CClientLeafSystem::CollateRenderablesInLeaf( LeafIndex_t leaf, int worldLis
 						worldListLeafIndex, RENDER_GROUP_OPAQUE_ENTITY, DETAIL_PROP_RENDER_HANDLE );
 				}
 			}
-			++idx;
+			++idx2;
 		}
 	}
 }

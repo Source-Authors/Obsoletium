@@ -1240,7 +1240,7 @@ void CAI_BlendedMotor::BuildVelocityScript( const AILocalMoveGoal_t &move )
 
 	// update distances
 	float flTotalDist = 0;
-	for (i = 0; i < m_scriptMove.Count() - 1; i++ )
+	for (intp i = 0; i < m_scriptMove.Count() - 1; i++ )
 	{
 		flTotalDist += m_scriptMove[i].flDist = (m_scriptMove[i+1].vecLocation - m_scriptMove[i].vecLocation).Length2D();
 	}
@@ -1304,7 +1304,7 @@ void CAI_BlendedMotor::BuildVelocityScript( const AILocalMoveGoal_t &move )
 	}
 
 	// clamp forward velocities
-	for (i = 0; i < m_scriptMove.Count() - 1; i++ )
+	for (intp i = 0; i < m_scriptMove.Count() - 1; i++ )
 	{
 		// find needed acceleration
 		float dv = m_scriptMove[i+1].flMaxVelocity - m_scriptMove[i].flMaxVelocity;
@@ -1356,7 +1356,7 @@ void CAI_BlendedMotor::BuildVelocityScript( const AILocalMoveGoal_t &move )
 	}
 
 	/*
-	for (i = 0; i < m_scriptMove.Count(); i++)
+	for (intp i = 0; i < m_scriptMove.Count(); i++)
 	{
 		NDebugOverlay::Text( m_scriptMove[i].vecLocation, (const char *)CFmtStr( "%.2f ", m_scriptMove[i].flMaxVelocity  ), false, 0.1 );
 		// DevMsg("%.2f ", m_scriptMove[i].flMaxVelocity );
@@ -1365,7 +1365,7 @@ void CAI_BlendedMotor::BuildVelocityScript( const AILocalMoveGoal_t &move )
 	*/
 
 	// insert intermediate ideal velocities
-	for (i = 0; i < m_scriptMove.Count() - 1;)
+	for (intp i = 0; i < m_scriptMove.Count() - 1;)
 	{
 		// accel to ideal
 		float t1 = (idealVelocity - m_scriptMove[i].flMaxVelocity) / idealAccel;
@@ -1463,14 +1463,14 @@ void CAI_BlendedMotor::BuildVelocityScript( const AILocalMoveGoal_t &move )
 	}
 
 	// clamp min velocities
-	for (i = 0; i < m_scriptMove.Count(); i++)
+	for (intp i = 0; i < m_scriptMove.Count(); i++)
 	{
 		m_scriptMove[i].flMaxVelocity = MAX( m_scriptMove[i].flMaxVelocity, MIN_VELOCITY );
 	}
 
 	// rebuild fields
 	m_scriptMove[0].flElapsedTime = 0;
-	for (i = 0; i < m_scriptMove.Count() - 1; )
+	for (intp i = 0; i < m_scriptMove.Count() - 1; )
 	{
 		m_scriptMove[i].flDist = (m_scriptMove[i+1].vecLocation - m_scriptMove[i].vecLocation).Length2D();
 
@@ -1500,7 +1500,7 @@ void CAI_BlendedMotor::BuildVelocityScript( const AILocalMoveGoal_t &move )
 	}
 
 	/*
-	for (i = 0; i < m_scriptMove.Count(); i++)
+	for (intp i = 0; i < m_scriptMove.Count(); i++)
 	{
 		DevMsg("(%.2f : %.2f : %.2f)", m_scriptMove[i].flMaxVelocity, m_scriptMove[i].flDist, m_scriptMove[i].flTime );
 		// DevMsg("(%.2f:%.2f)", m_scriptMove[i].flTime, m_scriptMove[i].flElapsedTime );
