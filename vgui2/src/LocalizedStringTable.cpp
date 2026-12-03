@@ -472,7 +472,10 @@ bool CLocalizedStringTable::AddFile( const char *szFileName, const char *pPathID
 						bool bAccepted = true;
 						ucs2 conditional[ MAX_LOCALIZED_CHARS ];
 						ucs2 *tempData = ReadUnicodeToken(data, conditional, bQuoted);
-						const size_t conditional_length = wcslen(conditional);
+						// dimhotepus: Use manual search for '\0' as ucs2 is unsigned short on posix here.
+						size_t conditional_length = 0;
+						while ( conditional[conditional_length] )
+							++conditional_length;
 						// dimhotepus: Add $!<cond> support as required.
 						if ( !bQuoted &&
 							 conditional_length > 2 &&
