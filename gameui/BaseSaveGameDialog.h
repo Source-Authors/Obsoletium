@@ -39,6 +39,7 @@ struct SaveGameDescription_t
 	// dimhotepus: unsigned -> time_t. x64 saves stored in a different dir and do not compatible with x86 anyway.
 	time_t iTimestamp;
 #else
+	// dimhotepus: unsigned -> long to match time_t.
 	unsigned iTimestamp;
 #endif
 	unsigned int iSize;
