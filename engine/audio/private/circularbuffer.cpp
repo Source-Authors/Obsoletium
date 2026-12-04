@@ -97,8 +97,9 @@ int CCircularBuffer::GetReadAvailable()
 //------------------------------------------------------------------------------
 int CCircularBuffer::Peek(char *pchDest, int nCount)
 {
-	// If no data available, just return.
-	if(m_nCount == 0)
+	// dimhotepus: Reject non-positive counts. A negative nCount survived MIN() and
+	// reached memcpy as a huge size_t, corrupting memory.
+	if(m_nCount == 0 || nCount <= 0)
 	{
 		return(0);
 	}
@@ -141,8 +142,9 @@ int CCircularBuffer::Peek(char *pchDest, int nCount)
 //------------------------------------------------------------------------------
 int CCircularBuffer::Advance(int nCount)
 {
-	// If no data available, just return.
-	if (m_nCount == 0)
+	// dimhotepus: Reject non-positive counts. A negative nCount survived MIN() and
+	// moved the read cursor backwards / grew m_nCount past m_nSize.
+	if (m_nCount == 0 || nCount <= 0)
 	{
 		return(0);
 	}
@@ -218,6 +220,13 @@ int CCircularBuffer::Read(void *pchDestIn, int nCount)
 // dimhotepus: Add const to write data pointer. CS:GO backport.
 int CCircularBuffer::Write(const void *pData, int nBytesRequested)
 {
+	// dimhotepus: Nothing to write, or buffer has no storage. With m_nSize == 0 the
+	// loop below did `to % m_nSize` (division by zero) and never terminated.
+	if (nBytesRequested <= 0 || m_nSize <= 0)
+	{
+		return 0;
+	}
+
 	// Write all the data.
 	int nBytesToWrite = nBytesRequested;
 	const char *pDataToWrite = (const char*)pData;
@@ -257,7 +266,18 @@ int CCircularBuffer::Write(const void *pData, int nBytesRequested)
 
 CCircularBuffer *AllocateCircularBuffer( int nSize )
 {
+	// dimhotepus: Reject invalid sizes and handle allocation failure. Previously a
+	// failed malloc was dereferenced immediately in SetSize.
+	if ( nSize <= 0 )
+	{
+		return nullptr;
+	}
+
 	char *pBuff = (char *)malloc( sizeof( CCircularBuffer ) + nSize - 1 );
+	if ( !pBuff )
+	{
+		return nullptr;
+	}
 
 	CCircularBuffer *pCCircularBuffer = (CCircularBuffer *)pBuff;
 
