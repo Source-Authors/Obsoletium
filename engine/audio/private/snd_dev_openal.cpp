@@ -179,15 +179,27 @@ void CAudioDeviceOpenAL::OpenWaveOut( void )
 	const ALCchar *initStr = (const ALCchar *)"\'( (sampling-rate 44100 ))";
     
 	newDevice = alcOpenDevice(initStr);
-	if (newDevice != NULL)
+	// dimhotepus: Device / context / buffer / source creation failures used to be ignored (or
+	// returned early leaking the device), and m_sndBuffers was allocated anyway, so ValidWaveOut()
+	// and Init() reported success with no audio output. Fail and release everything instead.
+	if (newDevice == NULL)
 	{
+		DevMsg("Error opening OpenAL device\n");
+		return;
+	}
+
 		// Create a new OpenAL Context
 		// The new context will render to the OpenAL Device just created 
 		ALCint attr[] = { ALC_FREQUENCY, DeviceDmaSpeed(), ALC_SYNC, AL_FALSE, 0 };
 		
 		newContext = alcCreateContext(newDevice, attr );
-		if (newContext != NULL)
+	if (newContext == NULL)
 		{
+		DevMsg("Error creating OpenAL context\n");
+		alcCloseDevice(newDevice);
+		return;
+	}
+
 			// Make the new context the Current OpenAL Context
 			alcMakeContextCurrent(newContext);
 			
@@ -195,30 +207,33 @@ void CAudioDeviceOpenAL::OpenWaveOut( void )
 			alGenBuffers( NUM_BUFFERS_SOURCES, m_Buffer);
 			if((error = alGetError()) != AL_NO_ERROR) 
 			{
-				DevMsg("Error Generating Buffers: ");
+		DevMsg("Error Generating Buffers: %d\n", error);
+		alcMakeContextCurrent( NULL );
+		alcDestroyContext( newContext );
+		alcCloseDevice( newDevice );
 				return;
 			}
 			
 			// Create some OpenAL Source Objects
 			alGenSources(1, m_Source);
-			if(alGetError() != AL_NO_ERROR) 
+	if((error = alGetError()) != AL_NO_ERROR)
 			{
-				DevMsg("Error generating sources! \n");
+		DevMsg("Error generating sources: %d\n", error);
+		alDeleteBuffers( NUM_BUFFERS_SOURCES, m_Buffer );
+		alcMakeContextCurrent( NULL );
+		alcDestroyContext( newContext );
+		alcCloseDevice( newDevice );
 				return;
 			}
 			
 			alListener3f( AL_POSITION,0.0f,0.0f,0.0f);
-			int i;
-			for ( i = 0; i < 1; i++ )
+	for ( int i = 0; i < 1; i++ )
 			{
 				alSource3f( m_Source[i],AL_POSITION,0.0f,0.0f,0.0f );
 				alSourcef( m_Source[i], AL_PITCH, 1.0f );
 				alSourcef( m_Source[i], AL_GAIN, 1.0f );
 			}
 			
-		}
-	}
-	
 	m_SndBufSize = NUM_BUFFERS_SOURCES*BUFFER_SIZE;
 	m_deviceSampleCount = m_SndBufSize / DeviceSampleBytes();
 
