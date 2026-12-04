@@ -1419,6 +1419,11 @@ bool NET_ReceiveDatagram ( const intp sock, netpacket_t * packet )
 			// Next check for compressed message
 			if ( LittleLong( *(int *)packet->data) == NET_HEADER_FLAG_COMPRESSEDPACKET )
 			{
+				// dimhotepus: A reassembled split packet can be shorter than the compression header, the unsigned
+				// subtraction below then wrapped to ~4 GiB "compressed bytes". Such a packet has no payload anyway.
+				if ( packet->wiresize <= static_cast<int>( sizeof( unsigned int ) ) )
+					return false;
+
 				char *pCompressedData = (char*)packet->data + sizeof( unsigned int );
 				unsigned nCompressedDataSize = packet->wiresize - sizeof( unsigned int );
 
@@ -1432,8 +1437,11 @@ bool NET_ReceiveDatagram ( const intp sock, netpacket_t * packet )
 				memDecompressed.EnsureCapacity( actualSize );
 
 				unsigned uDecompressedSize = (unsigned)actualSize;
-				COM_BufferToBufferDecompress( memDecompressed.Base(), &uDecompressedSize, pCompressedData, nCompressedDataSize );
-				if ( uDecompressedSize == 0 || ((unsigned int)actualSize) != uDecompressedSize )
+				// dimhotepus: Use the result. On failure (corrupt LZSS / Snappy data) the function leaves
+				// uDecompressedSize untouched, i.e. equal to actualSize, so the size check below passed and the
+				// partially written / uninitialized stack buffer was handed over as a valid packet.
+				const bool bDecompressed = COM_BufferToBufferDecompress( memDecompressed.Base(), &uDecompressedSize, pCompressedData, nCompressedDataSize );
+				if ( !bDecompressed || uDecompressedSize == 0 || ((unsigned int)actualSize) != uDecompressedSize )
 				{
 					if ( net_showudp.GetBool() )
 					{
