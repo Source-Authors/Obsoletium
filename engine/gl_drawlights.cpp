@@ -431,7 +431,8 @@ void DrawLightDebuggingInfo( void )
 			continue;
 
 		dworldlight_t *pLight = &host_state.worldbrush->worldlights[i];
-		Vector lightToEye;
+		// dimhotepus: Comment unused code.
+		// Vector lightToEye;
 		float angleAttenFactor = 0.0f;
 		switch( pLight->type )
 		{
