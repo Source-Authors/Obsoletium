@@ -220,7 +220,12 @@ const char *CDemoFile::ReadConsoleCommand()
 {
 	static char cmdstring[1024];
 	
-	ReadRawData( cmdstring, sizeof(cmdstring) );
+	// dimhotepus: Leave room for the terminator and always terminate. A demo can store exactly
+	// sizeof(cmdstring) bytes without a NUL, and the caller passes the result to Cbuf_AddText, which reads
+	// until NUL (past the end of this static buffer). On a read error (-1) the buffer was also left with the
+	// PREVIOUS command, which then got executed again; return an empty command instead.
+	const int size = ReadRawData( cmdstring, sizeof(cmdstring) - 1 );
+	cmdstring[ size > 0 ? size : 0 ] = '\0';
 
 	return cmdstring;
 }
