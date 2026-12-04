@@ -504,7 +504,7 @@ inline unsigned short CSaveRestoreSegment::FindCreateSymbol( const char *pszToke
 	for ( intp i=0; i<tokenCount; i++ )
 	{
 		// dimhotepus: Thread-safe assert once.
-		AssertOnce( i <= 50, "CSaveRestoreBuffer::TokenHash() is getting too full!" );
+		AssertMsgOnce( i <= 50, "CSaveRestoreBuffer::TokenHash() is getting too full!" );
 
 		intp index = hash + i;
 		if ( index >= tokenCount )
