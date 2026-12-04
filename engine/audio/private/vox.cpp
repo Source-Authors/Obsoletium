@@ -1738,6 +1738,11 @@ void VOX_BuildVirtualNameList( char *word, CUtlVector< WordBuf >& list )
 	char szparseword[256];
 	
 	intp slen = Q_strlen(word);
+
+	// dimhotepus: Empty word read word[-1] (out of bounds).
+	if ( slen <= 0 )
+		return;
+
 	char chtype = word[slen-1];
 
 	// copy word to temp location so we can perform in-place substitutions
