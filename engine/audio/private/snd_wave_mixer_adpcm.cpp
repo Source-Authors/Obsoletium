@@ -125,7 +125,11 @@ static int error_coefficients_lut[] = { 230, 230, 230, 230, 307, 409, 512, 614,
 //-----------------------------------------------------------------------------
 void CAudioMixerWaveADPCM::DecompressBlockMono( short *pOut, const char *pIn, int count )
 {
-	int pred = *pIn++;
+	// dimhotepus: Predictor index is a raw byte from the file. It was read as signed char
+	// (negative index) and never checked against wNumCoef, reading outside coefficients table.
+	int pred = (unsigned char)*pIn++;
+	if ( pred >= m_pFormat->wNumCoef )
+		pred = 0;
 	int co1 = m_pCoefficients[pred].iCoef1;
 	int co2 = m_pCoefficients[pred].iCoef2;
 
@@ -222,7 +226,10 @@ void CAudioMixerWaveADPCM::DecompressBlockStereo( short *pOut, const char *pIn, 
 
 	for ( i = 0; i < 2; i++ )
 	{
-		pred[i] = *pIn++;
+		// dimhotepus: Same as mono, unsigned and bounds checked predictor index.
+		pred[i] = (unsigned char)*pIn++;
+		if ( pred[i] >= m_pFormat->wNumCoef )
+			pred[i] = 0;
 		co1[i] = m_pCoefficients[pred[i]].iCoef1;
 		co2[i] = m_pCoefficients[pred[i]].iCoef2;
 	}

@@ -329,9 +329,21 @@ void CAudioSourceWave::Init( const char *pHeaderBuffer, int headerSize )
 	if ( m_format == WAVE_FORMAT_ADPCM )
 	{
 		// For non-standard waves (like ADPCM) store the header, it has the decoding coefficients
+		// dimhotepus: Make sure the header really holds all wNumCoef coefficients the mixer
+		// indexes (it reads them at sizeof( WAVEFORMATEX ) + 4). Otherwise do not store it, mixer
+		// and ADPCMSampleCount treat missing header as "no data" instead of reading out of bounds.
+		const int coefOffset = (int)sizeof( WAVEFORMATEX ) + 4;
+		if ( headerSize >= coefOffset )
+		{
+			const int numCoef = LittleWord( ((const ADPCMWAVEFORMAT *)pHeader)->wNumCoef );
+
+			if ( numCoef > 0 && ( headerSize - coefOffset ) / (int)sizeof( ADPCMCOEFSET ) >= numCoef )
+			{
 		m_pHeader = new char[headerSize];
 		memcpy( m_pHeader, pHeader, headerSize );
 		m_nHeaderSize = headerSize;
+			}
+		}
 		
 		// treat ADPCM sources as a file of bytes.  They are decoded by the mixer
 		m_sampleSize = 1;
