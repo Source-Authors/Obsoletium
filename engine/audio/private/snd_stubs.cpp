@@ -151,6 +151,14 @@ bool CEngineVoiceSteam::VoiceUpdateData( int iController )
 
 void CEngineVoiceSteam::GetVoiceData( int iController, const byte **ppvVoiceDataBuffer, unsigned int *pnumVoiceDataBytes )
 {
+	// dimhotepus: iController indexed m_pbVoiceData unchecked (other methods validate it).
+	if ( iController < 0 || iController >= XUSER_MAX_COUNT )
+	{
+		*pnumVoiceDataBytes = 0;
+		*ppvVoiceDataBuffer = NULL;
+		return;
+	}
+
 	const int size = SE_ARRAYSIZE( m_pbVoiceData ) / XUSER_MAX_COUNT;
 	byte *pbVoiceData = m_pbVoiceData + iController * SE_ARRAYSIZE( m_pbVoiceData ) / XUSER_MAX_COUNT;
 	*ppvVoiceDataBuffer = pbVoiceData;
@@ -170,6 +178,10 @@ void CEngineVoiceSteam::GetVoiceData( int iController, const byte **ppvVoiceData
 
 void CEngineVoiceSteam::VoiceResetLocalData( int iController )
 {
+	// dimhotepus: Unchecked iController made memset write outside m_pbVoiceData.
+	if ( iController < 0 || iController >= XUSER_MAX_COUNT )
+		return;
+
 	const int size = SE_ARRAYSIZE( m_pbVoiceData ) / XUSER_MAX_COUNT;
 	byte *pbVoiceData = m_pbVoiceData + iController * SE_ARRAYSIZE( m_pbVoiceData ) / XUSER_MAX_COUNT;
 	memset( pbVoiceData, 0, size );
