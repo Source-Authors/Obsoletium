@@ -230,7 +230,8 @@ private:
 	bool	CreateFragmentsFromFile( const char *filename, int stream, unsigned int transferID);
 
 	void	CompressFragments();
-	void	UncompressFragments( dataFragments_t *data );
+	// dimhotepus: Returns false if the data could not be decompressed (the fragments are dropped then).
+	bool	UncompressFragments( dataFragments_t *data );
 
 	bool	SendSubChannelData( bf_write &buf );
 	bool	ReadSubChannelData( bf_read &buf, int stream );
