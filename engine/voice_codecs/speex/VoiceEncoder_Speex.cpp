@@ -57,6 +57,10 @@ VoiceEncoder_Speex::VoiceEncoder_Speex() {
   encoder_state_ = nullptr;
   decoder_state_ = nullptr;
   quality_ = 0;
+  // dimhotepus: bits_ was left uninitialized. If the encoder is destroyed without a
+  // successful Init (or Init fails early), TermStates() called speex_bits_destroy on
+  // garbage and freed a random pointer.
+  std::memset(&bits_, 0, sizeof(bits_));
 }
 
 VoiceEncoder_Speex::~VoiceEncoder_Speex() {
