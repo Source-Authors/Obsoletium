@@ -355,6 +355,16 @@ int CDemoFile::ReadRawData( char *buffer, int length )
 
 	size = m_pBuffer->GetInt();
 
+	// dimhotepus: The size is read from the (untrusted) demo file as a signed int. A negative size passed
+	// the `length < size` check below and went into Get() as a huge unsigned byte count (stack / heap
+	// overflow in the caller's buffer), or moved the read position backwards when skipping data.
+	if ( size < 0 )
+	{
+		DevMsg("CDemoFile::ReadRawData: invalid negative data size (%i).\n", size );
+		m_pBuffer->SeekGet( CUtlBuffer::SEEK_CURRENT, -(int)sizeof( int ) ); // rewind our get pointer
+		return -1;
+	}
+
 	if ( !buffer )
 	{
 		// just skip it
