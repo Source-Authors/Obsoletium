@@ -208,9 +208,6 @@ bool VoiceRecord_DSound::Init(int sampleRate)
 	if (FAILED(hr))
 		goto HandleError;
 
-	if (FAILED(hr))
-		goto HandleError;
-
 	// Figure out how many bytes we got in our capture buffer.
 	DSCBCAPS caps;
 	BitwiseClear(caps);
