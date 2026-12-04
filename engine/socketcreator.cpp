@@ -116,7 +116,7 @@ bool CSocketCreator::ConfigureSocket( socket_handle sock )
 {
 	// disable NAGLE (rcon cmds are small in size)
 	int nodelay = 1;
-	int ret = setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&nodelay, sizeof(nodelay));
+	int ret = setsockopt( sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&nodelay, sizeof( nodelay ) );
 	if ( ret == -1 )
 	{
 		Warning( "Socket setsockopt(TCP_NODELAY): %s.\n", NET_ErrorString( WSAGetLastError() ) );
@@ -124,7 +124,10 @@ bool CSocketCreator::ConfigureSocket( socket_handle sock )
 	}
 
 	nodelay = 1;
-	setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, (const char*)&nodelay, sizeof(nodelay));
+	// dimhotepus: The setsockopt result was never stored, so `ret` still held the TCP_NODELAY
+	// result: a failing SO_REUSEADDR was never reported, and a failing TCP_NODELAY was reported twice
+	// (second time with the wrong option name).
+	ret = setsockopt( sock, SOL_SOCKET, SO_REUSEADDR, (const char *)&nodelay, sizeof( nodelay ) );
 	if ( ret == -1 )
 	{
 		Warning( "Socket setsockopt(SO_REUSEADDR): %s.\n", NET_ErrorString( WSAGetLastError() ) );
