@@ -12,16 +12,22 @@
 
 #include "tier0/memdbgon.h"
 
-// For narrow band.
-// Quality | Bit rate | Description
-// 0       | 2,150    | Vocoder (mostly for comfort noise)
-// 1       | 3,950    | Very noticeable artifacts/noise, good intelligibility
-// 2       | 5,950    | Very noticeable artifacts/noise, good intelligibility
-// 3-4     | 8,000    | Artifacts/noise sometimes noticeable
-// 5-6     | 11,000   | Artifacts usually noticeable only with headphones
-// 7-8     | 15,000   | Need good headphones to tell the difference
-// 9       | 18,200   | Hard to tell the difference even with good headphones
-// 10      | 24,600   | Completely transparent for voice, good quality music
+// Speex narrowband frames are 20 ms long.
+//
+// Quality | Bit rate | Bits/frame | Bytes/frame* | Description
+// --------|---------:|-----------:|-------------:|--------------------------------------------------------------
+// 0       |    2,150 |         43 |            6 | Vocoder (mostly for comfort noise)
+// 1       |    3,950 |         79 |           10 | Very noticeable artifacts/noise, good intelligibility
+// 2       |    5,950 |        119 |           15 | Very noticeable artifacts/noise, good intelligibility
+// 3-4     |    8,000 |        160 |           20 | Artifacts/noise sometimes noticeable
+// 5-6     |   11,000 |        220 |           28 | Artifacts usually noticeable only with headphones
+// 7-8     |   15,000 |        300 |           38 | Need good headphones to tell the difference
+// 9       |   18,200 |        364 |           46 | Hard to tell the difference even with good headphones
+// 10      |   24,600 |        492 |           62 | Completely transparent for voice, good quality music
+//
+// * Rounded up for storing a frame separately. Speex packs frames as a
+//   bitstream, so frames in a multi-frame packet aren't necessarily
+//   byte-aligned.
 
 namespace {
 
@@ -32,10 +38,12 @@ namespace {
     case VoiceCodecQuality::Lowest:
       return 2;
     case VoiceCodecQuality::Average:
-      return 5;
+      return 4;
     case VoiceCodecQuality::Good:
-      return 8;
+      return 6;
     case VoiceCodecQuality::Perfect:
+      return 8;
+    case VoiceCodecQuality::Best:
       return 10;
     default:
       unreachable();
@@ -51,13 +59,15 @@ constexpr inline int kSamplesPerFrame{160};    // in 160 samples per frame
 
 // each quality has a different frame size
 constexpr inline int
-    kEncodedFrameSizes[to_underlying(VoiceCodecQuality::Perfect) + 1]{6, 15, 20,
-                                                                      28, 38};
+    kEncodedFrameSizes[to_underlying(VoiceCodecQuality::Best) + 1]{6, 15, 20,
+                                                                   28, 38, 62};
 
 VoiceEncoder_Speex::VoiceEncoder_Speex() {
   encoder_state_ = nullptr;
   decoder_state_ = nullptr;
   quality_ = 0;
+  encoded_frame_size_ = 0;
+
   // dimhotepus: bits_ was left uninitialized. If the encoder is destroyed without a
   // successful Init (or Init fails early), TermStates() called speex_bits_destroy on
   // garbage and freed a random pointer.
@@ -85,9 +95,10 @@ bool VoiceEncoder_Speex::Init(VoiceCodecQuality quality, int &rawFrameSize,
   if (!InitStates()) return false;
 
   quality_ = GetSpeexQualityLevel(quality);
+  encoded_frame_size_ = kEncodedFrameSizes[to_underlying(quality)];
 
   rawFrameSize = kSamplesPerFrame * BYTES_PER_SAMPLE;
-  encodedFrameSize = kEncodedFrameSizes[quality_];
+  encodedFrameSize = encoded_frame_size_;
 
   if (!EncoderCtl(SPEEX_SET_QUALITY, &quality_, "set quality")) {
     return false;
@@ -138,17 +149,17 @@ void VoiceEncoder_Speex::EncodeFrame(const char *in, char *out) {
 #ifndef NDEBUG
   // Ensure our frame size is enough to write all.
   const int out_expected_bytes{speex_bits_nbytes(&bits_)};
-  Assert(out_expected_bytes <= kEncodedFrameSizes[quality_]);
+  Assert(out_expected_bytes <= encoded_frame_size_);
 #endif
 
   /*Copy the bits to an array of char that can be written*/
-  int out_written_bytes{speex_bits_write(&bits_, out, kEncodedFrameSizes[quality_])};
+  int out_written_bytes{speex_bits_write(&bits_, out, encoded_frame_size_)};
 
   // dimhotepus: Callers always send encoded_frame_size_ bytes. If Speex wrote less, the
   // tail stayed uninitialized stack / heap garbage that went over the network. Zero it.
-  if (out_written_bytes < kEncodedFrameSizes[quality_]) {
+  if (out_written_bytes < encoded_frame_size_) {
     std::memset(out + (out_written_bytes > 0 ? out_written_bytes : 0), 0,
-                kEncodedFrameSizes[quality_] - (out_written_bytes > 0 ? out_written_bytes : 0));
+                encoded_frame_size_ - (out_written_bytes > 0 ? out_written_bytes : 0));
   }
 #ifndef NDEBUG
   if (out_written_bytes != out_expected_bytes) {
@@ -166,10 +177,10 @@ void VoiceEncoder_Speex::DecodeFrame(const char *in, char *out) {
 
   int rc;
   if (in) {
-  /*Copy the data into the bit-stream struct*/
-  speex_bits_read_from(&bits_, in, kEncodedFrameSizes[quality_]);
+    /*Copy the data into the bit-stream struct*/
+    speex_bits_read_from(&bits_, in, encoded_frame_size_);
 
-  /*Decode the data*/
+    /*Decode the data*/
     rc = speex_decode_int(decoder_state_, &bits_, output);
   } else {
     // dimhotepus: VoiceCodec_Frame::Decompress passes nullptr for a lost packet (CELT

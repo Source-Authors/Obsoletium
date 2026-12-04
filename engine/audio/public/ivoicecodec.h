@@ -18,16 +18,18 @@
 // Defines voice codec encode / decode quality.
 enum class VoiceCodecQuality
 {
-	// Vocoder (mostly for comfortable noise).
-	Noise = 0,
-	// Very noticeable artifacts/noise, good intelligibility.
-	Lowest = 1,
-	// Artifacts/noise sometimes noticeable with / without headphones.
-	Average = 2,
-	// Need good headphones to tell the difference or hard to tell even with good headphones.
-	Good = 3,
-	// Completely transparent for voice, good quality music.
-	Perfect = 4
+  // Vocoder (mostly for comfortable noise).
+  Noise = 0,
+  // Very noticeable artifacts/noise, good intelligibility.
+  Lowest = 1,
+  // Artifacts/noise sometimes noticeable.
+  Average = 2,
+  // Artifacts usually noticeable only with headphones.
+  Good = 3,
+  // Need good headphones to tell the difference or hard to tell even with good headphones.
+  Perfect = 4,
+  // Completely transparent for voice, good quality music.
+  Best = 5
 };
 
 

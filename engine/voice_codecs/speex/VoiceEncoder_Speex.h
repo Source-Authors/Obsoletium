@@ -25,7 +25,9 @@ class VoiceEncoder_Speex : public IFrameEncoder {
   bool InitStates();
   void TermStates();
 
-  int quality_;          // voice codec quality ( 0,2,4,6,8 )
+  int quality_;          // voice codec quality {0,2,4,6,8,10}
+  // dimhotepus: Encoded frame size in bytes for the selected quality.
+  int encoded_frame_size_;
   void *encoder_state_;  // speex internal encoder state
   void *decoder_state_;  // speex internal decoder state
 
