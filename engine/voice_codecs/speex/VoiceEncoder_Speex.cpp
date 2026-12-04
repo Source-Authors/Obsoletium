@@ -77,6 +77,10 @@ bool VoiceEncoder_Speex::Init(VoiceCodecQuality quality, int &rawFrameSize,
       SPEEX_LIB_GET_MINOR_VERSION, SPEEX_LIB_GET_MICRO_VERSION,
       SPEEX_LIB_GET_EXTRA_VERSION);
 
+  // dimhotepus: Init may be called again on the same object, release previous states
+  // first, otherwise they leaked.
+  TermStates();
+
   if (!InitStates()) return false;
 
   quality_ = GetSpeexQualityLevel(quality);
