@@ -2269,7 +2269,7 @@ bool CBugUIPanel::UploadFile( char const *local, char const *remote, bool bDelet
 			return false;
 		}
 
-		constexpr size_t nCopyBufferSize = 4 * 1024 * 1024;
+		constexpr unsigned nCopyBufferSize = 4 * 1024 * 1024;
 
 		auto pCopyBuf = std::make_unique<byte[]>( nCopyBufferSize );
 		Assert( pCopyBuf );
