@@ -132,7 +132,7 @@ float GetMP3Duration_Helper( char const *filename )
 	catch ( std::exception &e )
 	{
 		// dimhotepus: Dump exception info.
-		Warning( "Unable to get %s file length: %s.", filename, e.what() );
+		Warning( "Unable to get %s file length: %s.\n", filename, e.what() );
 	}
 
 	search.duration = duration;

@@ -173,7 +173,7 @@ bool VoiceRecord_DSound::Init(int sampleRate)
 	m_hInstDS = s1::ScopedDll( "dsound.dll", LOAD_LIBRARY_SEARCH_SYSTEM32 );
 	if(!m_hInstDS)
 	{
-		Warning( "Unable to load dsound.dll. Will continue without voice recording. %s ",
+		Warning( "Unable to load dsound.dll. Will continue without voice recording. %s\n",
 			m_hInstDS.error_code().message().c_str() );
 		goto HandleError;
 	}
@@ -182,7 +182,7 @@ bool VoiceRecord_DSound::Init(int sampleRate)
 		.GetFunction<DirectSoundCaptureCreate8Fn>(V_STRINGIFY(DirectSoundCaptureCreate8));
 	if(!createFn)
 	{
-		Warning( "Unable to get %s from dsound.dll. Will continue without voice recording. %s ",
+		Warning( "Unable to get %s from dsound.dll. Will continue without voice recording. %s\n",
 			V_STRINGIFY(DirectSoundCaptureCreate8), rc.message().c_str() );
 		goto HandleError;
 	}
