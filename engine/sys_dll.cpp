@@ -434,7 +434,8 @@ void Sys_Error( PRINTF_FORMAT_STRING const char *error, ...) FMTFUNCTION( 1, 2 )
 
 	va_start( argptr, error ); //-V2019 //-V2018
 	Sys_Error_Internal( true, error, argptr );
-	va_end( argptr );
+	// dimhotepus: Comment unreachable code.
+	// va_end( argptr );
 }
 
 
@@ -450,8 +451,8 @@ void Sys_Exit( PRINTF_FORMAT_STRING const char *error, ...) FMTFUNCTION( 1, 2 )
 
 	va_start( argptr, error ); //-V2019 //-V2018
 	Sys_Error_Internal( false, error, argptr );
-	va_end( argptr );
-
+	// dimhotepus: Comment unreachable code.
+	// va_end( argptr );
 }
 
 
