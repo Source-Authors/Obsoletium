@@ -535,10 +535,10 @@ bool RunTSListTests(int list_size, int tests_num) {
 
   NUM_TEST = list_size;
 
-  constexpr int kMaxListSize{
-      (1 << (sizeof(TSLHead_t::value.Depth) * CHAR_BIT)) - 1};
+  constexpr intp kMaxListSize{
+      (1LL << (sizeof(TSLHead_t::value.Depth) * CHAR_BIT)) - 1};
   if (NUM_TEST > kMaxListSize) {
-    Msg("TSList cannot hold more that %d nodes.\n", kMaxListSize);
+    Msg("TSList cannot hold more that %zd nodes.\n", kMaxListSize);
     return false;
   }
 
