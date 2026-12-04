@@ -660,8 +660,12 @@ bool CAudioSourceWave::GetStartupData( void *dest, int destsize, int& bytesCopie
 		bytesCopied = min( bytesNeeded, bytesCopied );
 
 		g_pSndIO->seek( file, m_dataStart );
-		g_pSndIO->read( dest, bytesCopied, file );
+		// dimhotepus: Honor the real read size. On a truncated file the unread tail of dest
+		// was reported as valid audio (and converted).
+		const int bytesRead = g_pSndIO->read( dest, bytesCopied, file );
 		g_pSndIO->close( file );
+
+		bytesCopied = bytesRead > 0 ? min( bytesCopied, bytesRead ) : 0;
 
 		// some samples need to be converted
 		ConvertSamples( (char *)dest, ( bytesCopied / m_sampleSize ) );
