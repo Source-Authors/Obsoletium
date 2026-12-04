@@ -87,7 +87,7 @@ private:
 	bool m_bInitedSdlAudio;
 
 	static void SDLCALL AudioCallbackEntry(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount);
-	void AudioCallback(SDL_AudioStream *stream, int numFrames);
+	void AudioCallback(SDL_AudioStream *stream, int numBytes);
 
 	void	OpenWaveOut();
 	void	CloseWaveOut();
@@ -122,6 +122,7 @@ CAudioDeviceSDLAudio::CAudioDeviceSDLAudio()
 	m_pBuffer = nullptr;
 	m_pScratch = nullptr;
 	m_bInitedSdlAudio = false;
+	m_deviceSampleCount = 0;
 }
 
 //-----------------------------------------------------------------------------
@@ -281,7 +282,7 @@ void CAudioDeviceSDLAudio::CloseWaveOut()
 	// dimhotepus: Unbalanced quit dropped a reference somebody else (video, Bink) may hold.
 	if (m_bInitedSdlAudio)
 	{
-	SDL_QuitSubSystem(SDL_INIT_AUDIO);
+		SDL_QuitSubSystem(SDL_INIT_AUDIO);
 		m_bInitedSdlAudio = false;
 	}
 	FreeOutputBuffers();
@@ -343,70 +344,75 @@ int CAudioDeviceSDLAudio::PaintBegin( float mixAheadTime, int soundtime, int pai
 
 void CAudioDeviceSDLAudio::AudioCallbackEntry(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount)
 {
+	// dimhotepus: additional_amount is in bytes.
 	((CAudioDeviceSDLAudio *) userdata)->AudioCallback(stream, additional_amount);
 }
 
-void CAudioDeviceSDLAudio::AudioCallback(SDL_AudioStream *pStream, int numFrames)
+void CAudioDeviceSDLAudio::AudioCallback(SDL_AudioStream *pStream, int numBytes)
 {
-	if (!m_stream)
+	if (!m_stream || !m_pBuffer || !m_pScratch)
 	{
 		debugsdl("SDLAUDIO: uhoh, no audio device!\n");
 		return;  // can this even happen?
 	}
 
-	// SDL3 asks for data in sample frames, not bytes.
-	int len = numFrames * SDL_AUDIO_FRAMESIZE( m_spec );
-	if (len <= 0)
+	// dimhotepus: SDL3 reports additional_amount in BYTES, not sample frames.
+	const int frameSize = SDL_AUDIO_FRAMESIZE( m_spec );
+	if (frameSize <= 0 || numBytes <= 0)
 		return;
 
-	// This SDL3 version has no acquire/flush buffer API, so the only way to feed
-	// the stream is SDL_PutAudioStreamData(). Stage the slice in m_pScratch: the
-	// ring drain below and the optional Bink mix both write into it, and it goes
-	// to SDL in a single call.
-	const int totalWriteable = len;
-#if defined( BINK_VIDEO ) && defined( LINUX )
-	Uint8 *stream_orig = m_pScratch;
-#endif
-	debugsdl("SDLAUDIO: writable size is %d.\n", totalWriteable);
+	// Only whole frames.
+	int len = numBytes - (numBytes % frameSize);
 
-	Assert(len <= (WAV_BUFFERS * WAV_BUFFER_SIZE));
+	constexpr int nRingSize = WAV_BUFFERS * WAV_BUFFER_SIZE;
 
-	int nStaged = 0;
 	while (len > 0)
 	{
-		// spaceAvailable == bytes before we overrun the end of the ring buffer.
-		const int spaceAvailable = ((WAV_BUFFERS * WAV_BUFFER_SIZE) - m_readPos);
-		const int writeLen = (len < spaceAvailable) ? len : spaceAvailable;
+		// dimhotepus: SDL may ask for more than the staging buffer (same size as ring) holds, that
+		// overflowed m_pScratch in release builds (Assert only). Feed SDL in chunks that fit.
+		const int chunkLen = (len < nRingSize) ? len : nRingSize;
+		const int totalWriteable = chunkLen;
+#if defined( BINK_VIDEO ) && defined( LINUX )
+		Uint8 *stream_orig = m_pScratch;
+#endif
+		debugsdl("SDLAUDIO: writable size is %d.\n", totalWriteable);
 
-		if (writeLen > 0)
+		int remaining = chunkLen;
+		int nStaged = 0;
+		while (remaining > 0)
 		{
-			const uint8_t *buf = m_pBuffer + m_readPos;
-			debugsdl("SDLAUDIO: Writing %d bytes...\n", writeLen);
+			// spaceAvailable == bytes before we overrun the end of the ring buffer.
+			const int spaceAvailable = nRingSize - m_readPos;
+			const int writeLen = (remaining < spaceAvailable) ? remaining : spaceAvailable;
 
-			memcpy( m_pScratch + nStaged, buf, writeLen );
+			memcpy( m_pScratch + nStaged, m_pBuffer + m_readPos, writeLen );
 			nStaged += writeLen;
-			len -= writeLen;
-			Assert(len >= 0);
+			remaining -= writeLen;
+
+			// dimhotepus: Wrap right away, a read position equal to ring size was out of range.
+			m_readPos += writeLen;
+			if (m_readPos >= nRingSize)
+				m_readPos = 0;
 		}
 
-		m_readPos = len ? 0 : (m_readPos + writeLen);  // if still bytes to write to stream, we're rolling around the ring buffer.
-	}
-
 #if defined( BINK_VIDEO ) && defined( LINUX )
-	// Mix in Bink movie audio if that stuff is playing.
-	if ( g_pVideo != NULL) 
-	{
-		g_pVideo->SoundDeviceCommand( VideoSoundDeviceOperation::SDLMIXER_CALLBACK, (void *)stream_orig, (void *)&totalWriteable );
-	}
+		// Mix in Bink movie audio if that stuff is playing.
+		if ( g_pVideo != NULL)
+		{
+			g_pVideo->SoundDeviceCommand( VideoSoundDeviceOperation::SDLMIXER_CALLBACK, (void *)stream_orig, (void *)&totalWriteable );
+		}
 #endif
 
-	if ( nStaged > 0 && !SDL_PutAudioStreamData( pStream, m_pScratch, nStaged ) )
-		debugsdl("SDLAUDIO: SDL_PutAudioStreamData() failed: %s\n", SDL_GetError());
+		if ( !SDL_PutAudioStreamData( pStream, m_pScratch, nStaged ) )
+			debugsdl("SDLAUDIO: SDL_PutAudioStreamData() failed: %s\n", SDL_GetError());
 
-	// Translate between bytes written and buffers written.
-	m_partialWrite += totalWriteable;
-	m_buffersSent += m_partialWrite / WAV_BUFFER_SIZE;
-	m_partialWrite %= WAV_BUFFER_SIZE;
+		// Translate between bytes written and buffers written.
+		m_partialWrite += totalWriteable;
+		m_buffersSent += m_partialWrite / WAV_BUFFER_SIZE;
+		m_partialWrite %= WAV_BUFFER_SIZE;
+
+		len -= chunkLen;
+	}
 }
 
 
