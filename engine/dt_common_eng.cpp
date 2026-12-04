@@ -363,8 +363,20 @@ void DataTable_WriteClassInfosBuffer(ServerClass *pClasses, bf_write *pBuf )
 bool DataTable_ParseClassInfosFromBuffer( CClientState *pState, bf_read *pBuf )
 {
 	delete [] pState->m_pServerClasses;
+	// dimhotepus: Do not leave a dangling pointer / stale count behind if we bail out below.
+	pState->m_pServerClasses = nullptr;
+	pState->m_nServerClasses = 0;
 
-	pState->m_nServerClasses = pBuf->ReadShort();
+	// dimhotepus: ReadShort is SIGNED. A negative class count (from a crafted demo file) went into
+	// new[] as a huge / negative size and was stored as the class count.
+	const int nServerClasses = pBuf->ReadShort();
+	if ( nServerClasses < 0 )
+	{
+		Host_EndGame(true, "DataTable_ParseClassInfosFromBuffer: invalid class count (%d).\n", nServerClasses);
+		return false;
+	}
+
+	pState->m_nServerClasses = nServerClasses;
 
 	Assert( pState->m_nServerClasses );
 	pState->m_pServerClasses = new C_ServerClassInfo[pState->m_nServerClasses];
@@ -379,7 +391,9 @@ bool DataTable_ParseClassInfosFromBuffer( CClientState *pState, bf_read *pBuf )
 	{
 		int classID = pBuf->ReadShort();
 
-		if( classID >= pState->m_nServerClasses )
+		// dimhotepus: Check the lower bound too. ReadShort is signed, a negative class ID wrote two
+		// string pointers before the start of m_pServerClasses (heap corruption from a crafted demo).
+		if( classID < 0 || classID >= pState->m_nServerClasses )
 		{
 			Host_EndGame(true, "DataTable_ParseClassInfosFromBuffer: invalid class index (%d).\n", classID);
 			return false;
