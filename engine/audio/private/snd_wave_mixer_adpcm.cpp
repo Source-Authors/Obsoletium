@@ -385,6 +385,13 @@ bool CAudioMixerWaveADPCM::DecodeBlock( void )
 	// dimhotepus: Prevent division by zero.
 	m_sampleCount -= ((m_blockSize - available) * 2) / max(channelCount, 1);
 
+	// dimhotepus: Truncated block may leave no samples to decode.
+	if ( m_sampleCount <= 0 )
+	{
+		m_sampleCount = 0;
+		return false;
+	}
+
 	// new block, start at the first sample
 	m_samplePosition = firstSample;
 
@@ -446,6 +453,11 @@ void CAudioMixerWaveADPCM::SetSampleStart( int newPosition )
 {
 	// cascade to base wave to update sample counter
 	CAudioMixerWave::SetSampleStart( newPosition );
+	
+	// dimhotepus: ADPCM source may have no (or invalid) format header, nothing to seek in.
+	// Was a null pointer dereference.
+	if ( !m_pFormat )
+		return;
 	
 	// which block is the desired starting sample in?
 	int blockStart = newPosition / m_pFormat->wSamplesPerBlock;

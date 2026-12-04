@@ -54,12 +54,25 @@ void ChunkError( unsigned int id )
 //-----------------------------------------------------------------------------
 int ADPCMSampleCount( ADPCMWAVEFORMAT *pFormat, int length )
 {
+	// dimhotepus: Header may be missing (rejected as invalid in CAudioSourceWave::Init).
+	if ( !pFormat )
+	{
+		return 0;
+	}
+
 	// determine a true sample count
 	int nChannels = LittleWord( pFormat->wfx.nChannels );
 	int wSamplesPerBlock = LittleWord( pFormat->wSamplesPerBlock );
 
 	int blockSize = (( wSamplesPerBlock - 2) * nChannels ) / 2;
 	blockSize += 7 * nChannels;
+
+	// dimhotepus: Header values come from the file. Zero / negative block size (0 channels,
+	// wSamplesPerBlock < 2) caused division by zero right below.
+	if ( nChannels <= 0 || blockSize <= 0 )
+	{
+		return 0;
+	}
 
 	int blockCount = length / blockSize;
 	int blockRem = length % blockSize;
@@ -290,6 +303,14 @@ void CAudioSourceWave::CheckAudioSourceCache()
 void CAudioSourceWave::Init( const char *pHeaderBuffer, int headerSize )
 {
 	const WAVEFORMATEX *pHeader = (const WAVEFORMATEX *)pHeaderBuffer;
+
+	// dimhotepus: fmt chunk smaller than the fields read below (up to wBitsPerSample, 16 bytes)
+	// is malformed. Reading it touched memory past the chunk / uninitialized buffer.
+	// Keep default (empty) wave instead.
+	if ( headerSize < (int)offsetof( WAVEFORMATEX, cbSize ) )
+	{
+		return;
+	}
 
 	// copy the relevant header data
 	m_format = LittleWord( pHeader->wFormatTag );
@@ -549,7 +570,8 @@ bool CAudioSourceWave::GetStartupData( void *dest, int destsize, int& bytesCopie
 {
 	bytesCopied = 0;
 
-	char formatBuffer[1024];
+	// dimhotepus: Zero init, chunk may be smaller than WAVEFORMATEX and the rest was stack garbage.
+	char formatBuffer[1024] = {};
 	const char *pName = m_pSfx->GetFileName();
 	InFileRIFF riff( pName, *g_pSndIO );
 
@@ -653,7 +675,7 @@ void CAudioSourceWave::ParseCueChunk( IterateRIFF &walk )
 		unsigned int dwChunkStart;
 		unsigned int dwBlockStart; 
 		unsigned int dwSampleOffset;
-	} cue_chunk;
+	} cue_chunk = {};	// dimhotepus: Zero init, chunk can be shorter than the struct (ChunkReadPartial).
 
 	int cueCount;
 
@@ -698,7 +720,7 @@ void CAudioSourceWave::ParseSamplerChunk( IterateRIFF &walk )
 		unsigned int	cSampleLoops;
 		unsigned int	cbSamplerData;
 		struct SampleLoop Loops[1];
-	} samplerChunk;
+	} samplerChunk = {};	// dimhotepus: Zero init, chunk can be shorter than the struct (ChunkReadPartial).
 
 	// assume that the loop end is the sample end
 	// assume that only the first loop is relevant
@@ -1605,7 +1627,8 @@ void MaybeReportMissingWav( char const *wav )
 
 static float Audio_GetWaveDuration( char const *pName )
 {
-	char formatBuffer[1024];
+	// dimhotepus: Zero init, fmt chunk can be smaller than WAVEFORMATEX.
+	char formatBuffer[1024] = {};
 	WAVEFORMATEX *pfmt = (WAVEFORMATEX *)formatBuffer;
 
 	InFileRIFF riff( pName, *g_pSndIO );
@@ -1664,6 +1687,10 @@ static float Audio_GetWaveDuration( char const *pName )
 		return 0.0f;
 
 	float sampleRate = LittleDWord( pfmt->nSamplesPerSec );
+
+	// dimhotepus: Zero sample rate in the header gave an infinite duration.
+	if ( sampleRate <= 0.0f )
+		return 0.0f;
 
 	if ( format == WAVE_FORMAT_ADPCM )
 	{
