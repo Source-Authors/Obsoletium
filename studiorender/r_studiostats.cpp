@@ -265,25 +265,26 @@ void CStudioRender::R_GatherStats( studiomeshgroup_t *pGroup, CMeshBuilder &Mesh
 				}
 				else
 				{
-					float flArea = TextureAreas[ ( pStrip->indexOffset + i ) / 3  ] / TriAreas[ ( pStrip->indexOffset + i ) / 3 ];
+					// dimhotepus: flArea -> flArea2.
+					float flArea2 = TextureAreas[ ( pStrip->indexOffset + i ) / 3  ] / TriAreas[ ( pStrip->indexOffset + i ) / 3 ];
 
-					if ( flArea >= 16.0f )
+					if ( flArea2 >= 16.0f )
 					{
 						vColor.Init( 1.0f, 0.0f, 0.0f );
 					}
-					else if ( flArea >= 8.0f )
+					else if ( flArea2 >= 8.0f )
 					{
 						vColor.Init( 1.0f, 0.565f, 0.0f );
 					}
-					else if ( flArea >= 4.0f )
+					else if ( flArea2 >= 4.0f )
 					{
 						vColor.Init( 1.0f, 0.871f, 0.0f );
 					}
-					else if ( flArea >= 2.0f )
+					else if ( flArea2 >= 2.0f )
 					{
 						vColor.Init( 0.701f, 1.0f, 0.0f );
 					}
-					else if ( flArea >= 1.0f )
+					else if ( flArea2 >= 1.0f )
 					{
 						vColor.Init( 0.0f, 1.0f, 0.0f );
 					}

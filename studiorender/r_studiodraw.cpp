@@ -2257,13 +2257,14 @@ int CStudioRender::R_StudioDrawDynamicMesh( IMatRenderContext *pRenderContext, m
 		pRenderContext->SetNumBoneWeights( 0 );
 		pRenderContext->Bind( m_pMaterialTangentFrame );
 
-		CMeshBuilder meshBuilder;
+		// dimhotepus: meshBuilder -> meshBuilderInner.
+		CMeshBuilder meshBuilderInner;
 		pMesh = pRenderContext->GetDynamicMesh( false );
-		meshBuilder.Begin( pMesh, MATERIAL_LINES, pGroup->m_NumVertices );
+		meshBuilderInner.Begin( pMesh, MATERIAL_LINES, pGroup->m_NumVertices );
 
-		R_StudioSoftwareProcessMesh_Normals( pmesh, meshBuilder, pGroup->m_NumVertices, 
+		R_StudioSoftwareProcessMesh_Normals( pmesh, meshBuilderInner, pGroup->m_NumVertices, 
 			pGroup->m_pGroupIndexToMeshIndex, lighting, doFlex, r_blend, m_pRC->m_Config.bDrawNormals, m_pRC->m_Config.bDrawTangentFrame );
-		meshBuilder.End( );
+		meshBuilderInner.End( );
 
 		pMesh->Draw();
 		pRenderContext->Bind( pMaterial );
@@ -2523,14 +2524,15 @@ int CStudioRender::R_StudioDrawEyeball( IMatRenderContext *pRenderContext, mstud
 			pRenderContext->SetNumBoneWeights( 0 );
 			pRenderContext->Bind( m_pMaterialTangentFrame );
 			
-			CMeshBuilder meshBuilder;
+			// dimhotepus: meshBuilder -> meshBuilderInner.
+			CMeshBuilder meshBuilderInner;
 			pMesh = pRenderContext->GetDynamicMesh( false );
-			meshBuilder.Begin( pMesh, MATERIAL_LINES, pGroup->m_NumVertices );
+			meshBuilderInner.Begin( pMesh, MATERIAL_LINES, pGroup->m_NumVertices );
 
 			bool doFlex = true;
-			R_StudioSoftwareProcessMesh_Normals( pmesh, meshBuilder, pGroup->m_NumVertices, 
+			R_StudioSoftwareProcessMesh_Normals( pmesh, meshBuilderInner, pGroup->m_NumVertices, 
 				pGroup->m_pGroupIndexToMeshIndex, lighting, doFlex, 0.0F, m_pRC->m_Config.bDrawNormals, m_pRC->m_Config.bDrawTangentFrame );
-			meshBuilder.End( );
+			meshBuilderInner.End( );
 
 			pMesh->Draw();
 			pRenderContext->Bind( pMaterial );

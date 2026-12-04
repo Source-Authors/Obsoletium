@@ -1305,9 +1305,10 @@ void CStudioRender::AddDecal( StudioDecalHandle_t hDecal, const StudioRenderCont
 	// Add to LRU
 	if ( bAddedDecals )
 	{
-		DecalLRUListIndex_t h = m_DecalLRU.AddToTail();
-		m_DecalLRU[h].m_nDecalId = m_nDecalId;
-		m_DecalLRU[h].m_hDecalHandle = hDecal;
+		// dimhotepus: h -> hAdded.
+		DecalLRUListIndex_t hAdded = m_DecalLRU.AddToTail();
+		m_DecalLRU[hAdded].m_nDecalId = m_nDecalId;
+		m_DecalLRU[hAdded].m_hDecalHandle = hDecal;
 
 		// Increment count.
 		++m_nDecalId;
