@@ -166,9 +166,7 @@ class posix_file_stream {
     auto [read_size, error_info] =
         read(buffer, buffer_size * sizeof(char), sizeof(char), buffer_size - 1);
 
-    if (!error_info || buffer_size != 0) {
-      buffer[read_size] = '\0';
-    }
+    buffer[read_size] = '\0';
 
     return {read_size, error_info};
   }
@@ -194,9 +192,7 @@ class posix_file_stream {
     auto [read_size, error_info] = read(buffer, buffer_size * sizeof(wchar_t),
                                         sizeof(wchar_t), buffer_size - 1);
 
-    if (!error_info || buffer_size != 0) {
-      buffer[read_size] = L'\0';
-    }
+    buffer[read_size] = L'\0';
 
     return {read_size, error_info};
   }
