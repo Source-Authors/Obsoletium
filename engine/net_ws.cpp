@@ -1085,14 +1085,16 @@ void NET_DiscardStaleSplitpackets( const intp sock )
 		splitPacketEntries.Remove( i );
 	}
 
-	if ( splitPacketEntries.Count() > SPLIT_PACKET_TRACKING_MAX )
+	// dimhotepus: The old trimming loop indexed splitPacketEntries[ i ] with i == -1 (the stale
+	// removal loop above ends with i < 0), reading before the vector start. Worse, it only removed
+	// the head when the entry it (wrongly) looked at had a different lastactivetime, so with the
+	// same time it never made progress: an endless loop reachable by remote peers flooding split
+	// packets from > SPLIT_PACKET_TRACKING_MAX distinct addresses. Always drop the oldest excess.
+	const intp excess = splitPacketEntries.Count() - SPLIT_PACKET_TRACKING_MAX;
+	if ( excess > 0 )
 	{
-		while ( splitPacketEntries.Count() > SPLIT_PACKET_TRACKING_MAX )
-		{
-			CSplitPacketEntry *entry = &splitPacketEntries[ i ];
-			if ( net_time != entry->lastactivetime )
-				splitPacketEntries.Remove(0); // we add to tail each time, so head is the oldest entry, kill them first
-		}
+		// we add to tail each time, so head is the oldest entry, kill them first
+		splitPacketEntries.RemoveMultiple( 0, excess );
 	}
 }
 
