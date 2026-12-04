@@ -1219,6 +1219,29 @@ bool NET_GetLong( const intp sock, netpacket_t *packet )
 		return false;
 	}
 
+	// dimhotepus: Reject structurally impossible split headers before touching any state:
+	// - packetCount == 0 or packetNumber >= packetCount: splitCount went <= 0 after one packet and
+	//   the "complete" packet was built from a stale / zero totalSize (totalSize is set only by the
+	//   part numbered packetCount - 1), delivering empty or stale data upstream;
+	// - part payload bigger than the declared split size overlapped the next parts in the buffer;
+	// - sequenceNumber == -1 collides with the "unused" markers (splitflags are filled with 0xFF,
+	//   currentSequence starts at -1), so the first-packet setup was skipped and splitCount stayed 0.
+	if ( packetCount == 0 ||
+		 packetNumber >= packetCount ||
+		 sequenceNumber == -1 ||
+		 packet->size - static_cast<int>(sizeof(SPLITPACKET)) > nSplitSizeMinusHeader )
+	{
+		char buffer[32];
+		Msg( "NET_GetLong:  Split packet from %s with invalid layout (seq %i, number %i/ count %i, payload %i, split size %i)\n", 
+			packet->from.ToString_safe(buffer), 
+			sequenceNumber,
+			packetNumber, 
+			packetCount, 
+			packet->size - static_cast<int>(sizeof(SPLITPACKET)),
+			nSplitSizeMinusHeader );
+		return false;
+	}
+
 	CSplitPacketEntry *entry = NET_FindOrCreateSplitPacketEntry( sock, &packet->from );
 	Assert( entry );
 	if ( !entry )
