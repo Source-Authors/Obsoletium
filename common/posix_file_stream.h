@@ -72,6 +72,9 @@ class posix_file_stream {
 
   // Move assignment operator.
   posix_file_stream& operator=(posix_file_stream&& f) noexcept {
+    // dimhotepus: Self move closed the file and left the stream empty.
+    if (this == &f) return *this;
+
     [[maybe_unused]] const std::error_code errno_code{close()};
     assert(errno_code == posix_error_ok);
 
