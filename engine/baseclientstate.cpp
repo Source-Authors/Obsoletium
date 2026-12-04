@@ -1413,6 +1413,14 @@ bool CBaseClientState::ProcessUpdateStringTable( SVC_UpdateStringTable *msg )
 		CNetworkStringTable *table = (CNetworkStringTable*)
 			m_StringTableContainer->GetTable( msg->m_nTableID );
 
+		// dimhotepus: GetTable returns null for a table ID that was never created (an update arriving before
+		// the create message, or a bogus ID from a malicious / broken server). Was a null pointer dereference.
+		if ( !table )
+		{
+			Warning( "CBaseClientState::ProcessUpdateStringTable: update for unknown string table %i.\n", msg->m_nTableID );
+			return false;
+		}
+
 		table->ParseUpdate( msg->m_DataIn, msg->m_nChangedEntries );
 	}
 	else
