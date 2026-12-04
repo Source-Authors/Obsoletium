@@ -242,8 +242,10 @@ bool VoiceRecord_DSound::Init(int sampleRate)
 
 	// Start capturing.
 	hr = m_pCaptureBuffer->Start(DSCBSTART_LOOPING);
+	// dimhotepus: Go through HandleError so a failed Start() does not leave the capture
+	// objects and wrap event half-initialized and leaked while Init() reports failure.
 	if(FAILED(hr))
-		return false;
+		goto HandleError;
 
 	return true;
 
