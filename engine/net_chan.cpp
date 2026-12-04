@@ -262,17 +262,30 @@ void CNetChan::CompressFragments()
 	}
 }
 
-void CNetChan::UncompressFragments( dataFragments_t *data )
+bool CNetChan::UncompressFragments( dataFragments_t *data )
 {
 	if ( !data->isCompressed )
-		return;
+		return true;
 
 	 // allocate buffer for uncompressed data, align to 4 bytes boundary
 	char *newbuffer = new char[PAD_NUMBER( data->nUncompressedSize, 4 )];
 	unsigned int uncompressedSize = data->nUncompressedSize;
 
 	// uncompress data
-	COM_BufferToBufferDecompress( newbuffer, &uncompressedSize, data->buffer, data->bytes );
+	// dimhotepus: The result was ignored. A corrupt (or malicious) compressed stream left newbuffer
+	// uninitialized / partial but it was still used as the transfer content: parsed as net messages, or
+	// written to disk by HandleUpload (leaking heap contents into a file the sender may fetch back).
+	if ( !COM_BufferToBufferDecompress( newbuffer, &uncompressedSize, data->buffer, data->bytes ) )
+	{
+		delete [] newbuffer;
+
+		// Drop the whole transfer.
+		delete [] data->buffer;
+		data->buffer = NULL;
+		data->bytes = 0;
+		data->isCompressed = false;
+		return false;
+	}
 
 	Assert( uncompressedSize == data->nUncompressedSize );
 
@@ -281,6 +294,7 @@ void CNetChan::UncompressFragments( dataFragments_t *data )
 	data->buffer = newbuffer;
 	data->bytes = uncompressedSize;
 	data->isCompressed = false;
+	return true;
 }
 
 unsigned int CNetChan::RequestFile(const char *filename)
@@ -2194,7 +2208,11 @@ bool CNetChan::CheckReceivingList(int nList)
 
 	if ( data->isCompressed )
 	{
-		UncompressFragments( data );
+		if ( !UncompressFragments( data ) )
+		{
+			ConMsg( "Receiving failed: unable to decompress %i fragments from %s\n", data->numFragments, GetAddress() );
+			return false;
+		}
 	}
 
 	if ( !data->filename[0] )
