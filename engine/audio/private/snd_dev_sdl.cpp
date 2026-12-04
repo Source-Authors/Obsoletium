@@ -83,6 +83,8 @@ private:
 	SDL_AudioDeviceID m_devId;
 	SDL_AudioStream *m_stream;
 	SDL_AudioSpec m_spec;
+	// dimhotepus: True only if WE initialized SDL audio subsystem, so we quit exactly what we init.
+	bool m_bInitedSdlAudio;
 
 	static void SDLCALL AudioCallbackEntry(void *userdata, SDL_AudioStream *stream, int additional_amount, int total_amount);
 	void AudioCallback(SDL_AudioStream *stream, int numFrames);
@@ -119,6 +121,7 @@ CAudioDeviceSDLAudio::CAudioDeviceSDLAudio()
 	m_stream = nullptr;
 	m_pBuffer = nullptr;
 	m_pScratch = nullptr;
+	m_bInitedSdlAudio = false;
 }
 
 //-----------------------------------------------------------------------------
@@ -227,8 +230,10 @@ void CAudioDeviceSDLAudio::OpenWaveOut()
 
 	if (!SDL_WasInit(SDL_INIT_AUDIO))
 	{
-		if (SDL_InitSubSystem(SDL_INIT_AUDIO))
+		if (!SDL_InitSubSystem(SDL_INIT_AUDIO))
 			SDLAUDIO_FAIL("SDL_InitSubSystem(SDL_INIT_AUDIO)");
+
+		m_bInitedSdlAudio = true;
 	}
 
 	debugsdl("SDLAUDIO: Using SDL audio target '%s'\n", SDL_GetCurrentAudioDriver());
@@ -273,7 +278,12 @@ void CAudioDeviceSDLAudio::CloseWaveOut()
 		m_stream = nullptr;
 	}
 	m_devId = 0;
+	// dimhotepus: Unbalanced quit dropped a reference somebody else (video, Bink) may hold.
+	if (m_bInitedSdlAudio)
+	{
 	SDL_QuitSubSystem(SDL_INIT_AUDIO);
+		m_bInitedSdlAudio = false;
+	}
 	FreeOutputBuffers();
 }
 
