@@ -311,7 +311,10 @@ int VoiceRecord_DSound::GetRecordedData( short *pOut, int nSamples )
 	dwReadPos += m_WrapOffset;
 
 	// Read the range (dwReadPos-nSamplesWanted, dwReadPos), but don't re-read data we've already read.
-	DWORD readStart = Max( dwReadPos - nBytesWanted, (DWORD)0u );
+	// dimhotepus: Unsigned subtraction wrapped to ~4 billion when fewer than nBytesWanted bytes
+	// were captured so far, Max( x, 0u ) kept the wrapped value, and Lock() then got a bogus
+	// offset / length and failed. Clamp to zero explicitly.
+	DWORD readStart = dwReadPos > nBytesWanted ? dwReadPos - nBytesWanted : 0;
 	if ( readStart < m_LastReadPos )
 	{
 		readStart = m_LastReadPos;
