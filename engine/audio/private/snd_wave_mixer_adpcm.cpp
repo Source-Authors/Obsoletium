@@ -153,7 +153,9 @@ void CAudioMixerWaveADPCM::DecompressBlockMono( short *pOut, const char *pIn, in
 	int error, sample=0;
 
 	// now process the block
-	while ( count )
+	// dimhotepus: `while ( count )` never ended when count went negative (short block with
+	// fewer than 2 samples after header subtraction), running far past the output buffer.
+	while ( count > 0 )
 	{
 		// read the error nibble from the input stream
 		if ( high )
@@ -258,7 +260,8 @@ void CAudioMixerWaveADPCM::DecompressBlockStereo( short *pOut, const char *pIn, 
 	int error, sample=0;
 
 	// now process the block
-	while ( count )
+	// dimhotepus: Same as mono, protect against negative count.
+	while ( count > 0 )
 	{
 		for ( i = 0; i < 2; i++ )
 		{
