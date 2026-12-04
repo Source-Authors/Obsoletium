@@ -236,7 +236,7 @@ void VoiceEncoder_Speex::TermStates() {
 
 [[nodiscard]] bool VoiceEncoder_Speex::DecoderCtl(int request, void *arg,
                                                   const char *arg_description) {
-  int rc{speex_decoder_ctl(encoder_state_, request, arg)};
+  int rc{speex_decoder_ctl(decoder_state_, request, arg)};
   if (!rc) return true;
 
   Warning("Speex decoder %s failure: %d\n", arg_description, rc);
