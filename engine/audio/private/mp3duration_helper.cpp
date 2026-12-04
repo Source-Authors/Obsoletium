@@ -40,7 +40,9 @@ public:
 	SourceMPAFile(const char* path,	const char* mode, IFileSystem* file_system)
 		: m_file{file_system->Open(path, mode)},
 		m_file_system{file_system},
-		m_size(file_system->Size(m_file))
+		// dimhotepus: Open() returns null on failure. Size( nullptr ) only warns
+		// "Tried to Size nullptr file handle" and returns 0, avoid the spurious warning.
+		m_size(m_file ? file_system->Size(m_file) : 0)
 	{
 	}
 	~SourceMPAFile()
