@@ -84,8 +84,14 @@ bool CBlockingUDPSocket::WaitForMessage( float timeOutInSeconds )
 	timeval tv = {};
 	tv.tv_sec = wholeTimeOutInSeconds;
 	tv.tv_usec = (int)( remainder * 1000000 + 0.5f );  // micro seconds
-	
-	if ( SOCKET_ERROR == ::select( size_cast<int>( ( intp )m_Socket + 1 ), &m_pImpl->m_FDSet, NULL, NULL, &tv ) )
+
+#ifdef _WIN32
+	int nfds = 0; // Winsock ignores nfds
+#else
+	int nfds = static_cast< int >( hSocket ) + 1; // POSIX: highest fd + 1
+#endif
+
+	if ( SOCKET_ERROR == ::select( nfds, &m_pImpl->m_FDSet, NULL, NULL, &tv ) )
 	{
 		return false;
 	}

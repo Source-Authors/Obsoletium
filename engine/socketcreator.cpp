@@ -249,7 +249,14 @@ intp CSocketCreator::ConnectSocket( const netadr_t &netAdr, bool bSingleSocket )
 		tv.tv_sec = 1;
 		FD_ZERO( &writefds );
 		FD_SET( static_cast<uintp>( hSocket ), &writefds );
-		if ( select ( (intp)hSocket + 1, NULL, &writefds, NULL, &tv ) < 1 ) // block for at most 1 second
+
+#ifdef _WIN32
+		int nfds = 0; // Winsock ignores nfds
+#else
+		int nfds = static_cast< int >( hSocket ) + 1; // POSIX: highest fd + 1
+#endif
+
+		if ( select ( nfds, NULL, &writefds, NULL, &tv ) < 1 ) // block for at most 1 second
 		{
 			closesocket( hSocket );		// took too long to connect to, give up
 			return -1;
