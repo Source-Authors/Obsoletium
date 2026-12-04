@@ -3,8 +3,6 @@
 #ifndef SE_POSIX_FILE_STREAM_H_
 #define SE_POSIX_FILE_STREAM_H_
 
-#include <sys/stat.h>
-
 // dimhotepus: Try to be portable.
 #ifndef _LARGEFILE64_SOURCE
 #define _LARGEFILE64_SOURCE
@@ -12,6 +10,10 @@
 #ifndef _FILE_OFFSET_BITS
 #define _FILE_OFFSET_BITS 64
 #endif
+
+// dimhotepus: Feature test macros above must be defined BEFORE the first system
+// header.
+#include <sys/stat.h>
 
 #include <cerrno>
 #include <cstdarg>
