@@ -141,8 +141,14 @@ void VoiceEncoder_Speex::EncodeFrame(const char *in, char *out) {
 #endif
 
   /*Copy the bits to an array of char that can be written*/
-  [[maybe_unused]] int out_written_bytes{
-      speex_bits_write(&bits_, out, kEncodedFrameSizes[quality_])};
+  int out_written_bytes{speex_bits_write(&bits_, out, kEncodedFrameSizes[quality_])};
+
+  // dimhotepus: Callers always send encoded_frame_size_ bytes. If Speex wrote less, the
+  // tail stayed uninitialized stack / heap garbage that went over the network. Zero it.
+  if (out_written_bytes < kEncodedFrameSizes[quality_]) {
+    std::memset(out + (out_written_bytes > 0 ? out_written_bytes : 0), 0,
+                kEncodedFrameSizes[quality_] - (out_written_bytes > 0 ? out_written_bytes : 0));
+  }
 #ifndef NDEBUG
   if (out_written_bytes != out_expected_bytes) {
     Warning(

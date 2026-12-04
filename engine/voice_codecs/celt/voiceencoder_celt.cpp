@@ -4,6 +4,7 @@
 #include "iframeencoder.h"
 
 #include <cstdio>
+#include <cstring>
 
 #include "celt.h"
 
@@ -148,7 +149,9 @@ void VoiceEncoder_Celt::EncodeFrame(const char *in, char *out) {
         "bytes) failure: %s\n",
         preset_.sample_rate, kEncoderDecoderChannelsNo, preset_.frame_size,
         preset_.packet_size, celt_strerror(rc));
-    // Skip.
+    // dimhotepus: Caller always sends packet_size bytes, send silence-safe zeros instead of
+    // uninitialized memory when the encode fails.
+    std::memset(out, 0, preset_.packet_size);
     return;
   }
 
@@ -160,7 +163,8 @@ void VoiceEncoder_Celt::EncodeFrame(const char *in, char *out) {
         "bytes) failure: encoded size %d is not same as expected %d one\n",
         preset_.sample_rate, kEncoderDecoderChannelsNo, preset_.frame_size,
         preset_.packet_size, rc, preset_.packet_size);
-    // Skip.
+    // dimhotepus: See above, never leave out uninitialized.
+    std::memset(out, 0, preset_.packet_size);
     return;
   }
 
@@ -186,6 +190,9 @@ void VoiceEncoder_Celt::DecodeFrame(const char *in, char *out) {
           "bytes) zero data failure: %s\n",
           preset_.sample_rate, kEncoderDecoderChannelsNo, preset_.frame_size,
           preset_.packet_size, celt_strerror(rc));
+      // dimhotepus: On failure the output PCM frame was left uninitialized and was played
+      // as loud noise. Output silence instead.
+      std::memset(out, 0, preset_.frame_size * BYTES_PER_SAMPLE);
     }
     return;
   }
@@ -207,6 +214,8 @@ void VoiceEncoder_Celt::DecodeFrame(const char *in, char *out) {
         "fill data failure: %s\n",
         preset_.sample_rate, kEncoderDecoderChannelsNo, preset_.frame_size,
         preset_.packet_size, celt_strerror(rc));
+    // dimhotepus: Output silence instead of uninitialized / partial PCM on decode failure.
+    std::memset(out, 0, preset_.frame_size * BYTES_PER_SAMPLE);
   }
 }
 
