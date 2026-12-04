@@ -223,6 +223,9 @@ void VoiceEncoder_Speex::TermStates() {
   }
 
   speex_bits_destroy(&bits_);
+  // dimhotepus: speex_bits_destroy does not clear the struct, a second TermStates() call
+  // (Init retry, then destructor) freed the same buffer twice.
+  std::memset(&bits_, 0, sizeof(bits_));
 }
 
 [[nodiscard]] bool VoiceEncoder_Speex::EncoderCtl(int request, void *arg,
