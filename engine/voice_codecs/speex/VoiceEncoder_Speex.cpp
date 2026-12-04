@@ -98,8 +98,8 @@ bool VoiceEncoder_Speex::Init(VoiceCodecQuality quality, int &rawFrameSize,
   }
 
   int sample_rate = kSamplesPerSecond;
-  if (!EncoderCtl(SPEEX_SET_SAMPLING_RATE, &sample_rate, "set sample rate") &&
-      DecoderCtl(SPEEX_SET_SAMPLING_RATE, &sample_rate, "set sample rate")) {
+  if (!EncoderCtl(SPEEX_SET_SAMPLING_RATE, &sample_rate, "set sample rate") ||
+      !DecoderCtl(SPEEX_SET_SAMPLING_RATE, &sample_rate, "set sample rate")) {
     return false;
   }
 
