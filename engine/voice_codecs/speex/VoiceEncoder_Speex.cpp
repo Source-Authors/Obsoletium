@@ -5,6 +5,7 @@
 #include "VoiceEncoder_Speex.h"
 
 #include <cstdio>
+#include <cstring>
 #include <system_error>
 
 #include "tier0/dbg.h"
@@ -163,11 +164,19 @@ void VoiceEncoder_Speex::DecodeFrame(const char *in, char *out) {
   short output[kSamplesPerFrame] = {0};
   short *it = reinterpret_cast<short *>(out);
 
+  int rc;
+  if (in) {
   /*Copy the data into the bit-stream struct*/
   speex_bits_read_from(&bits_, in, kEncodedFrameSizes[quality_]);
 
   /*Decode the data*/
-  int rc{speex_decode_int(decoder_state_, &bits_, output)};
+    rc = speex_decode_int(decoder_state_, &bits_, output);
+  } else {
+    // dimhotepus: VoiceCodec_Frame::Decompress passes nullptr for a lost packet (CELT
+    // handles it). speex_bits_read_from( nullptr ) crashed in memcpy. Speex expects
+    // nullptr bits for packet loss concealment.
+    rc = speex_decode_int(decoder_state_, nullptr, output);
+  }
   if (rc == -2) {
     Warning("Speex decoder detected corrupted stream\n");
   } else if (rc == -1) {
