@@ -264,6 +264,23 @@ intp CSocketCreator::ConnectSocket( const netadr_t &netAdr, bool bSingleSocket )
 			closesocket( hSocket );		// took too long to connect to, give up
 			return -1;
 		}
+
+		// dimhotepus: A non-blocking connect that FAILED (e.g. connection refused) also makes the
+		// socket writable on POSIX, so select() returning 1 does not mean we are connected. Check
+		// the pending socket error, otherwise the dead socket was registered as a live connection.
+		int connectError = 0;
+		socklen_t connectErrorLen = sizeof( connectError );
+		if ( getsockopt( hSocket, SOL_SOCKET, SO_ERROR, (char *)&connectError, &connectErrorLen ) == -1 )
+		{
+			connectError = WSAGetLastError();
+		}
+
+		if ( connectError != 0 )
+		{
+			Warning( "Socket connect failed: %s.\n", NET_ErrorString( connectError ) );
+			closesocket( hSocket );
+			return -1;
+		}
 	}
 
 	if ( m_pListener && !m_pListener->ShouldAcceptSocket( hSocket, netAdr ) )
