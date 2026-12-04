@@ -157,6 +157,12 @@ class posix_file_stream {
   // '\0'.
   [[nodiscard]] io_result<size_t> read(
       char* buffer, const size_t buffer_size) const noexcept {
+    // dimhotepus: buffer_size - 1 below underflowed to SIZE_MAX for an empty
+    // buffer, and buffer[0] was then written out of bounds.
+    if (buffer_size == 0) {
+      return {0, internal::make_posix_error_from_errno(EINVAL)};
+    }
+
     auto [read_size, error_info] =
         read(buffer, buffer_size * sizeof(char), sizeof(char), buffer_size - 1);
 
@@ -180,6 +186,11 @@ class posix_file_stream {
   // L'\0'.
   [[nodiscard]] io_result<size_t> read(
       wchar_t* buffer, const size_t buffer_size) const noexcept {
+    // dimhotepus: See char overload, empty buffer underflow / out of bounds.
+    if (buffer_size == 0) {
+      return {0, internal::make_posix_error_from_errno(EINVAL)};
+    }
+
     auto [read_size, error_info] = read(buffer, buffer_size * sizeof(wchar_t),
                                         sizeof(wchar_t), buffer_size - 1);
 
@@ -222,6 +233,12 @@ class posix_file_stream {
   template <typename T, size_t buffer_size>
   [[nodiscard]] io_result<size_t> write(
       T (&buffer)[buffer_size], const size_t elements_count) const noexcept {
+    // dimhotepus: Unlike read(), nothing stopped elements_count > buffer_size,
+    // fwrite then read past the end of the array.
+    if (elements_count > buffer_size) {
+      return {0, internal::make_posix_error_from_errno(EINVAL)};
+    }
+
     return write(&buffer, sizeof(T), elements_count);
   }
 
