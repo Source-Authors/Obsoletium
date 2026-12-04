@@ -1040,8 +1040,9 @@ EGameStatsUploadStatus Win32UploadGameStatsBlocking
 				return eGameStatsUploadFailed;
 			}
 
-			char buffer[32];
-			UpdateProgress( rGameStatsParameters, "Server requested game stats upload to %s.", GameStatsHarvesterFSMIPAddress.ToString_safe(buffer) );
+			// dimhotepus: buffer -> buffer2.
+			char buffer2[32];
+			UpdateProgress( rGameStatsParameters, "Server requested game stats upload to %s.", GameStatsHarvesterFSMIPAddress.ToString_safe(buffer2) );
 
 			// Keep using the same scratch buffer for messaging
 			CWin32UploadGameStats uploader( GameStatsHarvesterFSMIPAddress, rGameStatsParameters, dumpcontext );

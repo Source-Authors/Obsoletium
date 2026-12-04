@@ -749,8 +749,9 @@ bool CSteam3Server::NotifyClientConnect( CBaseClient *client, uint32 unUserID, n
 	}
 	if ( !steamID.IsValid() || !steamID.BIndividualAccount() )
 	{
-		char buffer[32];
-		WarningAndLog("Client %d connected from %s with invalid Steam ID %s\n", unUserID, adr.ToString_safe(buffer), steamID.Render() );
+		// dimhotepus: buffer -> buffer2.
+		char buffer2[32];
+		WarningAndLog("Client %d connected from %s with invalid Steam ID %s\n", unUserID, adr.ToString_safe(buffer2), steamID.Render() );
 		return false;
 	}
 
