@@ -246,6 +246,18 @@ intp CSocketCreator::ConnectSocket( const netadr_t &netAdr, bool bSingleSocket )
 			return -1;
 		}
 
+		// dimhotepus: On POSIX fd_set is a fixed FD_SETSIZE bit array, FD_SET with a larger descriptor
+		// writes past it (stack corruption). Busy servers with many open files can get such descriptors.
+#ifndef _WIN32
+		if ( hSocket >= FD_SETSIZE )
+		{
+			Warning( "Socket descriptor %d is too large for select (FD_SETSIZE %d).\n",
+				static_cast<int>( hSocket ), static_cast<int>( FD_SETSIZE ) );
+			closesocket( hSocket );
+			return -1;
+		}
+#endif
+
 		fd_set writefds;
 		struct timeval tv;
 		tv.tv_usec = 0;
