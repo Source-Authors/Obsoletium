@@ -321,7 +321,7 @@ class posix_file_stream {
 #elif defined( __APPLE__ )
     const int64_t file_pos{ftello(fd_)};
 #elif defined( __linux__ )
-    const int errno_code{ftello64(fd_, offset, origin)};
+    const int64_t file_pos{ftello64(fd_)};
 #else
 #error "Please define your platform."
 #endif
