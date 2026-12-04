@@ -264,8 +264,10 @@ void VoiceRecord_DSound::Term()
 	if(m_pCapture)
 		m_pCapture.Release();
 
+	// dimhotepus: The wrap event is a kernel event handle, DeleteObject only works on GDI
+	// objects and failed silently, leaking the handle on every Init / Term cycle.
 	if(m_hWrapEvent)
-		DeleteObject(m_hWrapEvent);
+		CloseHandle(m_hWrapEvent);
 
 	Clear();
 }
