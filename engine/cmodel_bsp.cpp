@@ -802,6 +802,14 @@ void CollisionBSPData_LoadBrushSides( CCollisionBSPData *pBSPData, CUtlVector<un
 			Sys_Error( "Map '%s' brush side %d plane %d is out of range. Allowed plane range is [0...%d).",
 				lh.GetLoadName(), i, static_cast<int>( in[i].planenum ), pBSPData->numplanes );
 		}
+
+		// dimhotepus: Box brush sides are converted by ExtractBoxBrush which indexes map_texinfo without
+		// the range check the generic side copy has (Assert only), so check every side up front.
+		if ( in[i].texinfo >= map_texinfo.Count() )
+		{
+			Sys_Error( "Map '%s' brush side %d texinfo %d is out of range. Allowed texinfo range is [0...%zd).",
+				lh.GetLoadName(), i, static_cast<int>( in[i].texinfo ), map_texinfo.Count() );
+		}
 	}
 
 	for ( i = 0; i < pBSPData->numbrushes; i++ )
