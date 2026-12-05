@@ -479,6 +479,19 @@ bool RecvTable_Decode(
 	CDeltaBitsReader deltaBitsReader( pIn );
 	while ( (iProp = deltaBitsReader.ReadNextPropIndex()) < MAX_DATATABLE_PROPS )
 	{
+		// dimhotepus: The property index is read from the network (server / demo) and was only bounded by
+		// MAX_DATATABLE_PROPS, not by the number of properties of THIS table. It indexed the flat property
+		// array, the proxy index array and finally g_PropTypeFns[ type ] of whatever was read from beyond
+		// them: out of bounds reads and a controlled indirect call for a malicious server. Reject it.
+		if ( iProp >= static_cast<unsigned int>( pDecoder->GetNumProps() ) )
+		{
+			deltaBitsReader.ForceFinished();
+
+			Warning( "RecvTable_Decode: property index %u is out of range (table '%s' has %zd properties).\n",
+				iProp, pTable->GetName(), static_cast<intp>( pDecoder->GetNumProps() ) );
+			return false;
+		}
+
 		theStack.SeekToProp( iProp );
 		
 		const RecvProp *pProp = pDecoder->GetProp( iProp );
