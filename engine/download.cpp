@@ -847,7 +847,9 @@ void CDownloadManager::CheckActiveDownload()
 		//TODO: SetSecondaryProgressBarText( m_activeRequest->gamePath );
 		if ( m_activeRequest->nBytesTotal )
 		{
-			int percent = ( m_activeRequest->nBytesCurrent * 100 / m_activeRequest->nBytesTotal );
+			// dimhotepus: Compute in 64 bits. bytes * 100 overflows int for downloads over ~21 MiB (big maps),
+			// producing negative / garbage percents.
+			int percent = static_cast<int>( static_cast<int64>( m_activeRequest->nBytesCurrent ) * 100 / m_activeRequest->nBytesTotal );
 			if ( percent != m_lastPercent )
 			{
 				if ( download_debug.GetBool() )
@@ -965,7 +967,8 @@ void CDownloadManager::UpdateProgressBar()
 		int filePercent = 0;
 		if ( m_activeRequest->nBytesTotal > 0 )
 		{	
-			filePercent = ( m_activeRequest->nBytesCurrent * 100 / m_activeRequest->nBytesTotal );
+			// dimhotepus: 64 bits, see CheckActiveDownload.
+			filePercent = static_cast<int>( static_cast<int64>( m_activeRequest->nBytesCurrent ) * 100 / m_activeRequest->nBytesTotal );
 		}
 
 		progress = (overallPercent + filePercent * 1.0f / m_totalRequests) * 0.01f;
