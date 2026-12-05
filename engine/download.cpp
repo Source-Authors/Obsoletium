@@ -248,7 +248,9 @@ static bool DecompressBZipToDisk( const char *outFilename, const char *srcFilena
 			bMapFile = V_strieq( szOutFilenameBase, cl.m_szLevelBaseName );
 		}
 
-		while ( 1 )
+		// dimhotepus: BZ2_bzopen returns NULL when the .bz2 can not be opened and BZ2_bzread dereferences
+		// the handle unconditionally (crash). Skip decompression then, the failure cleanup below runs.
+		while ( bzfp )
 		{
 			int bytesRead = BZ2_bzread( bzfp, buf, OutBufSize );
 			if ( bytesRead < 0 )
