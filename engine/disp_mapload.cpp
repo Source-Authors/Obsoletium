@@ -614,6 +614,17 @@ bool DispInfo_LoadDisplacements( model_t *pWorld, bool bRestoring )
 	CMapLoadHelper lhDispInfo( LUMP_DISPINFO );
 	lhDispInfo.LoadLumpData( 0, nDisplacements * sizeof( ddispinfo_t ), tempDisps );
 
+	// dimhotepus: Validate map data before it is used to index surfaces below.
+	for ( int i = 0; i < nDisplacements; ++i )
+	{
+		const int iMapFace = tempDisps[i].m_iMapFace;
+		ErrorIfNot(
+			iMapFace >= 0 && iMapFace < pWorld->brush.pShared->numsurfaces,
+			( "DispInfo_LoadDisplacements: displacement %d face %d is out of range [0, %d)",
+				i, iMapFace, pWorld->brush.pShared->numsurfaces )
+			);
+	}
+
 	// Now hook up the displacements to their parents.
 	DispInfo_LinkToParentFaces( pWorld, tempDisps, nDisplacements );
 
