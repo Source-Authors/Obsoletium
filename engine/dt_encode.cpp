@@ -956,13 +956,33 @@ void Array_Decode( DecodeInfo *pInfo )
 
 	int nElements = pInfo->m_pIn->ReadUBitLong( pInfo->m_pProp->GetNumArrayLengthBits() );
 
+	// dimhotepus: The length is read with Log2( numElements ) + 1 bits, which can encode more than
+	// numElements (e.g. 4 elements use 3 bits, up to 7). The receive array only has numElements entries,
+	// so the extra elements wrote past its end (memory corruption from a malicious server). Decode the extra
+	// ones without a receive prop: they are consumed from the stream (keeps it in sync) but never stored.
+	const int nMaxElements = pInfo->m_pProp->GetNumElements();
+	const int nStoredElements = nElements > nMaxElements ? nMaxElements : nElements;
+	if ( nStoredElements != nElements )
+	{
+		Warning( "Array_Decode( %s ) invalid element count (%d, max %d)\n",
+			pInfo->m_pRecvProp ? pInfo->m_pRecvProp->GetName() : "N/A", nElements, nMaxElements );
+	}
+
 	if ( lengthProxy )
-		lengthProxy( pInfo->m_pStruct, pInfo->m_ObjectID, nElements );
+		lengthProxy( pInfo->m_pStruct, pInfo->m_ObjectID, nStoredElements );
 
 	for ( subDecodeInfo.m_iElement=0; subDecodeInfo.m_iElement < nElements; subDecodeInfo.m_iElement++ )
 	{
+		if ( subDecodeInfo.m_iElement == nStoredElements )
+		{
+			subDecodeInfo.m_pRecvProp = nullptr;
+			subDecodeInfo.m_pData = nullptr;
+		}
+
 		g_PropTypeFns[pArrayProp->GetType()].Decode( &subDecodeInfo );
-		subDecodeInfo.m_pData = (char*)subDecodeInfo.m_pData + elementStride;
+
+		if ( subDecodeInfo.m_pData )
+			subDecodeInfo.m_pData = (char*)subDecodeInfo.m_pData + elementStride;
 	}
 }
 
