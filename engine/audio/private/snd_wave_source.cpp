@@ -803,15 +803,18 @@ int CAudioSourceWave::ConvertLoopedPosition( int samplePosition )
 	{
 		// size of loop
 		int loopSize = m_sampleCount - m_loopStart;
+
+		// dimhotepus: Loop start comes from the file (cue / smpl chunk). If it is at or past the
+		// end there is no loop. Before, the loop start was subtracted anyway and never added
+		// back (loopSize == 0), or % by a negative size produced positions beyond the sample.
+		if ( loopSize > 0 )
+		{
 		// subtract off starting bit of the wave
 		samplePosition -= m_loopStart;
 		
-		if ( loopSize )
-		{
 			// "real" position in memory (mod off extra loops)
 			samplePosition = m_loopStart + (samplePosition % loopSize);
 		}
-		// ERROR? if no loopSize
 	}
 
 	return samplePosition;
