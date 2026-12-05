@@ -148,11 +148,8 @@ bool BootAppSystemGroup::Create()
 	{
 		// Load up the appropriate shader DLL
 		// This has to be done before connection.
-		const char *shader_api{ "shaderapidx9" DLL_EXT_STRING };
-		if ( command_line_->HasParm( "-noshaderapi" ) )
-		{
-			shader_api = "shaderapiempty" DLL_EXT_STRING;
-		}
+		// dimhotepus: Anniversary uses nullptr to select default inside SetShaderAPI.
+		const char *shader_api{ nullptr };
 
 		// dimhotepus: Allow to override shader API DLL.
 		const char *override_shader_api{ nullptr };
