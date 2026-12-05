@@ -2519,6 +2519,15 @@ void Mod_LoadSurfedges( std::unique_ptr<medge_t[]> &pedges )
 				s_nMapEdgesLoaded );
 
 		out[i] = pedges[edge].v[index];
+
+		// dimhotepus: Vertices are loaded before surfedges. The vertex index comes from the map and is used
+		// to index vertexes unchecked (CalcSurfaceExtents, rendering), so validate it here.
+		if ( out[i] >= lh.GetMap()->numvertexes )
+			Host_Error( "Map %s is corrupted and cannot be loaded: vertex %d of edge %d is out of range [0, %d)",
+				lh.GetMapName(),
+				static_cast<int>( out[i] ),
+				edge,
+				lh.GetMap()->numvertexes );
 	}
 }
 
