@@ -85,8 +85,19 @@ public:
 //		mins -= Vector( 0.5, 0.5, 0.5 );
 //		maxs += Vector( 0.5, 0.5, 0.5 );
 
+		// dimhotepus: A well formed tree is visited at most numnodes + numleafs times. A crafted map with a
+		// cycle in the node graph made this loop spin forever while m_dispList grew without bound.
+		int visits = 0;
+		const int maxVisits = m_pBSPData->numnodes + m_pBSPData->numleafs;
+
 		while( listRead != listWrite )
 		{
+			if ( ++visits > maxVisits )
+			{
+				Error( "Map BSP tree is corrupted: displacement %zd leaf search visited more than %d nodes.\n",
+					index, maxVisits );
+			}
+
 			int nodeIndex = nodeList[listRead];
 			listRead = (listRead+1)%MAX_NODES;
 
