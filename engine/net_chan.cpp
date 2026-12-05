@@ -3165,7 +3165,12 @@ bool CNetChan::IsValidFileForTransfer( const char *pszFilename )
 	// Convert so we've got all forward slashes in the path.
 	V_FixSlashes( szTemp, '/' );
 	V_FixDoubleSlashes( szTemp );
-	if ( szTemp[ len - 1 ] == '/' )
+
+	// dimhotepus: V_FixDoubleSlashes can shorten the string, so the length computed before is stale and
+	// szTemp[ len - 1 ] could point past the terminator into uninitialized stack bytes, making the
+	// trailing slash check unreliable (a name like "a//b.txt/" was judged by garbage). Recompute it.
+	len = V_strlen( szTemp );
+	if ( len == 0 || szTemp[ len - 1 ] == '/' )
 		return false;
 
 	intp slash_count = 0;
