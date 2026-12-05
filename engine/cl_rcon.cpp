@@ -393,11 +393,29 @@ void CRConClient::SendQueuedData()
 //-----------------------------------------------------------------------------
 // Purpose: parse received data
 //-----------------------------------------------------------------------------
+
+// dimhotepus: The blob size comes from the (untrusted) remote server. Make sure the blob lies inside the
+// data we really received before it is handed to a consumer / skipped, otherwise a negative or oversized
+// size read beyond the receive buffer.
+static bool IsRconBlobSizeValid( CUtlBuffer &buf, int nDataSize )
+{
+	return nDataSize >= 0 && nDataSize <= buf.TellPut() - buf.TellGet();
+}
+
 void CRConClient::ParseReceivedData()
 {
 	m_RecvBuffer.SeekGet( CUtlBuffer::SEEK_HEAD, 0 );
 
 	int size = m_RecvBuffer.GetInt();
+
+	// dimhotepus: A negative packet size passed the `size <= available` test below and was processed as a
+	// packet. Drop everything, the stream is corrupt.
+	if ( size < 0 )
+	{
+		m_RecvBuffer.Purge();
+		return;
+	}
+
 	while ( size && size <= m_RecvBuffer.TellPut() - m_RecvBuffer.TellGet() )
 	{
 		//DevMsg( "RCON: got packet %i long\n", size );
@@ -428,6 +446,11 @@ void CRConClient::ParseReceivedData()
 		case SERVERDATA_SCREENSHOT_RESPONSE:
 			{
 				int nDataSize = m_RecvBuffer.GetInt();
+				if ( !IsRconBlobSizeValid( m_RecvBuffer, nDataSize ) )
+				{
+					m_RecvBuffer.Purge();
+					break;
+				}
 				SaveRemoteScreenshot( m_RecvBuffer.PeekGet(), nDataSize );
 				m_RecvBuffer.SeekGet( CUtlBuffer::SEEK_CURRENT, nDataSize );
 			}
@@ -436,6 +459,11 @@ void CRConClient::ParseReceivedData()
 		case SERVERDATA_CONSOLE_LOG_RESPONSE:
 			{
 				int nDataSize = m_RecvBuffer.GetInt();
+				if ( !IsRconBlobSizeValid( m_RecvBuffer, nDataSize ) )
+				{
+					m_RecvBuffer.Purge();
+					break;
+				}
 				SaveRemoteConsoleLog( m_RecvBuffer.PeekGet(), nDataSize );
 				m_RecvBuffer.SeekGet( CUtlBuffer::SEEK_CURRENT, nDataSize );
 			}
@@ -444,6 +472,11 @@ void CRConClient::ParseReceivedData()
 		case SERVERDATA_VPROF_DATA:
 			{
 				int nDataSize = m_RecvBuffer.GetInt();
+				if ( !IsRconBlobSizeValid( m_RecvBuffer, nDataSize ) )
+				{
+					m_RecvBuffer.Purge();
+					break;
+				}
 				m_VProfExport.OnRemoteData( m_RecvBuffer.PeekGet(), nDataSize );
 				m_RecvBuffer.SeekGet( CUtlBuffer::SEEK_CURRENT, nDataSize );
 			}
@@ -452,6 +485,11 @@ void CRConClient::ParseReceivedData()
 		case SERVERDATA_VPROF_GROUPS:
 			{
 				int nDataSize = m_RecvBuffer.GetInt();
+				if ( !IsRconBlobSizeValid( m_RecvBuffer, nDataSize ) )
+				{
+					m_RecvBuffer.Purge();
+					break;
+				}
 				m_VProfExport.OnRemoteGroupData( m_RecvBuffer.PeekGet(), nDataSize );
 				m_RecvBuffer.SeekGet( CUtlBuffer::SEEK_CURRENT, nDataSize );
 			}
