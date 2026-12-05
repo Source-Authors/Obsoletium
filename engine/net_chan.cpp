@@ -682,7 +682,6 @@ void CNetChan::SetMaxBufferSize(bool bReliable, int nBytes, bool bVoice )
 	if ( buffer->Count() == nBytes )
 		return;
 
-	byte	copybuf[NET_MAX_DATAGRAM_PAYLOAD];
 	int		copybits = stream->GetNumBitsWritten();
 	int		copybytes = Bits2Bytes( copybits );
 
@@ -692,9 +691,14 @@ void CNetChan::SetMaxBufferSize(bool bReliable, int nBytes, bool bVoice )
 		return;
 	}
 
+	// dimhotepus: Was a fixed NET_MAX_DATAGRAM_PAYLOAD stack buffer, but the reliable stream can hold up to
+	// NET_MAX_PAYLOAD bytes (SetMaxBufferSize( true, 8 KiB ) on XBOX shrinks a buffer that may hold > 4000
+	// bytes), overflowing the stack. Allocate exactly what has to be preserved.
+	std::unique_ptr<byte[]> copybuf;
 	if ( copybits > 0 )
 	{
-		Q_memcpy( copybuf, buffer->Base(), copybytes );
+		copybuf = std::make_unique<byte[]>( copybytes );
+		Q_memcpy( copybuf.get(), buffer->Base(), copybytes );
 	}
 
 	buffer->Purge();
@@ -704,7 +708,7 @@ void CNetChan::SetMaxBufferSize(bool bReliable, int nBytes, bool bVoice )
 
 	if ( copybits > 0 )
 	{
-		Q_memcpy( buffer->Base(), copybuf, copybytes );
+		Q_memcpy( buffer->Base(), copybuf.get(), copybytes );
 	}
 
 	stream->StartWriting( buffer->Base(), nBytes, copybits );
