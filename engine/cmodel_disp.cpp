@@ -302,6 +302,20 @@ public:
 			return;
 		}
 
+		// dimhotepus: The physdisp lump is map data. numDisplacements was trusted: it sized neither
+		// m_dispHullOffset (heap overflow write when > g_DispCollTreeCount) nor was checked against the
+		// lump for the size table read and the hull data copy (out of bounds reads). Validate everything
+		// before use. The Assert only documented the equality.
+		if ( lumpSize < static_cast<int>( sizeof(dphysdisp_t) ) ||
+			 pLump->numDisplacements != g_DispCollTreeCount ||
+			 static_cast<int64>( lumpSize ) - static_cast<int>( sizeof(dphysdisp_t) ) <
+				static_cast<int64>( pLump->numDisplacements ) * static_cast<int>( sizeof(unsigned short) ) )
+		{
+			Error( "Map physics displacement lump (%d bytes, %d displacements) does not match %zd collision trees.\n",
+				lumpSize, lumpSize >= static_cast<int>( sizeof(dphysdisp_t) ) ? static_cast<int>( pLump->numDisplacements ) : 0,
+				g_DispCollTreeCount );
+		}
+
 		int totalHullData = 0;
 		m_dispHullOffset.SetCount(g_DispCollTreeCount);
 		Assert(pLump->numDisplacements==g_DispCollTreeCount);
@@ -317,8 +331,16 @@ public:
 			m_dispHullOffset[i] = totalHullData;
 			totalHullData += pDataSize[i];
 		}
-		m_pDispHullData = new byte[totalHullData];
 		byte *pData = (byte *)(pDataSize + pLump->numDisplacements);
+
+		// dimhotepus: The hull sizes come from the map too, the copy must stay inside the lump.
+		if ( totalHullData > lumpSize - static_cast<int>( pData - reinterpret_cast<byte *>( pLump ) ) )
+		{
+			Error( "Map physics displacement hull data (%d bytes) exceeds the lump (%d bytes).\n",
+				totalHullData, lumpSize );
+		}
+
+		m_pDispHullData = new byte[totalHullData];
 		memcpy( m_pDispHullData, pData, totalHullData );
 #ifndef NDEBUG
 		intp offset = pData - ((byte *)pLump);
