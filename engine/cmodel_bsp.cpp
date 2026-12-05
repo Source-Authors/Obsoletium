@@ -615,6 +615,18 @@ void CollisionBSPData_LoadLeafBrushes( CCollisionBSPData *pBSPData )
 	pBSPData->map_leafbrushes.Attach( count, Hunk_Alloc<unsigned short>( count, false ) );
 	pBSPData->numleafbrushes = count;
 
+	// dimhotepus: Leafs are loaded before leaf brushes, so their [first, first + num) leaf brush ranges
+	// could not be validated yet. Trace code iterates them without checks, so validate here.
+	for ( i = 0; i < pBSPData->numleafs; i++ )
+	{
+		const cleaf_t &leaf = pBSPData->map_leafs[i];
+		if ( static_cast<int>( leaf.firstleafbrush ) + leaf.numleafbrushes > count )
+		{
+			Sys_Error( "Map '%s' leaf %d leaf brushes [%d, +%d) are out of range. Allowed range is [0...%d).",
+				lh.GetLoadName(), i, static_cast<int>( leaf.firstleafbrush ), static_cast<int>( leaf.numleafbrushes ), count );
+		}
+	}
+
 	for ( i=0 ; i<count ; i++, in++)
 	{
 		pBSPData->map_leafbrushes[i] = *in;
