@@ -2510,7 +2510,9 @@ void Mod_LoadSurfedges( std::unique_ptr<medge_t[]> &pedges )
 		}
 
 		// dimhotepus: Overflow checks. CS:GO backport.
-		if ( edge >= s_nMapEdgesLoaded )
+		// dimhotepus: -edge overflows for INT_MIN and stays negative, which passed the upper bound check
+		// and indexed pedges with a huge negative index. Check the lower bound too.
+		if ( edge < 0 || edge >= s_nMapEdgesLoaded )
 			Host_Error( "Map %s is corrupted and cannot be loaded: edges count %d greater than defined in header (%d)",
 				lh.GetMapName(),
 				edge,
