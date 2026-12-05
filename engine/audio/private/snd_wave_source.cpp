@@ -606,7 +606,9 @@ bool CAudioSourceWave::GetStartupData( void *dest, int destsize, int& bytesCopie
 		{
 		case WAVE_FMT:
 			{
-				if ( walk.ChunkSize() <= sizeof( formatBuffer ) )
+				// dimhotepus: Reject too small fmt chunks, we read format tag and bits per sample below.
+				if ( walk.ChunkSize() >= (int)offsetof( WAVEFORMATEX, cbSize ) &&
+					 walk.ChunkSize() <= sizeof( formatBuffer ) )
 				{
 					walk.ChunkRead( formatBuffer );
 					formatSize = walk.ChunkSize();
@@ -1669,7 +1671,9 @@ static float Audio_GetWaveDuration( char const *pName )
 		switch( walk.ChunkName() )
 		{
 		case WAVE_FMT:
-			if ( walk.ChunkSize() <= sizeof( formatBuffer ) )
+			// dimhotepus: Ignore too small fmt chunks, we need up to wBitsPerSample.
+			if ( walk.ChunkSize() >= (int)offsetof( WAVEFORMATEX, cbSize ) &&
+				 walk.ChunkSize() <= sizeof( formatBuffer ) )
 			{
 				walk.ChunkRead( formatBuffer );
 				formatSize = walk.ChunkSize();
