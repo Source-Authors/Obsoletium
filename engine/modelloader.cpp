@@ -2487,6 +2487,12 @@ void Mod_LoadMarksurfaces( void )
 			SurfaceHandle_t surfID = tempDiskData[pLeaf[i].firstmarksurface+j];
 			if ( !SurfaceHasDispInfo( surfID ) && !(MSurf_Flags(surfID) & SURFDRAW_NODRAW) )
 			{
+				// dimhotepus: realCount counts every lump entry once, but leaves may reference overlapping
+				// ranges, so outCount could pass it (only an Assert below) and overflow surfList (heap overflow
+				// for crafted maps).
+				if ( outCount >= realCount )
+					Host_Error( "Mod_LoadMarksurfaces: leaf %d mark surfaces overflow the list (%d)", i, realCount );
+
 				surfList[outCount++] = surfID;
 				numMark++;
 				Assert(outCount<=realCount);
