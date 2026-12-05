@@ -842,7 +842,9 @@ void Cmd_Shutdown( void )
 	while ( cmd_alias )
 	{
 		cmdalias_t *next = cmd_alias->next;
-		delete cmd_alias->value;	// created by StringCopy()
+		// dimhotepus: value is an array allocated by COM_StringCopy (new[]), scalar delete is undefined
+		// behavior. Free it the same way it is freed in the alias command.
+		COM_StringFree( cmd_alias->value );	// created by StringCopy()
 		delete cmd_alias;
 		cmd_alias = next;
 	}
