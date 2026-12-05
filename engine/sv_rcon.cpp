@@ -291,9 +291,15 @@ void CRConServer::RunFrame()
 					break;
 				}
 				
-				if ( recvLen < 0 && !SocketWouldBlock() )
+				if ( recvLen < 0 )
 				{
-					Warning( "RCON Cmd: recv error (%s)\n", NET_ErrorString( WSAGetLastError() ) );
+					// dimhotepus: A would-block result (-1) used to fall through to Put( recvBuf, -1 ) and
+					// len += -1: a huge unsigned copy length (crash) / endless loop. Stop reading for this frame
+					// instead, the rest is picked up on the next one.
+					if ( !SocketWouldBlock() )
+					{
+						Warning( "RCON Cmd: recv error (%s)\n", NET_ErrorString( WSAGetLastError() ) );
+					}
 					break;
 				}
 
