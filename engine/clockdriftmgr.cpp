@@ -176,7 +176,8 @@ void CClockDriftMgr::ShowDebugInfo( float flAdjustment )
 
 	if ( IsClockCorrectionEnabled() )
 	{
-		float high=FLT_MIN, low=FLT_MAX;
+		// dimhotepus: FLT_MIN is the smallest positive float; negative offsets never raised the maximum.
+		float high=-FLT_MAX, low=FLT_MAX;
 		int exactDiff = cl.GetClientTickCount() - m_nServerTick;
 		for ( int i=0; i < NUM_CLOCKDRIFT_SAMPLES; i++ )
 		{
