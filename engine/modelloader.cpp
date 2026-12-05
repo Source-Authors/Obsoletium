@@ -1349,7 +1349,9 @@ void Mod_LoadTexinfo( void )
 
 		if ( loadtextures )
 		{
-			if ( in->texdata >= 0 )
+			// dimhotepus: texdata comes from the map. Only the lower bound was checked, so an index past the
+			// end of the texdata array read out of bounds when fetching the material name.
+			if ( in->texdata >= 0 && in->texdata < lh.GetMap()->numtexdata )
 			{
 				out->material = GL_LoadMaterial( lh.GetMap()->texdata[ in->texdata ].name, TEXTURE_GROUP_WORLD );
 			}
