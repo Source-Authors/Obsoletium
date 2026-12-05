@@ -327,13 +327,14 @@ public:
 		}
 		else
 		{
-			int version;
+			// dimhotepus: Initialize, a short / empty file left these uninitialized and they were used.
+			int version = 0;
 			g_pFileSystem->Read( version, m_hFile );
 			if ( !Playback_Assert( version == VPROF_FILE_VERSION ) )
 				return false;
 
 			// Read the root node ID.
-			int nodeID;
+			int nodeID = -1;
 			g_pFileSystem->Read( nodeID, m_hFile );
 			GetRoot()->SetUniqueNodeID( nodeID );
 
@@ -439,9 +440,10 @@ public:
 
 	bool Playback_ReadAddNode()
 	{
-		int budgetGroupID;
-		int parentNodeID;
-		int nodeID;
+		// dimhotepus: Initialize, a truncated recording left these uninitialized and they were used.
+		int budgetGroupID = -1;
+		int parentNodeID = -1;
+		int nodeID = -1;
 		
 		char nodeName[512];
 
