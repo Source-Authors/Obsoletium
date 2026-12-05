@@ -665,19 +665,24 @@ void CMapLoadHelper::LoadLumpElement( int nElemIndex, int nElemSize, void *pData
 //-----------------------------------------------------------------------------
 void CMapLoadHelper::LoadLumpData( int offset, int size, void *pData )
 {
-	if ( !size || !m_nLumpSize )
+	if ( size <= 0 )
 	{
 		return;
 	}
 
-	if ( offset + size <= m_nLumpSize )
+	// dimhotepus: Compute in 64 bits, offset + size could overflow int for big maps.
+	if ( offset >= 0 && m_nLumpSize && static_cast<int64>( offset ) + size <= m_nLumpSize )
 	{
 		V_memcpy( pData, m_pData + offset, size );
 	}
 	else
 	{
 		// out of range
-		Assert( 0 );
+		Assert( m_nLumpSize == 0 );
+
+		// dimhotepus: The destination was left untouched here, so callers (displacement vertices / triangles
+		// read into stack buffers) consumed uninitialized memory for truncated or missing lumps. Zero it.
+		V_memset( pData, 0, size );
 	}
 }
 
