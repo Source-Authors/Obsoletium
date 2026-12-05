@@ -143,8 +143,9 @@ static bool Filter_ConvertString( const char *s, ipfilter_t *f )
 		s++;
 	}
 	
-	f->mask = *(unsigned int *)m;
-	f->compare = *(unsigned int *)b;
+	// dimhotepus: Type punning byte arrays through unsigned int pointers violates strict aliasing.
+	memcpy( &f->mask, m, sizeof(f->mask) );
+	memcpy( &f->compare, b, sizeof(f->compare) );
 	
 	return true;
 }
