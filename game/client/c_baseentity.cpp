@@ -5342,8 +5342,8 @@ static int g_FieldSizes[FIELD_TYPECOUNT] =
     sizeof(int *),  // FIELD_INPUT		(uses custom type)
 #endif
 #ifdef GNUC
-	// pointer to members under gnuc are 8bytes if you have a virtual func
-	sizeof(uint64),		// FIELD_FUNCTION
+	// pointer to members under gnuc are 8-16bytes if you have a virtual func
+	sizeof( 2 * sizeof( void * ) ), // FIELD_FUNCTION
 #else
 	sizeof(int *),		// FIELD_FUNCTION
 #endif

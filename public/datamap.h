@@ -109,8 +109,8 @@ DECLARE_FIELD_SIZE( FIELD_MODELNAME,	sizeof(const char*))
 DECLARE_FIELD_SIZE( FIELD_SOUNDNAME,	sizeof(const char*))
 DECLARE_FIELD_SIZE( FIELD_INPUT,		sizeof(int *))
 #ifdef POSIX
-// pointer to members under gnuc are 8bytes if you have a virtual func
-DECLARE_FIELD_SIZE( FIELD_FUNCTION,		sizeof(uint64))
+// pointer to members under gnuc are 8-16bytes if you have a virtual func
+DECLARE_FIELD_SIZE( FIELD_FUNCTION,		sizeof( 2 * sizeof(void*) )
 #else
 DECLARE_FIELD_SIZE( FIELD_FUNCTION,		sizeof(int *))
 #endif
