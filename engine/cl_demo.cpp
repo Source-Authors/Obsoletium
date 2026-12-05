@@ -1657,6 +1657,10 @@ bool CDemoPlayer::StartPlayback( const char *filename, bool bAsTimeDemo )
 	if ( !m_DemoFile.Open( filename, true )  )
 	{
 		cl.demonum = -1;		// stop demo loop
+
+		// dimhotepus: m_bLoading was set above and never cleared on this failure path, so IsLoading()
+		// stayed true forever.
+		m_bLoading = false;
 		return false;
 	}
 
@@ -1668,6 +1672,9 @@ bool CDemoPlayer::StartPlayback( const char *filename, bool bAsTimeDemo )
 		ConMsg( "Failed to read demo header.\n" );
 		m_DemoFile.Close();
 		cl.demonum = -1;
+
+		// dimhotepus: See above, loading never finished.
+		m_bLoading = false;
 		return false;
 	}
 	
