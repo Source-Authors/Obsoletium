@@ -23,6 +23,8 @@
 #endif
 #include <sys/stat.h>
 #include <cstdlib>
+#include <limits>
+#include <new>
 
 #include "tier0/platform.h"
 #include "tier0/dbg.h"
@@ -33,6 +35,7 @@
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
+#undef new
 
 //--------------------------------------------------------------------------------------------------------------
 
@@ -490,10 +493,20 @@ DWORD __stdcall DownloadThread( void *voidPtr )
 	size = sizeof(code);
 	if ( HttpQueryInfo( rc.hDataResource, HTTP_QUERY_CONTENT_LENGTH | HTTP_QUERY_FLAG_NUMBER, &code, &size, NULL ) )
 	{
+		// dimhotepus: Content-Length is server controlled; code + cached could wrap around and make the
+		// buffer smaller than the data memcpy'd into it later.
+		if ( code > 0 && rc.nBytesCached > (std::numeric_limits<decltype(rc.nBytesTotal)>::max() - 1) - code )
+		{
+			CleanUpDownload( rc, HTTP_ERROR, HTTP_ERROR_ZERO_LENGTH_FILE );
+			return rc.status;
+		}
+
 		rc.nBytesTotal = code + rc.nBytesCached;
 		if ( code > 0 )
 		{
-			rc.data = new unsigned char[rc.nBytesTotal + 1];	// Extra byte for NULL terminator
+			// dimhotepus: Plain new throws on huge Content-Length (crash in the download thread) and the
+			// check below never fired. Use nothrow new so the intended error path works.
+			rc.data = new (std::nothrow) unsigned char[rc.nBytesTotal + 1];	// Extra byte for NULL terminator
 			if ( !rc.data )
 			{
 				// We're seeing crazy large numbers being returned in code (0x48e1e22), the new fails, and we crash.
@@ -511,7 +524,8 @@ DWORD __stdcall DownloadThread( void *voidPtr )
 	}
 
 	// copy cached data into buffer
-	if ( rc.cacheData && rc.nBytesCached )
+	// dimhotepus: rc.data is NULL when the server sent Content-Length: 0 together with a partial response.
+	if ( rc.data && rc.cacheData && rc.nBytesCached )
 	{
 		int len = min( rc.nBytesCached, rc.nBytesTotal );
 		memcpy( rc.data, rc.cacheData, len );
