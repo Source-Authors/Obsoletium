@@ -1778,6 +1778,16 @@ void Mod_LoadFaces( void )
 		MSurf_FirstVertIndex( surfID )  = in->firstedge;
 		
 		int vertCount = in->numedges;
+
+		// dimhotepus: firstedge / numedges come from the map and index vertindices (CalcSurfaceExtents,
+		// rendering) without checks. Surfedges are loaded before faces, so validate the range now.
+		if ( vertCount < 0 || in->firstedge < 0 ||
+			 static_cast<int64>( in->firstedge ) + vertCount > pBrushData->numvertindices )
+		{
+			Host_Error( "Mod_LoadFaces: face %d edges [%d, +%d) are out of range (surfedges: %d)",
+				surfnum, in->firstedge, vertCount, pBrushData->numvertindices );
+		}
+
 		MSurf_Flags( surfID ) = 0;
 		Assert( vertCount <= 255 );
 		MSurf_SetVertCount( surfID, vertCount );
