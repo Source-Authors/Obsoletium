@@ -1099,6 +1099,14 @@ void CollisionBSPData_LoadPhysics( CCollisionBSPData *pBSPData )
 
 		if ( physModel.dataSize > 0 )
 		{
+			// dimhotepus: modelIndex comes from the map. It was used unchecked to index map_cmodels and
+			// VCollideLoad then writes into that element (out of bounds write for a crafted map).
+			if ( physModel.modelIndex < 0 || physModel.modelIndex >= pBSPData->numcmodels )
+			{
+				Sys_Error( "Map '%s' physics model index %d is out of range. Allowed range is [0...%d).",
+					pBSPData->map_name, physModel.modelIndex, pBSPData->numcmodels );
+			}
+
 			cmodel_t *pModel = &pBSPData->map_cmodels[ physModel.modelIndex ];
 			physcollision->VCollideLoad( &pModel->vcollisionData, physModel.solidCount, (const char *)ptr, physModel.dataSize + physModel.keydataSize );
 			ptr += physModel.dataSize;
