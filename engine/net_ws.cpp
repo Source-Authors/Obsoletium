@@ -1302,12 +1302,26 @@ bool NET_GetLong( const intp sock, netpacket_t *packet )
 	else
 	{
 		char buffer[32];
-		Msg( "NET_GetLong:  Ignoring duplicated split packet %i of %i ( %i bytes ) from %s\n", packetNumber + 1, packetCount, size, packet->from.ToString_safe(buffer) );
+		Msg( "NET_GetLong:  Ignoring duplicated split packet %i of %i (%i bytes) from %s\n", packetNumber + 1, packetCount, size, packet->from.ToString_safe(buffer) );
 	}
 
 
 	// Copy the incoming data to the appropriate place in the buffer
 	int offset = (packetNumber * nSplitSizeMinusHeader);
+
+	// dimhotepus: Bound the write by the reassembly buffer. packetNumber is only limited by
+	// MAX_SPLITPACKET_SPLITS and the split size by [MIN_SPLIT_SIZE, MAX_SPLIT_SIZE], so offset + size can
+	// exceed sizeof( netsplit.buffer ) (the total size was validated only after all parts arrived, after the
+	// memcpy), letting a remote peer write past the end of the entry (heap overflow).
+	if ( offset < 0 || size < 0 ||
+		 offset + size > static_cast<int>(sizeof(entry->netsplit.buffer)) )
+	{
+		char buffer[32];
+		Msg( "NET_GetLong:  Split packet from %s overflows reassembly buffer (number %i/ count %i, offset %i, size %i)\n",
+			packet->from.ToString_safe(buffer), packetNumber, packetCount, offset, size );
+		return false;
+	}
+
 	memcpy( entry->netsplit.buffer + offset, packet->data + sizeof(SPLITPACKET), size );
 	
 	// Have we received all of the pieces to the packet?
