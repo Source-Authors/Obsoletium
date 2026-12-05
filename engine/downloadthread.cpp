@@ -803,7 +803,9 @@ void SetProxiesForURL( CURL *hMasterCURL, const char *pszURL )
 				if ( !g_pacRequestCtx.cacheData )
 				{
 					g_pacRequestCtx.cacheData = (unsigned char*) malloc( Q_strlen( rgchPacURL ) + 1 );
-					Q_memcpy( g_pacRequestCtx.cacheData, rgchPacURL, Q_strlen( rgchPacURL ) );
+					// dimhotepus: Copy the terminator too, the cache is compared with Q_strcmp later and read
+					// uninitialized heap memory past the URL before.
+					Q_memcpy( g_pacRequestCtx.cacheData, rgchPacURL, Q_strlen( rgchPacURL ) + 1 );
 				}
 				
 				if ( !g_pacRequestCtx.data ) // no data in the proxy.pac they have, so just ignore it
