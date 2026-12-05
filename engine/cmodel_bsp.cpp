@@ -1092,13 +1092,30 @@ void CollisionBSPData_LoadPhysics( CCollisionBSPData *pBSPData )
 
 	// physics data is variable length.  The last physmodel is a NULL pointer
 	// with modelIndex -1, dataSize -1
+	// dimhotepus: Bound all reads by the lump. Header and data sizes come from the map, so a truncated or
+	// crafted lump made memcpy / VCollideLoad read past the lump end.
+	const byte *endPtr = basePtr + lh.LumpSize();
+
 	do
 	{
+		if ( endPtr - ptr < static_cast<intp>( sizeof(physModel) ) )
+		{
+			Warning( "Map '%s' physics lump is truncated, ignoring the rest.\n", pBSPData->map_name );
+			break;
+		}
+
 		memcpy( &physModel, ptr, sizeof(physModel) );
 		ptr += sizeof(physModel);
 
 		if ( physModel.dataSize > 0 )
 		{
+			if ( physModel.keydataSize < 0 ||
+				 static_cast<int64>( physModel.dataSize ) + physModel.keydataSize > endPtr - ptr )
+			{
+				Sys_Error( "Map '%s' physics model data (%d + %d bytes) exceeds the lump.",
+					pBSPData->map_name, physModel.dataSize, physModel.keydataSize );
+			}
+
 			// dimhotepus: modelIndex comes from the map. It was used unchecked to index map_cmodels and
 			// VCollideLoad then writes into that element (out of bounds write for a crafted map).
 			if ( physModel.modelIndex < 0 || physModel.modelIndex >= pBSPData->numcmodels )
