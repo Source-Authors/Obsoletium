@@ -1113,19 +1113,23 @@ bool CNetChan::CreateFragmentsFromFile( const char *filename, int stream, unsign
 		return false;
 	}
 
-	int totalBytes = g_pFileSystem->Size( filename, pPathID );
+	// dimhotepus: Size returns unsigned. A file >= 2 GiB became negative in int and slipped past both size
+	// limit checks below. Keep it unsigned and compare in 64 bits (also avoids int overflow in the limit).
+	const unsigned int fileSize = g_pFileSystem->Size( filename, pPathID );
 
-	if ( totalBytes >= (net_maxfilesize.GetInt()*1024*1024) )
+	if ( (int64)fileSize >= (int64)net_maxfilesize.GetInt() * 1024 * 1024 )
 	{
 		ConMsg( "CreateFragmentsFromFile: '%s' size exceeds net_maxfilesize limit (%i MiB).\n", filename, net_maxfilesize.GetInt() );
 		return false;
 	}
 	
-	if ( totalBytes >= MAX_FILE_SIZE )
+	if ( fileSize >= (unsigned int)MAX_FILE_SIZE )
 	{
 		ConMsg( "CreateFragmentsFromFile: '%s' too big (max %i bytes).\n", filename, MAX_FILE_SIZE );
 		return false;
 	}
+
+	const int totalBytes = static_cast<int>( fileSize );
 
 	dataFragments_t *data = new dataFragments_t;
 	data->bytes = totalBytes;
