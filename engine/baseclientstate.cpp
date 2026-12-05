@@ -250,7 +250,9 @@ static inline void CL_ParseDeltaHeader( CEntityReadInfo &u )
 #endif
 	SyncTag_Read( u.m_pBuf, "Hdr" );	
 
-	u.m_nNewEntity = u.m_nHeaderBase + 1 + u.m_pBuf->ReadUBitVar();
+	// dimhotepus: ReadUBitVar can return up to 32 bits from the server, so the signed sum could overflow
+	// (undefined behavior). Add in unsigned arithmetic, the range is validated by ReadPacketEntities.
+	u.m_nNewEntity = static_cast<int>( static_cast<unsigned int>( u.m_nHeaderBase ) + 1u + u.m_pBuf->ReadUBitVar() );
 
 
 	u.m_nHeaderBase = u.m_nNewEntity;
@@ -1498,6 +1500,16 @@ void CBaseClientState::ReadPacketEntities( CEntityReadInfo &u )
 		if ( u.m_bIsEntity  )
 		{
 			CL_ParseDeltaHeader( u );
+
+			// dimhotepus: The entity index comes from the server and was only range checked on some paths
+			// (CL_CopyNewEntity, ReadPreserveEnt). CL_CopyExistingEntity, ReadLeavePVS and the transmit_entity
+			// bit vector use it unchecked, so a bogus index read / wrote out of bounds. Validate once here.
+			if ( u.m_nNewEntity < 0 || u.m_nNewEntity >= MAX_EDICTS )
+			{
+				Host_Error( "CL_ReadPacketEntities: entity index %i is out of bounds [0, %i).\n",
+					u.m_nNewEntity, MAX_EDICTS );
+				return;
+			}
 		}
 
 		u.m_UpdateType = PreserveEnt;
