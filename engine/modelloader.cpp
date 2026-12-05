@@ -2100,6 +2100,13 @@ void Mod_LoadLeafs_Version_0( CMapLoadHelper &lh )
 
 
 		p = in->contents;
+
+		// dimhotepus: The tree walkers (Mod_SetParent, MarkSmallNode, ...) tell nodes from leafs by
+		// contents < 0 (nodes) vs >= 0 (leafs). A crafted leaf with negative contents was treated as a node
+		// and its "children" were read from the leaf's memory as pointers (wild pointer dereference).
+		if ( p < 0 )
+			Host_Error( "Mod_LoadLeafs: leaf %d has negative contents %d in %s", i, p, lh.GetMapName() );
+
 		out->contents = p;
 
 		out->cluster = in->cluster;
@@ -2201,6 +2208,13 @@ void Mod_LoadLeafs_Version_1( CMapLoadHelper &lh, CMapLoadHelper &ambientLightin
 		VectorSubtract( maxs, out->m_vecCenter, out->m_vecHalfDiagonal );
 
 		p = in->contents;
+
+		// dimhotepus: The tree walkers (Mod_SetParent, MarkSmallNode, ...) tell nodes from leafs by
+		// contents < 0 (nodes) vs >= 0 (leafs). A crafted leaf with negative contents was treated as a node
+		// and its "children" were read from the leaf's memory as pointers (wild pointer dereference).
+		if ( p < 0 )
+			Host_Error( "Mod_LoadLeafs: leaf %d has negative contents %d in %s", i, p, lh.GetMapName() );
+
 		out->contents = p;
 
 		out->cluster = in->cluster;
