@@ -615,6 +615,19 @@ int RecvTable_MergeDeltas(
 		// Write any properties in the previous state that aren't in the new state.
 		while ( iOldProp < iNewProp )
 		{
+			// dimhotepus: Property indices come from the network / demo files and were used unchecked to
+			// look up the send prop (type dispatch), see RecvTable_Decode.
+			if ( iOldProp < MAX_DATATABLE_PROPS && iOldProp >= static_cast<unsigned int>( pDecoder->GetNumProps() ) )
+			{
+				if ( pOldState )
+					oldStateReader.ForceFinished();
+				newStateReader.ForceFinished();
+
+				Warning( "RecvTable_MergeDeltas: old property index %u is out of range in RecvTable '%s'.\n",
+					iOldProp, pTable->GetName() );
+				return 0;
+			}
+
 			deltaBitsWriter.WritePropIndex( iOldProp );
 			oldStateReader.CopyPropData( deltaBitsWriter.GetBitBuf(), pDecoder->GetSendProp( iOldProp ) );
 			iOldProp = oldStateReader.ReadNextPropIndex();
@@ -624,6 +637,18 @@ int RecvTable_MergeDeltas(
 		// to its end too.
 		if ( iNewProp >= MAX_DATATABLE_PROPS )
 			break;
+
+		// dimhotepus: See above, the new property index is also untrusted.
+		if ( iNewProp >= static_cast<unsigned int>( pDecoder->GetNumProps() ) )
+		{
+			if ( pOldState )
+				oldStateReader.ForceFinished();
+			newStateReader.ForceFinished();
+
+			Warning( "RecvTable_MergeDeltas: property index %u is out of range in RecvTable '%s'.\n",
+				iNewProp, pTable->GetName() );
+			return 0;
+		}
 		
 		// If the old state has this property too, then just skip over its data.
 		if ( iOldProp == iNewProp )
