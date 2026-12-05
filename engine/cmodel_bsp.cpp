@@ -793,6 +793,28 @@ void CollisionBSPData_LoadBrushSides( CCollisionBSPData *pBSPData, CUtlVector<un
 	// done
 	//
 
+	// dimhotepus: Validate map data before IsBoxBrush / the copy below dereference it. planenum indexes
+	// map_planes and each brush must reference sides that exist in the lump.
+	for ( i = 0; i < inputSideCount; i++ )
+	{
+		if ( in[i].planenum >= pBSPData->numplanes )
+		{
+			Sys_Error( "Map '%s' brush side %d plane %d is out of range. Allowed plane range is [0...%d).",
+				lh.GetLoadName(), i, static_cast<int>( in[i].planenum ), pBSPData->numplanes );
+		}
+	}
+
+	for ( i = 0; i < pBSPData->numbrushes; i++ )
+	{
+		const cbrush_t &brush = pBSPData->map_brushes[i];
+		if ( brush.numsides < 0 || brush.firstbrushside < 0 ||
+			 static_cast<int64>( brush.firstbrushside ) + brush.numsides > inputSideCount )
+		{
+			Sys_Error( "Map '%s' brush %d sides [%d, +%d) are out of range. Allowed side range is [0...%d).",
+				lh.GetLoadName(), i, brush.firstbrushside, brush.numsides, inputSideCount );
+		}
+	}
+
 	int boxBrushCount = 0;
 	int brushSideCount = 0;
 	for ( i = 0; i < pBSPData->numbrushes; i++ )
