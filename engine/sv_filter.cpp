@@ -119,7 +119,15 @@ static bool Filter_ConvertString( const char *s, ipfilter_t *f )
 
 		num[j] = '\0';
 
-		b[i] = atoi(num);
+		// dimhotepus: An octet above 255 was silently truncated by the byte store ("300.1.1.1" banned
+		// 44.1.1.1) and long digit strings overflowed atoi. Reject them.
+		if (j > 3 || atoi(num) > 255)
+		{
+			ConMsg("Bad filter address, octet out of range: %s.\n", num);
+			return false;
+		}
+
+		b[i] = static_cast<byte>(atoi(num));
 		if (b[i] != 0)
 			m[i] = 255;
 
