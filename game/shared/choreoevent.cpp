@@ -1819,7 +1819,7 @@ float CCurveData::GetIntensityArea( ICurveDataAccessor *data, float time )
 	Assert( esStart );
 	Assert( esEnd );
 
-	// dimhotpeus: dt is 0 if no samples.
+	// dimhotepus: dt is 0 if no samples.
 	float dt = esStart && esEnd ? ( esEnd->time - esStart->time ) : 0.0f;
 
 	Vector vPre( esPre->time, esPre->value, 0 );
