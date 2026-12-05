@@ -2562,7 +2562,8 @@ SpatialPartitionHandle_t CSpatialPartition::CreateHandle( IHandleEntity *pHandle
 
 	handle.m_pHandleEntity = pHandleEntity;
 	handle.m_vecMin.Init( FLT_MAX, FLT_MAX, FLT_MAX );
-	handle.m_vecMax.Init( FLT_MIN, FLT_MIN, FLT_MIN );
+	// dimhotepus: FLT_MIN is the smallest positive float; an empty box needs -FLT_MAX maximums.
+	handle.m_vecMax.Init( -FLT_MAX, -FLT_MAX, -FLT_MAX );
 	handle.m_fList = 0;
 	handle.m_flags = 0;
 
