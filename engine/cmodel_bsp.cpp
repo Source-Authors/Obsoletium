@@ -711,6 +711,17 @@ void CollisionBSPData_LoadBrushes( CCollisionBSPData *pBSPData )
 	pBSPData->map_brushes.Attach( count, Hunk_Alloc<cbrush_t>( count ) );
 	pBSPData->numbrushes = count;
 
+	// dimhotepus: Leaf brushes are loaded before brushes, so the brush indices they hold could not be
+	// validated yet. Trace code uses them to index map_brushes.
+	for ( int k = 0; k < pBSPData->numleafbrushes; k++ )
+	{
+		if ( pBSPData->map_leafbrushes[k] >= count )
+		{
+			Sys_Error( "Map '%s' leaf brush %d references brush %d. Allowed brush range is [0...%d).",
+				lh.GetLoadName(), k, static_cast<int>( pBSPData->map_leafbrushes[k] ), count );
+		}
+	}
+
 	for (int i=0 ; i<count ; i++, in++)
 	{
 		cbrush_t *out = &pBSPData->map_brushes[i];
