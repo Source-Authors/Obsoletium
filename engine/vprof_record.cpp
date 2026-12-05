@@ -105,13 +105,17 @@ public:
 
 		m_iLastUniqueNodeID = -1;
 		m_hFile = g_pFileSystem->Open( pFilename, "wb" );
-		m_Mode = Mode_Record;
 		if ( m_hFile == NULL )
 		{
+			// dimhotepus: Mode was set to Mode_Record before the open result was checked, so after a
+			// failed open every frame wrote into a NULL file handle. Stay in Mode_None.
+			m_Mode = Mode_None;
 			return false;
 		}
 		else
 		{
+			m_Mode = Mode_Record;
+
 			// Write the version number.
 			int version = VPROF_FILE_VERSION;
 			g_pFileSystem->Write( version, m_hFile );
