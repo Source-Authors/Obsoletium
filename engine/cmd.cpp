@@ -116,7 +116,8 @@ static int CreateExecutionMarker()
 		if ( IsPosix() )
 		{
 			float flFloatTime = (float)Plat_FloatTime();
-			iSeed = *(int*)(&flFloatTime);
+			// dimhotepus: memcpy instead of *(int*)&float, the cast violates strict aliasing.
+			memcpy( &iSeed, &flFloatTime, sizeof(iSeed) );
 		}
 		else
 		{
@@ -127,7 +128,8 @@ static int CreateExecutionMarker()
 			iSeed = CurrentTime.LowPart ^ CurrentTime.HighPart;
 #else
 			float flFloatTime = (float)Plat_FloatTime();
-			iSeed = *(int*)(&flFloatTime);
+			// dimhotepus: memcpy instead of *(int*)&float, the cast violates strict aliasing.
+			memcpy( &iSeed, &flFloatTime, sizeof(iSeed) );
 #endif
 		}
 
