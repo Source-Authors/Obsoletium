@@ -625,6 +625,47 @@ bool DispInfo_LoadDisplacements( model_t *pWorld, bool bRestoring )
 				i, tempDisps[i].power, NUM_POWERINFOS )
 			);
 
+		// dimhotepus: Neighbor data comes from the map and is used unchecked: neighbor indices index the
+		// displacement lists (ppListBase[], GetDispByIndex), spans index g_ShiftInfos[3][3], orientation
+		// is added to edge indices and the corner neighbor count bounds a fixed size array.
+		for ( int iEdge = 0; iEdge < 4; ++iEdge )
+		{
+			CDispNeighbor &edge = tempDisps[i].m_EdgeNeighbors[iEdge];
+			for ( int iSub = 0; iSub < 2; ++iSub )
+			{
+				CDispSubNeighbor &sub = edge.m_SubNeighbors[iSub];
+				if ( !sub.IsValid() )
+					continue;
+
+				ErrorIfNot(
+					static_cast<int>( sub.GetNeighborIndex() ) < nDisplacements &&
+					static_cast<int>( sub.m_Span ) < 3 &&
+					static_cast<int>( sub.m_NeighborSpan ) < 3 &&
+					static_cast<int>( sub.m_NeighborOrientation ) < 4,
+					( "DispInfo_LoadDisplacements: displacement %d edge %d sub neighbor %d is invalid (neighbor %d of %d, spans %d/%d, orientation %d)",
+						i, iEdge, iSub, static_cast<int>( sub.GetNeighborIndex() ), nDisplacements,
+						static_cast<int>( sub.m_Span ), static_cast<int>( sub.m_NeighborSpan ),
+						static_cast<int>( sub.m_NeighborOrientation ) )
+					);
+			}
+
+			const CDispCornerNeighbors &corner = tempDisps[i].m_CornerNeighbors[iEdge];
+			ErrorIfNot(
+				static_cast<int>( corner.m_nNeighbors ) <= static_cast<int>( std::size( corner.m_Neighbors ) ),
+				( "DispInfo_LoadDisplacements: displacement %d corner %d has %d neighbors, max is %d",
+					i, iEdge, static_cast<int>( corner.m_nNeighbors ), static_cast<int>( std::size( corner.m_Neighbors ) ) )
+				);
+
+			for ( int iNb = 0; iNb < static_cast<int>( corner.m_nNeighbors ); ++iNb )
+			{
+				ErrorIfNot(
+					static_cast<int>( corner.m_Neighbors[iNb] ) < nDisplacements,
+					( "DispInfo_LoadDisplacements: displacement %d corner %d neighbor %d (%d) is out of range [0, %d)",
+						i, iEdge, iNb, static_cast<int>( corner.m_Neighbors[iNb] ), nDisplacements )
+					);
+			}
+		}
+
 		const int iMapFace = tempDisps[i].m_iMapFace;
 		ErrorIfNot(
 			iMapFace >= 0 && iMapFace < pWorld->brush.pShared->numsurfaces,
