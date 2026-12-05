@@ -314,7 +314,10 @@ void CollisionBSPData_LoadTextures( CCollisionBSPData *pBSPData )
 		Sys_Error( "Map '%s' textures string table doesn't terminate with zero byte.", lh.GetLoadName() );
 
 	CMapLoadHelper lhStringTable( LUMP_TEXDATA_STRING_TABLE );
-	const int stringTableCount = lhStringData.LumpSize() / sizeof( int );
+	// dimhotepus: The count of table entries must come from the string TABLE lump. It was taken from the
+	// string DATA lump (bytes / 4), so the nameStringTableID bounds check below validated against the wrong
+	// size and a crafted map could index pStringTable out of bounds.
+	const int stringTableCount = lhStringTable.LumpSize() / sizeof( int );
 
 	if( lhStringTable.LumpSize() % sizeof( int ) )
 	{
