@@ -1079,6 +1079,19 @@ void CollisionBSPData_LoadAreaPortals( CCollisionBSPData *pBSPData )
 
 	Assert( count * static_cast<intp>(sizeof(dareaportal_t)) >= lh.LumpSize() ); 
 	memcpy( pBSPData->map_areaportals.Base(), in, lh.LumpSize() );
+
+	// dimhotepus: Areas are loaded before area portals, so their portal ranges could not be validated yet.
+	// Flood fill code indexes map_areaportals with them.
+	for ( int i = 0; i < pBSPData->numareas; i++ )
+	{
+		const carea_t &area = pBSPData->map_areas[i];
+		if ( area.firstareaportal < 0 || area.numareaportals < 0 ||
+			 static_cast<int64>( area.firstareaportal ) + area.numareaportals > count )
+		{
+			Sys_Error( "Map '%s' area %d portals [%d, +%d) are out of range. Allowed range is [0...%d).",
+				lh.GetLoadName(), i, static_cast<int>( area.firstareaportal ), static_cast<int>( area.numareaportals ), count );
+		}
+	}
 }
 
 
