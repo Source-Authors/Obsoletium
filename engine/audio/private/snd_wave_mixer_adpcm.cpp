@@ -113,8 +113,8 @@ void CAudioMixerWaveADPCM::Mix( IAudioDevice *pDevice, channel_t *pChannel, void
 }
 
 
-static int error_sign_lut[] =		  { 0, 1, 2, 3, 4, 5, 6, 7, -8, -7, -6, -5, -4, -3, -2, -1 };
-static int error_coefficients_lut[] = { 230, 230, 230, 230, 307, 409, 512, 614,
+static constexpr int error_sign_lut[] =			{ 0, 1, 2, 3, 4, 5, 6, 7, -8, -7, -6, -5, -4, -3, -2, -1 };
+static constexpr int error_coefficients_lut[] = { 230, 230, 230, 230, 307, 409, 512, 614,
 										768, 614, 512, 409, 307, 230, 230, 230 };
 
 //-----------------------------------------------------------------------------
