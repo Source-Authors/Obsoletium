@@ -392,6 +392,11 @@ void RecvTable_FreeSendTable( SendTable *pTable )
 
 	delete [] pTable->m_pProps;
 
+	// dimhotepus: The table name is allocated by ReadAndAllocateString in RecvTable_ReadInfos and the
+	// SendTable destructor does not free it (the name is a plain const char *). The receive table made from
+	// this one copies the name, so it is safe to free it here. It leaked on every table received.
+	delete [] pTable->m_pNetTableName;
+
 	delete pTable;
 }
 
