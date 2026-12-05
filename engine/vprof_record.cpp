@@ -52,6 +52,7 @@ public:
 		m_nQueuedStarts = 0;
 		m_nQueuedStops = 0;
 		m_bPlaybackPaused = false;
+		m_bPlaybackEof = false;
 	}
 
 	~CVProfRecorder()
@@ -338,6 +339,7 @@ public:
 
 			m_iSkipPastHeaderPos = g_pFileSystem->Tell( m_hFile );
 			m_iLastTick = -1;	// We don't know the last tick in the file yet.
+			m_bPlaybackEof = false;
 			m_FileLen = g_pFileSystem->Size( m_hFile );
 
 			m_enabled = true; // So IsEnabled() returns true..
@@ -357,6 +359,7 @@ public:
 		
 		// Clear the data and restart playback.
 		m_iPlaybackTick = -1;
+		m_bPlaybackEof = false;
 		Term(); // clear the vprof data
 		m_bNodesChanged = true;
 
@@ -533,6 +536,7 @@ public:
 		{
 			Msg( "VPROF playback finished.\n" );
 			m_iLastTick = m_iPlaybackTick;	// Now we know our last tick.
+			m_bPlaybackEof = true;
 			return true;
 		}
 			
@@ -713,6 +717,11 @@ public:
 			// stay on the current tick.
 			if ( bWouldHaveGonePast )
 				break;
+
+			// dimhotepus: A recording without a single tick leaves m_iPlaybackTick and m_iLastTick at -1,
+			// so none of the end checks fired and this loop spun forever at the end of the file.
+			if ( m_bPlaybackEof )
+				break;
 			
 			// If we went to the last tick in the file, then stop here.
 			if ( m_iLastTick != -1 && m_iPlaybackTick >= m_iLastTick )
@@ -753,6 +762,10 @@ public:
 		{
 			if ( !Playback_ReadTick() )
 				return 0;	// error
+
+			// dimhotepus: Same endless loop at the end of an empty recording, see Playback_SetPlaybackTick.
+			if ( m_bPlaybackEof )
+				return 1 + m_bNodesChanged;
 			
 			// If we went to the last tick in the file, then stop here.
 			if ( m_iLastTick != -1 && m_iPlaybackTick >= m_iLastTick )
@@ -855,6 +868,7 @@ private:
 	int m_nQueuedStops;
 
 	bool m_bPlaybackPaused;
+	bool m_bPlaybackEof;		// Set once playback hit the end of the file.
 };
 
 
