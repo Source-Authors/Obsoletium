@@ -617,6 +617,14 @@ bool DispInfo_LoadDisplacements( model_t *pWorld, bool bRestoring )
 	// dimhotepus: Validate map data before it is used to index surfaces below.
 	for ( int i = 0; i < nDisplacements; ++i )
 	{
+		// dimhotepus: power selects the power info table and sizes buffers / shifts, anywhere else it is
+		// only guarded by an Assert.
+		ErrorIfNot(
+			tempDisps[i].power >= 2 && tempDisps[i].power <= NUM_POWERINFOS,
+			( "DispInfo_LoadDisplacements: displacement %d power %d is out of range [2, %d]",
+				i, tempDisps[i].power, NUM_POWERINFOS )
+			);
+
 		const int iMapFace = tempDisps[i].m_iMapFace;
 		ErrorIfNot(
 			iMapFace >= 0 && iMapFace < pWorld->brush.pShared->numsurfaces,
