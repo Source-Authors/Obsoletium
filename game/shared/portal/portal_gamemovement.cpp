@@ -579,8 +579,9 @@ void CPortalGameMovement::CategorizePosition( void )
 		if ( player->IsInAVehicle() == false )
 		{
 			// If our gamematerial has changed, tell any player surface triggers that are watching
-			IPhysicsSurfaceProps *physprops = MoveHelper()->GetSurfaceProps();
-			surfacedata_t *pSurfaceProp = physprops->GetSurfaceData( pm.surface.surfaceProps );
+			// dimhotepus: physprops -> physprops2.
+			IPhysicsSurfaceProps *physprops2 = MoveHelper()->GetSurfaceProps();
+			surfacedata_t *pSurfaceProp = physprops2->GetSurfaceData( pm.surface.surfaceProps );
 			char cCurrGameMaterial = pSurfaceProp->game.material;
 			if ( !player->GetGroundEntity() )
 			{
