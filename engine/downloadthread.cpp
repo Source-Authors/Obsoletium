@@ -22,6 +22,7 @@
 #include <WinInet.h>
 #endif
 #include <sys/stat.h>
+#include <cstdlib>
 
 #include "tier0/platform.h"
 #include "tier0/dbg.h"
@@ -540,7 +541,9 @@ DWORD __stdcall DownloadThread( void *voidPtr )
 static size_t curlWriteFn( void *ptr, size_t size, size_t nmemb, void *stream)
 {
 	RequestContext_t *pRC = (RequestContext_t *) stream;
-	if ( pRC->nBytesTotal && pRC->nBytesCurrent + ( size * nmemb ) <= pRC->nBytesTotal )
+	// dimhotepus: Require the buffer. It is NULL when the Content-Length header was missing / invalid or the
+	// allocation failed, and nBytesTotal could still be non zero, so the copy below wrote to NULL + offset.
+	if ( pRC->data && pRC->nBytesTotal && pRC->nBytesCurrent + ( size * nmemb ) <= pRC->nBytesTotal )
 	{
 		Q_memcpy( pRC->data + pRC->nBytesCurrent, ptr, ( size * nmemb ) );
 		pRC->nBytesCurrent += size * nmemb;
@@ -598,6 +601,10 @@ static size_t curlHeaderFn( void *ptr, size_t size, size_t nmemb, void *stream)
 	char *pszValue = NULL;
 	RequestContext_t *pRC = (RequestContext_t *) stream;
 	
+	// dimhotepus: Nothing to terminate in an empty header block (index -1 write).
+	if ( size * nmemb == 0 )
+		return 0;
+
 	pszHeader[ ( size * nmemb - 1 ) ] = NULL;
 	pszValue = Q_strstr( pszHeader, ":" );
 	if ( pszValue )
@@ -607,13 +614,31 @@ static size_t curlHeaderFn( void *ptr, size_t size, size_t nmemb, void *stream)
 		pszValue++;
 		Q_StrTrim( pszValue );
 	}
-	if ( 0 == Q_stricmp( pszHeader, "Content-Length" ) )
+	// dimhotepus: The header comes from the (untrusted) download server.
+	// - pszValue is NULL for a header line without ':' (a bare "Content-Length"), atol( NULL ) crashed;
+	// - a negative or huge value became a gigantic size_t, malloc failed and data stayed NULL while
+	//   nBytesTotal was set, then the write callback copied into NULL;
+	// - a second Content-Length (redirect / repeated header block) leaked the first buffer;
+	// - the buffer has no room for the NULL terminator that the Windows path allocates, and the PAC data is
+	//   consumed as a C string.
+	if ( pszValue && 0 == Q_stricmp( pszHeader, "Content-Length" ) )
 	{
-		size_t len = atol( pszValue );
-		if ( pRC && len )
+		constexpr long long kMaxContentLength = 0x7FFFFFFF;
+
+		char *pEnd = nullptr;
+		const long long len = strtoll( pszValue, &pEnd, 10 );
+		if ( pRC && pEnd != pszValue && len > 0 && len < kMaxContentLength )
 		{
-			pRC->nBytesTotal = len;
-			pRC->data = (byte*)malloc( len );
+			byte *pData = (byte*)malloc( static_cast<size_t>(len) + 1 );
+			if ( pData )
+			{
+				pData[ len ] = 0;
+
+				free( pRC->data );
+				pRC->data = pData;
+				pRC->nBytesTotal = static_cast<decltype(pRC->nBytesTotal)>( len );
+				pRC->nBytesCurrent = 0;
+			}
 		}
 	}
 	
