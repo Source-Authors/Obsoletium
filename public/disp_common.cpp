@@ -729,7 +729,10 @@ void GetDispBox( CCoreDispInfo *pDisp, CDispBox &box )
 {
 	// Calculate the bbox for this displacement.
 	Vector vMin( std::numeric_limits<vec_t>::max(), std::numeric_limits<vec_t>::max(), std::numeric_limits<vec_t>::max() );
-	Vector vMax( std::numeric_limits<vec_t>::min(), std::numeric_limits<vec_t>::min(), std::numeric_limits<vec_t>::min() );
+	// dimhotepus: min() is the smallest POSITIVE value, not the most negative one. A displacement located
+	// entirely at negative coordinates got a bounding box maximum of ~0 instead of its real maximum. Use
+	// lowest().
+	Vector vMax( std::numeric_limits<vec_t>::lowest(), std::numeric_limits<vec_t>::lowest(), std::numeric_limits<vec_t>::lowest() );
 
 	for ( int iVert = 0; iVert < 4; ++iVert )
 	{
