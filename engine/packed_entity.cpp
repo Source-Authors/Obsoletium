@@ -66,6 +66,13 @@ bool PackedEntity::AllocAndCopyPadded( const void *pData, intp size )
 	}
 	
 	Q_memcpy( m_pData, pData, size );
+
+	// dimhotepus: The alignment padding was left uninitialized, but it is counted in the number of bits
+	// (compared with other packed data and written to clients), leaking heap garbage and making
+	// comparisons non deterministic. Zero it.
+	if ( nBytes > size )
+		Q_memset( static_cast<byte *>( m_pData ) + size, 0, nBytes - size );
+
 	SetNumBits( nBytes * CHAR_BIT );
 	
 	return true;
