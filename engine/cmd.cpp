@@ -268,7 +268,9 @@ bool Cbuf_EscapeCommandArg( const char *pText, char *pOut, unsigned int nOut )
 	{
 		// ASCII control characters (codepoints <= 31) are just not sane to pass to this system. This includes \n and
 		// \r.
-		if ( *pChar <= (char)31 )
+		// dimhotepus: char is signed on x86, so every non-ASCII (UTF-8, byte >= 0x80) character compared
+		// as negative and was rejected, although only codepoints <= 31 are meant to be.
+		if ( static_cast<unsigned char>( *pChar ) <= 31 )
 			return false;
 
 		// Can't quote these with current syntax.
