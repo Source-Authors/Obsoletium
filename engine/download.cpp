@@ -280,6 +280,12 @@ static bool DecompressBZipToDisk( const char *outFilename, const char *srcFilena
 			}
 			else
 			{
+				// dimhotepus: Close the .bz2 before removing it. Removing an open file fails on Windows
+				// and leaked the compressed copy next to the decompressed one. The scope exit closes
+				// the handle by reference, so reset it to avoid a double close.
+				BZ2_bzclose( bzfp );
+				bzfp = nullptr;
+
 				g_pFileSystem->RemoveFile( srcFilename );
 				return true;
 			}
