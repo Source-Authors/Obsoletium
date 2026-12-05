@@ -166,7 +166,9 @@ bool VoiceRecord_DSound::Init(int sampleRate)
 		(uint32)sampleRate*2,			// nAvgBytesPerSec
 		2,						// nBlockAlign
 		16,						// wBitsPerSample
-		sizeof(WAVEFORMATEX)	// cbSize
+		// dimhotepus: cbSize is the count of EXTRA bytes after WAVEFORMATEX. Plain PCM has none,
+		// sizeof(WAVEFORMATEX) (18) claimed 18 bytes of format data that do not exist.
+		0						// cbSize
 	};
 
 	// Load the DSound DLL.
