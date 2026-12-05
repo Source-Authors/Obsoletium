@@ -1984,6 +1984,12 @@ void Mod_LoadNodes( void )
 		VectorSubtract( maxs, out->m_vecCenter, out->m_vecHalfDiagonal );
 
 		p = in->planenum;
+
+		// dimhotepus: planenum comes from the map and was added to the planes pointer unchecked.
+		if ( p < 0 || p >= lh.GetMap()->numplanes )
+			Host_Error( "Map %s is corrupted and cannot be loaded: node %d plane %d is out of range [0, %d)",
+				lh.GetMapName(), i, p, lh.GetMap()->numplanes );
+
 		out->plane = lh.GetMap()->planes + p;
 
 		// dimhotepus: Overflow checks. CS:GO backport.
