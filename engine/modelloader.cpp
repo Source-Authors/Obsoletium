@@ -1871,6 +1871,14 @@ void Mod_LoadFaces( void )
 			out1->prims.firstPrimID = in->firstPrimID;
 			if ( in->GetNumPrims() )
 			{
+				// dimhotepus: primitive range comes from the map, validate before indexing primitives.
+				if ( static_cast<int>( in->firstPrimID ) + in->GetNumPrims() > pBrushData->numprimitives )
+				{
+					Host_Error( "Mod_LoadFaces: face %d primitives [%d, +%d) are out of range (primitives: %d)",
+						surfnum, static_cast<int>( in->firstPrimID ), static_cast<int>( in->GetNumPrims() ),
+						pBrushData->numprimitives );
+				}
+
 				MSurf_Flags( surfID ) |= SURFDRAW_HAS_PRIMS;
 				mprimitive_t *pPrim = &pBrushData->primitives[in->firstPrimID];
 				if ( pPrim->vertCount > 0 )
