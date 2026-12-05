@@ -452,6 +452,22 @@ SendTable *RecvTable_ReadInfos( bf_read *pBuf, int nDemoProtocol )
 			else if ( pProp->GetType() == DPT_Array )
 			{
 				pProp->SetNumElements( pBuf->ReadUBitLong( PROPINFOBITS_NUMELEMENTS ) );
+
+				// dimhotepus: An array property takes its element type from the property just before it
+				// (SetupArrayProps_R). Without one it has no array prop and Array_Decode dereferenced NULL. The
+				// element can not be a datatable (NULL type functions) nor another array.
+				const SendProp *pElementProp = iProp > 0 ? &pTable->m_pProps[iProp - 1] : nullptr;
+				if ( !pElementProp ||
+					 pElementProp->m_Type == DPT_DataTable ||
+					 pElementProp->m_Type == DPT_Array ||
+					 pElementProp->IsExcludeProp() )
+				{
+					Warning( "RecvTable_ReadInfos: table '%s' array property '%s' has no valid element property.\n",
+						pTable->m_pNetTableName, pProp->m_pVarName );
+
+					RecvTable_FreeSendTable( pTable );
+					return nullptr;
+				}
 			}
 			else
 			{
