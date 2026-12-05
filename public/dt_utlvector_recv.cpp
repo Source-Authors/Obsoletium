@@ -83,6 +83,14 @@ void RecvProxy_UtlVectorElement_DataTable( const RecvProp *pProp, void **pOut, v
 	// NOTE: this is cheesy, but it does the trick.
 	CUtlVector<int> *pUtlVec = (CUtlVector<int>*)((char*)pData + pExtra->m_Offset);
 
+	// dimhotepus: Same as RecvProxy_UtlVectorElement: without the length property in the update the vector
+	// may not have storage for this element. Hand out a NULL struct so the datatable decoder skips it.
+	if ( iElement < 0 || iElement >= pUtlVec->NumAllocated() )
+	{
+		*pOut = nullptr;
+		return;
+	}
+
 	// Call through to the proxy they passed in, making pStruct=the CUtlVector and forcing iElement to 0.
 	pExtra->m_DataTableProxyFn( pProp, pOut, (char*)pUtlVec->Base() + iElement*pExtra->m_ElementStride, objectID );
 }
