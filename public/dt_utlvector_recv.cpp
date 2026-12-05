@@ -59,6 +59,14 @@ void RecvProxy_UtlVectorElement( const CRecvProxyData *pData, void *pStruct, voi
 	// NOTE: this is cheesy, but it does the trick.
 	CUtlVector<int> *pUtlVec = (CUtlVector<int>*)((char*)pStruct + pExtra->m_Offset);
 
+	// dimhotepus: The comment below is only true if the length proxy ran first. Capacity is ensured when
+	// the "lengthproxy" table is entered, which only happens if the update contains its length property.
+	// A malicious server can send element properties alone, then the element lies beyond the vector's
+	// storage (or the storage is NULL) and the proxy wrote there: heap overflow / NULL write with data
+	// chosen by the server. Ignore elements the vector has no room for.
+	if ( iElement < 0 || iElement >= pUtlVec->NumAllocated() )
+		return;
+
 	// Call through to the proxy they passed in, making pStruct=the CUtlVector.
 	// Note: there should be space here as long as the element is < the max # elements
 	// that we ensured capacity for in DataTableRecvProxy_LengthProxy.
