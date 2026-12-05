@@ -2028,6 +2028,41 @@ void Mod_LoadNodes( void )
 		}
 	}
 	
+	// dimhotepus: The node graph comes from the map. Mod_SetParent / MarkSmallNode recurse over it, so a
+	// cycle (or a node reachable twice) overflowed the stack. A BSP must be a tree: verify it with an
+	// explicit stack before any recursion happens.
+	if ( count < 1 )
+		Host_Error( "Mod_LoadNodes: no nodes in %s", lh.GetMapName() );
+
+	{
+		CUtlVector<char> visited;
+		visited.SetCount( count );
+		V_memset( visited.Base(), 0, count );
+
+		CUtlVector<mnode_t *> pending;
+		pending.AddToTail( lh.GetMap()->nodes );
+
+		while ( pending.Count() > 0 )
+		{
+			mnode_t *pNode = pending.Tail();
+			pending.RemoveMultipleFromTail( 1 );
+
+			// Leaf.
+			if ( pNode->contents >= 0 )
+				continue;
+
+			const intp index = pNode - lh.GetMap()->nodes;
+			if ( visited[index] )
+				Host_Error( "Map %s is corrupted and cannot be loaded: BSP node %zd is referenced more than once (cycle)",
+					lh.GetMapName(), index );
+
+			visited[index] = 1;
+
+			pending.AddToTail( pNode->children[0] );
+			pending.AddToTail( pNode->children[1] );
+		}
+	}
+
 	Mod_SetParent (lh.GetMap()->nodes, NULL);	// sets nodes and leafs
 
 	// Check for small-area parents... no culling below them...
