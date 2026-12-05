@@ -498,6 +498,9 @@ void CAudioSourceWave::ParseSentence( IterateRIFF &walk )
 	walk.ChunkRead( buf.Base() );
 	buf.SeekPut( CUtlBuffer::SEEK_HEAD, walk.ChunkSize() );
 
+	// dimhotepus: A wave can (wrongly) hold several valve data chunks, the previous sentence was leaked.
+	delete m_pTempSentence;
+
 	m_pTempSentence = new CSentence();
 	Assert( m_pTempSentence );
 
