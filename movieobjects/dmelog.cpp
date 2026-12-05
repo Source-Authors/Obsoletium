@@ -5754,7 +5754,8 @@ void CDmeTypedLog< Vector >::BuildNormalizedLayer( CDmeTypedLogLayer< float > *t
 		return;
 
 	float flMin = FLT_MAX;
-	float flMax = FLT_MIN;
+	// dimhotepus: FLT_MIN -> -FLT_MAX.
+	float flMax = -FLT_MAX;
 
 	intp kc = baseLayer->GetKeyCount();
 	for ( intp i = 0; i < kc; ++i )
@@ -5799,7 +5800,8 @@ void CDmeTypedLog< Vector2D >::BuildNormalizedLayer( CDmeTypedLogLayer< float > 
 		return;
 
 	float flMin = FLT_MAX;
-	float flMax = FLT_MIN;
+	// dimhotepus: FLT_MIN -> -FLT_MAX.
+	float flMax = -FLT_MAX;
 
 	intp kc = baseLayer->GetKeyCount();
 	for ( intp i = 0; i < kc; ++i )
@@ -5845,7 +5847,8 @@ void CDmeTypedLog< Vector4D >::BuildNormalizedLayer( CDmeTypedLogLayer< float > 
 		return;
 
 	float flMin = FLT_MAX;
-	float flMax = FLT_MIN;
+	// dimhotepus: FLT_MIN -> -FLT_MAX.
+	float flMax = -FLT_MAX;
 
 	intp kc = baseLayer->GetKeyCount();
 	for ( intp i = 0; i < kc; ++i )
@@ -5891,7 +5894,8 @@ void CDmeTypedLog< int >::BuildNormalizedLayer( CDmeTypedLogLayer< float > *targ
 		return;
 
 	float flMin = FLT_MAX;
-	float flMax = FLT_MIN;
+	// dimhotepus: FLT_MIN -> -FLT_MAX.
+	float flMax = -FLT_MAX;
 
 	intp kc = baseLayer->GetKeyCount();
 	for ( intp i = 0; i < kc; ++i )
@@ -5937,7 +5941,8 @@ void CDmeTypedLog< float >::BuildNormalizedLayer( CDmeTypedLogLayer< float > *ta
 		return;
 
 	float flMin = FLT_MAX;
-	float flMax = FLT_MIN;
+	// dimhotepus: FLT_MIN -> -FLT_MAX.
+	float flMax = -FLT_MAX;
 
 	intp kc = baseLayer->GetKeyCount();
 	for ( intp i = 0; i < kc; ++i )
