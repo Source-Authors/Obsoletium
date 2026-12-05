@@ -926,10 +926,26 @@ void CollisionBSPData_LoadNodes( CCollisionBSPData *pBSPData )
 	for (i=0; i<count; i++, in++)
 	{
 		cnode_t	*out = &pBSPData->map_nodes[i];
+
+		// dimhotepus: planenum and children come from the map and were used unchecked. The plane was
+		// dereferenced and children later index nodes (>= 0) / leafs (-1 - child) during traces.
+		if ( in->planenum < 0 || in->planenum >= pBSPData->numplanes )
+		{
+			Sys_Error( "Map '%s' node %d plane %d is out of range. Allowed plane range is [0...%d).",
+				lh.GetLoadName(), i, in->planenum, pBSPData->numplanes );
+		}
+
 		out->plane = &pBSPData->map_planes[ in->planenum ];
 		for (j=0; j<2; j++)
 		{
-			out->children[j] = in->children[j];
+			const int child = in->children[j];
+			if ( child >= count || ( child < 0 && -1 - child >= pBSPData->numleafs ) )
+			{
+				Sys_Error( "Map '%s' node %d child %d (%d) is out of range. Allowed range is [%d...%d).",
+					lh.GetLoadName(), i, j, child, -pBSPData->numleafs, count );
+			}
+
+			out->children[j] = child;
 		}
 	}
 }
