@@ -925,6 +925,15 @@ bool CClientState::ProcessTempEntities( SVC_TempEntities *msg )
 		
 			// Look up the client class, etc.
 	
+			// dimhotepus: classID comes straight from the server. 0 gave index -1 and anything above
+			// m_nServerClasses gave an index past the end of m_pServerClasses (out of bounds read, then the
+			// garbage m_ClassName was used). Validate the 1-based class ID before indexing.
+			if ( classID <= 0 || classID > m_nServerClasses )
+			{
+				DevMsg("CL_QueueEvent: invalid server class %i (have %i classes).\n", classID, m_nServerClasses );
+				return false;
+			}
+
 			// Match the server classes to the client classes.
 			pServerClass = m_pServerClasses ? &m_pServerClasses[ classID - 1 ] : NULL;
 
@@ -949,6 +958,15 @@ bool CClientState::ProcessTempEntities( SVC_TempEntities *msg )
 		{
 			Assert( ei );
 			Assert( pClientClass );
+
+			// dimhotepus: A delta (no class ID) entry can come first or follow nothing valid, so there is no
+			// previous event / class to delta from. A malicious server crashed the client with a nullptr
+			// dereference of ei / pClientClass here (asserts are compiled out in release).
+			if ( !ei || !pClientClass || !pClientClass->m_pRecvTable )
+			{
+				DevMsg( "CL_QueueEvent: delta event without a previous event.\n" );
+				return false;
+			}
 
 			unsigned int buffer_size = PAD_NUMBER( Bits2Bytes( ei->bits ), 4 );
 			bf_read fromBuf( ei->pData, buffer_size );
