@@ -96,6 +96,71 @@ static CClientSendTable* FindClientSendTable( const char *pName )
 }
 
 
+// dimhotepus: The send tables are defined by the server (or a demo file) and are flattened recursively
+// (SendTable_BuildHierarchy keeps a MAX_TOTAL_SENDTABLE_PROPS pointer array in every non collapsible level).
+// A cycle among the tables, or a very deep chain, overflowed the stack. Real tables nest only a few levels.
+constexpr int kMaxSendTableDepth = 32;
+constexpr int kMaxNonCollapsibleSendTableDepth = 16;
+
+// Verifies the table hierarchy below pTable is acyclic and not too deep. Linear thanks to memoization.
+static bool CheckClientSendTableHierarchy_R( CClientSendTable *pTable, int depth )
+{
+	if ( pTable->m_nHierarchyVisitState == 2 )
+		return true;
+
+	if ( pTable->m_nHierarchyVisitState == 1 )
+	{
+		DataTable_Warning( "SetupClientSendTableHierarchy: SendTable '%s' references itself.\n", pTable->GetName() );
+		return false;
+	}
+
+	if ( depth > kMaxSendTableDepth )
+	{
+		DataTable_Warning( "SetupClientSendTableHierarchy: SendTable '%s' is nested too deep (> %d).\n", pTable->GetName(), kMaxSendTableDepth );
+		return false;
+	}
+
+	pTable->m_nHierarchyVisitState = 1;
+
+	int height = 1, nonCollapsibleHeight = 1;
+
+	for ( int iProp = 0; iProp < pTable->GetNumProps(); iProp++ )
+	{
+		const SendProp *pProp = &pTable->m_SendTable.m_pProps[iProp];
+		if ( pProp->m_Type != DPT_DataTable )
+			continue;
+
+		const char *pChildName = pTable->GetClientProp( iProp )->GetTableName();
+		CClientSendTable *pChild = pChildName ? FindClientSendTable( pChildName ) : nullptr;
+		if ( !pChild )
+			continue;
+
+		if ( !CheckClientSendTableHierarchy_R( pChild, depth + 1 ) )
+			return false;
+
+		const int childHeight = pChild->m_nHierarchyHeight + 1;
+		if ( childHeight > height )
+			height = childHeight;
+
+		const int childNonCollapsibleHeight = pChild->m_nHierarchyNonCollapsibleHeight + ( ( pProp->GetFlags() & SPROP_COLLAPSIBLE ) ? 0 : 1 );
+		if ( childNonCollapsibleHeight > nonCollapsibleHeight )
+			nonCollapsibleHeight = childNonCollapsibleHeight;
+	}
+
+	if ( height > kMaxSendTableDepth || nonCollapsibleHeight > kMaxNonCollapsibleSendTableDepth )
+	{
+		DataTable_Warning( "SetupClientSendTableHierarchy: SendTable '%s' is nested too deep (%d levels, %d own frames).\n",
+			pTable->GetName(), height, nonCollapsibleHeight );
+		return false;
+	}
+
+	pTable->m_nHierarchyHeight = height;
+	pTable->m_nHierarchyNonCollapsibleHeight = nonCollapsibleHeight;
+	pTable->m_nHierarchyVisitState = 2;
+	return true;
+}
+
+
 // Find all child datatable properties for the send tables.
 bool SetupClientSendTableHierarchy()
 {
@@ -126,6 +191,21 @@ bool SetupClientSendTableHierarchy()
 				pProp->SetDataTable( &pChild->m_SendTable );
 			}
 		}
+	}
+
+	// dimhotepus: All references are resolved. Reject cycles and excessive nesting before anything recurses.
+	FOR_EACH_LL( g_ClientSendTables, iResetTable )
+	{
+		CClientSendTable *pTable = g_ClientSendTables[iResetTable];
+		pTable->m_nHierarchyVisitState = 0;
+		pTable->m_nHierarchyHeight = 0;
+		pTable->m_nHierarchyNonCollapsibleHeight = 0;
+	}
+
+	FOR_EACH_LL( g_ClientSendTables, iCheckTable )
+	{
+		if ( !CheckClientSendTableHierarchy_R( g_ClientSendTables[iCheckTable], 0 ) )
+			return false;
 	}
 	
 	return true;

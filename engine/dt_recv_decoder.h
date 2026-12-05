@@ -64,6 +64,11 @@ public:
 
 	SendTable					m_SendTable;
 	CUtlVector<CClientSendProp>	m_Props;	// Extra data for the properties.
+
+	// dimhotepus: Scratch data of the hierarchy depth / cycle check, see SetupClientSendTableHierarchy.
+	int							m_nHierarchyVisitState = 0;	// 0 - not visited, 1 - being visited, 2 - checked.
+	int							m_nHierarchyHeight = 0;		// Levels of nested tables below (including) this one.
+	int							m_nHierarchyNonCollapsibleHeight = 0;	// Same, counting only tables that need their own stack frame.
 };
 
 
