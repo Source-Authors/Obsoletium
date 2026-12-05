@@ -2275,6 +2275,19 @@ void Mod_LoadLeafWaterData( void )
 
 	lh.GetMap()->leafwaterdata = out;
 	lh.GetMap()->numleafwaterdata = count;
+
+	// dimhotepus: Leafs are loaded before water data. Their leafWaterDataID comes from the map and indexes
+	// leafwaterdata (-1 means no water) in rendering code without checks.
+	{
+		const worldbrushdata_t *pBrush = lh.GetMap();
+		for ( i = 0; i < pBrush->numleafs; i++ )
+		{
+			const int id = pBrush->leafs[i].leafWaterDataID;
+			if ( id < -1 || id >= count )
+				Host_Error( "Mod_LoadLeafWaterData: leaf %d water data %d is out of range [-1, %d)", i, id, count );
+		}
+	}
+
 	for ( i=0 ; i<count ; i++, in++, out++)
 	{
 		out->minZ = in->minZ;
