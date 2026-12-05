@@ -294,7 +294,9 @@ static ConCommand banip( "banip", Filter_Add_f, "Add an IP address to the ban li
 //-----------------------------------------------------------------------------
 CON_COMMAND( removeip, "Remove an IP address from the ban list." )
 {
-	if ( args.ArgC() < 1 )
+	// dimhotepus: ArgC includes the command itself, so < 1 never fired and a missing argument was treated
+	// as slot 0 with a confusing message. The argument is args[1], require 2 args.
+	if ( args.ArgC() < 2 )
 	{
 		ConMsg( "Usage: removeip <slot | ipaddress>\n" );
 		return;
