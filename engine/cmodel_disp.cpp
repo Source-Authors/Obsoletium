@@ -387,6 +387,10 @@ CPhysCollide *CM_PhysCollideForDisp( intp index )
 
 int CM_SurfacepropsForDisp( intp index )
 {
+	// dimhotepus: Unlike CM_PhysCollideForDisp the index was not range checked.
+	if ( index < 0 || index >= g_DispCollTreeCount )
+		return 0;
+
 	return g_pDispCollTrees[index].GetSurfaceProps(0);
 }
 
