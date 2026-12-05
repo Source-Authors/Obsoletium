@@ -458,6 +458,11 @@ public:
 
 		const char *pBudgetGroupName = GetBudgetGroupName( 0 );
 		int budgetGroupFlags = 0;
+		// dimhotepus: The budget group ID comes from the file and is used later as an index into the budget
+		// group table by the displays, validate it.
+		if ( !Playback_Assert( budgetGroupID >= 0 && budgetGroupID < GetNumBudgetGroups() ) )
+			return false;
+
 		CVProfNode *pNewNode = pParentNode->GetSubNode( PoolString( nodeName ), 0, pBudgetGroupName, budgetGroupFlags );
 		pNewNode->SetBudgetGroupID( budgetGroupID );
 		pNewNode->SetUniqueNodeID( nodeID );
