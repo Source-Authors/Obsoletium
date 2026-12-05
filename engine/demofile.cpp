@@ -434,7 +434,9 @@ void CDemoFile::WriteDemoHeader()
 	m_pBuffer->SeekPut( CUtlBuffer::SEEK_HEAD, 0 );
 
 	// Write
-	m_pBuffer->Put( &m_DemoHeader, sizeof( m_DemoHeader ) ); //-V2002
+	// dimhotepus: Write the byte-swapped (little endian) copy. The original wrote m_DemoHeader and left
+	// littleEndianHeader unused, so on big endian hosts the demo header was stored in the wrong byte order.
+	m_pBuffer->Put( &littleEndianHeader, sizeof( littleEndianHeader ) ); //-V2002
 }
 
 demoheader_t *CDemoFile::ReadDemoHeader()
