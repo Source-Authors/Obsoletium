@@ -537,6 +537,8 @@ CON_COMMAND( stuffcmds, "Parses and stuffs command line + commands to command bu
 
 
 
+// dimhotepus: Match case-insensitively. "evil.EXE" / "x.Dll" passed the check on case-insensitive
+// file systems. IsValidFileForTransfer already uses V_stristr for the same list.
 bool IsValidFileExtension( const char *pszFilename )
 {
 	if ( !pszFilename )
@@ -544,24 +546,24 @@ bool IsValidFileExtension( const char *pszFilename )
 		return false;
 	}
 
-	if ( Q_strstr( pszFilename, ".exe" ) ||
-		 Q_strstr( pszFilename, ".vbs" ) ||
-		 Q_strstr( pszFilename, ".com" ) ||
-		 Q_strstr( pszFilename, ".bat" ) ||
-		 Q_strstr( pszFilename, ".dll" ) ||
+	if ( V_stristr( pszFilename, ".exe" ) ||
+		 V_stristr( pszFilename, ".vbs" ) ||
+		 V_stristr( pszFilename, ".com" ) ||
+		 V_stristr( pszFilename, ".bat" ) ||
+		 V_stristr( pszFilename, ".dll" ) ||
 		// dimhotepus: Ban POSIX user/kernel shared objects.
 #if defined(OSX)
-		 Q_strstr( pszFilename, ".so" ) ||
-		 Q_strstr( pszFilename, ".dylib" ) ||
-		 Q_strstr( pszFilename, ".kext" ) ||
+		 V_stristr( pszFilename, ".so" ) ||
+		 V_stristr( pszFilename, ".dylib" ) ||
+		 V_stristr( pszFilename, ".kext" ) ||
 #elif defined(_LINUX)
-		 Q_strstr(pszFilename, ".so") ||
-		 Q_strstr(pszFilename, ".ko") ||
+		 V_stristr(pszFilename, ".so") ||
+		 V_stristr(pszFilename, ".ko") ||
 #endif
-		 Q_strstr( pszFilename, ".ini" ) ||
-		 Q_strstr( pszFilename, ".gcf" ) ||
-		 Q_strstr( pszFilename, ".sys" ) ||
-		 Q_strstr( pszFilename, ".blob" ) )
+		 V_stristr( pszFilename, ".ini" ) ||
+		 V_stristr( pszFilename, ".gcf" ) ||
+		 V_stristr( pszFilename, ".sys" ) ||
+		 V_stristr( pszFilename, ".blob" ) )
 	{
 		return false;
 	}
