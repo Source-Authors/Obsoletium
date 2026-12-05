@@ -627,7 +627,9 @@ void CDownloadManager::QueueInternal( const char *pBaseURL, const char *pURLPath
 	rc->status = HTTP_CONNECTING;
 
 	// Setup base path.  We put it in the "download" search path, if they have set one
-	char szBasePath[ MAX_PATH ];
+	// dimhotepus: Initialize. When no download search path is configured the buffer was tested by
+	// Q_isempty below without being guaranteed to be written (uninitialized stack read).
+	char szBasePath[ MAX_PATH ] = {};
 	if ( g_pFileSystem->GetSearchPath_safe( k_szDownloadPathID, false, szBasePath ) > 0 )
 	{
 		char *split = V_strstr( szBasePath, ";" );
