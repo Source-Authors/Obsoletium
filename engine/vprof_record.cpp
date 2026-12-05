@@ -317,6 +317,11 @@ public:
 		if ( m_hFile == NULL )
 		{
 			Warning( "vprof_playback_start: Open( %s ) failed.\n", pFilename );
+
+			// dimhotepus: Mode_Playback stayed set with a NULL handle, so IsPlayingBack() was true and
+			// stepping / seeking used a NULL file handle. Leave playback mode.
+			m_Mode = Mode_None;
+			m_bPlaybackPaused = false;
 			return false;
 		}
 		else
