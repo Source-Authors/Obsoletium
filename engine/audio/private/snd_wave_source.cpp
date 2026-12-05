@@ -1774,6 +1774,10 @@ CAudioSourceCachedInfo& CAudioSourceCachedInfo::operator =( const CAudioSourceCa
 	if ( this == &src )
 		return *this;
 
+	// dimhotepus: Free what we already own, assignment overwrote the sentence / cached data /
+	// header pointers and leaked them.
+	Clear();
+
 	infolong = src.infolong;
 	flagsbyte = src.flagsbyte;
 	SetDataStart( src.DataStart() );
