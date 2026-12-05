@@ -410,7 +410,22 @@ SendTable *RecvTable_ReadInfos( bf_read *pBuf, int nDemoProtocol )
 	{
 		SendProp *pProp = &pTable->m_pProps[iProp];
 
-		pProp->m_Type = (SendPropType)pBuf->ReadUBitLong( PROPINFOBITS_TYPE );
+		const unsigned int propType = pBuf->ReadUBitLong( PROPINFOBITS_TYPE );
+
+		// dimhotepus: PROPINFOBITS_TYPE bits can encode more values than there are property types, and the
+		// type indexes g_PropTypeFns (Decode / Skip / ... function pointers) for every property of the
+		// table, even those the client has no RecvProp for. An out of range type from a malicious server
+		// made the client read beyond the table and call through whatever was found there.
+		if ( propType >= DPT_NUMSendPropTypes )
+		{
+			Warning( "RecvTable_ReadInfos: table '%s' property %d has invalid type %u.\n",
+				pTable->m_pNetTableName, iProp, propType );
+
+			RecvTable_FreeSendTable( pTable );
+			return nullptr;
+		}
+
+		pProp->m_Type = (SendPropType)propType;
 		pProp->m_pVarName = pBuf->ReadAndAllocateString();
 
 		int nFlagsBits = PROPINFOBITS_FLAGS;
@@ -443,6 +458,17 @@ SendTable *RecvTable_ReadInfos( bf_read *pBuf, int nDemoProtocol )
 				pProp->m_fLowValue = pBuf->ReadBitFloat();
 				pProp->m_fHighValue = pBuf->ReadBitFloat();
 				pProp->m_nBits = pBuf->ReadUBitLong( PROPINFOBITS_NUMBITS );
+
+				// dimhotepus: PROPINFOBITS_NUMBITS allows up to 127 bits but no value is wider than 64 bits.
+				// Wider counts made the decoders read / shift by more than the width of the type.
+				if ( pProp->m_nBits > 64 )
+				{
+					Warning( "RecvTable_ReadInfos: table '%s' property '%s' has invalid bit count %d.\n",
+						pTable->m_pNetTableName, pProp->m_pVarName, pProp->m_nBits );
+
+					RecvTable_FreeSendTable( pTable );
+					return nullptr;
+				}
 			}
 		}
 	}
