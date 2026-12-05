@@ -2009,6 +2009,13 @@ void Mod_LoadNodes( void )
 		for (j=0 ; j<2 ; j++)
 		{
 			p = in->children[j];
+
+			// dimhotepus: Children come from the map. Non negative values index nodes, negative ones
+			// index leafs as -1 - p; both were used unchecked (Mod_SetParent, traversal).
+			if ( p >= count || ( p < 0 && -1 - p >= lh.GetMap()->numleafs ) )
+				Host_Error( "Map %s is corrupted and cannot be loaded: node %d child %d (%d) is out of range [%d, %d)",
+					lh.GetMapName(), i, j, p, -lh.GetMap()->numleafs, count );
+
 			if (p >= 0)
 				out->children[j] = lh.GetMap()->nodes + p;
 			else
