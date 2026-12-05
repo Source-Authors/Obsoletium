@@ -40,17 +40,22 @@ public:
 		if(m_pFrameEncoder && m_pFrameEncoder->Init(quality, m_nRawBytes, m_nEncodedBytes))
 		{
 			m_nRawSamples = m_nRawBytes >> 1;
-			Assert(m_nRawBytes <= MAX_FRAMEBUFFER_SAMPLES && m_nEncodedBytes <= MAX_FRAMEBUFFER_SAMPLES);
-			return true;
-		}
-		else
-		{
-			if(m_pFrameEncoder)
-				m_pFrameEncoder->Release();
 
-			m_pFrameEncoder = NULL;
-			return false;
+			// dimhotepus: Compress / Decompress copy m_nRawSamples shorts through MAX_FRAMEBUFFER_SAMPLES
+			// sized buffers and divide / loop by m_nEncodedBytes. The old check was an Assert that compared
+			// BYTES with a SAMPLES limit, so in release an encoder reporting a larger frame overflowed the
+			// stack buffer and a zero size looped forever. Reject unusable frame sizes.
+			if(m_nRawSamples > 0 && m_nRawSamples <= MAX_FRAMEBUFFER_SAMPLES && m_nEncodedBytes > 0)
+				return true;
+
+			Warning("VoiceCodec_Frame: unsupported frame sizes (%d raw bytes, %d encoded bytes).\n", m_nRawBytes, m_nEncodedBytes);
 		}
+
+		if(m_pFrameEncoder)
+			m_pFrameEncoder->Release();
+
+		m_pFrameEncoder = NULL;
+		return false;
 	}
 
 	void	Release() override
