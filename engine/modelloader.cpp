@@ -1468,8 +1468,10 @@ static void CalcSurfaceExtents ( CMapLoadHelper& lh, SurfaceHandle_t surfID )
 
 	// dimhotepus: 999999 -> max
 	textureMins[0] = textureMins[1] = std::numeric_limits<float>::max();
-	// dimhotepus: -99999 -> min
-	textureMaxs[0] = textureMaxs[1] = std::numeric_limits<float>::min();
+	// dimhotepus: min() is the smallest POSITIVE float (~1.2e-38), not the most negative one. For a face
+	// whose texture coordinates are all negative the maximum stayed ~0 instead of the real value, giving
+	// wrong texture extents. Use lowest() (-FLT_MAX).
+	textureMaxs[0] = textureMaxs[1] = std::numeric_limits<float>::lowest();
 
 	worldbrushdata_t *pBrushData = lh.GetMap();
 	tex = MSurf_TexInfo( surfID, pBrushData );
