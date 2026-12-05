@@ -1273,6 +1273,16 @@ netpacket_t *CDemoPlayer::ReadPacket( void )
 				int  length = sizeof(buffer);
 				int outgoing_sequence = m_DemoFile.ReadUserCmd( buffer, length );
 
+				// dimhotepus: ReadUserCmd returns a negative length when the user command from the (untrusted)
+				// demo file does not fit the 256 byte buffer or its size is invalid. The negative length then went
+				// into the bit buffer and the demo stream was left unread (desynchronized). End playback instead.
+				if ( length < 0 )
+				{
+					m_bPlayingBack = false;
+					Host_EndGame( true, "Invalid user command size in the demo file.\n" );
+					return NULL;
+				}
+
 				// put it into a bitbuffer 
 				bf_read msg( "CDemo::ReadUserCmd", &buffer[0], length );
 
