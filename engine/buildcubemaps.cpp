@@ -149,12 +149,12 @@ static void TakeCubemapSnapshot( const Vector &origin, const char *pFileNameBase
 	// Clearing just the viewport doesn't seem to work properly.
 	nFlags |= VIEW_CLEAR_FULL_TARGET;
 	
-	static float angle0[6]={0,0,0,0,-90,90};
-	static float angle1[6]={0,180,90,270,0,0};
-	static CubeMapFaceIndex_t face_idx[6]={CUBEMAP_FACE_RIGHT,CUBEMAP_FACE_LEFT,
+	static constexpr float angle0[6]={0,0,0,0,-90,90};
+	static constexpr float angle1[6]={0,180,90,270,0,0};
+	static constexpr CubeMapFaceIndex_t face_idx[6]={CUBEMAP_FACE_RIGHT,CUBEMAP_FACE_LEFT,
 										CUBEMAP_FACE_BACK,CUBEMAP_FACE_FRONT,
 										CUBEMAP_FACE_UP,CUBEMAP_FACE_DOWN};
-	static int engine_cubemap_idx_to_fbm_idx[6]={4,3,0,2,5,1};
+	static constexpr int engine_cubemap_idx_to_fbm_idx[6]={4,3,0,2,5,1};
 
 	const char *pExtension = bPFM ? ".pfm" : ".tga";
 

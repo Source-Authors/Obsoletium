@@ -16,7 +16,7 @@ struct SourceAppInfo_t
 };
 
 
-static const SourceAppInfo_t s_SteamAppInfo[] = 
+static constexpr SourceAppInfo_t s_SteamAppInfo[] = 
 {
 	{	"Source SDK Base",				"sourcetest",	215,	k_App_SDK_BASE },
 	{	"Half-Life 2",					"hl2",			220,	k_App_HL2 } ,

@@ -715,7 +715,7 @@ struct ModDirPermissions_t
 	const char *m_pchGameDir;
 };
 
-static ModDirPermissions_t g_ModDirPermissions[] =
+static const ModDirPermissions_t g_ModDirPermissions[] =
 {
 	{ GetAppSteamAppId( k_App_CSS ),        GetAppModName( k_App_CSS ) },
 	{ GetAppSteamAppId( k_App_DODS ),       GetAppModName( k_App_DODS ) },
