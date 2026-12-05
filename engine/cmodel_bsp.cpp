@@ -330,8 +330,9 @@ void CollisionBSPData_LoadTextures( CCollisionBSPData *pBSPData )
 	auto *in = lh.LumpBase<dtexdata_t>();
 	if (lh.LumpSize() % sizeof(dtexdata_t))
 	{
-		Sys_Error( "Map '%s' textures size %d is not multiple of sizeof(int) %zu.",
-			lh.GetLoadName(), lh.LumpSize(), sizeof(int) );
+		// dimhotepus: Report the real element size (dtexdata_t), not sizeof(int).
+		Sys_Error( "Map '%s' textures size %d is not multiple of sizeof(dtexdata_t) %zu.",
+			lh.GetLoadName(), lh.LumpSize(), sizeof(dtexdata_t) );
 	}
 
 	int count = lh.LumpSize() / sizeof(*in);
