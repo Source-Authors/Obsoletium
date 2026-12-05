@@ -1352,6 +1352,11 @@ bool CBaseClientState::ProcessCreateStringTable( SVC_CreateStringTable *msg )
 		unsigned int msgUncompressedSize = msg->m_DataIn.ReadLong();
 		unsigned int msgCompressedSize = msg->m_DataIn.ReadLong();
 		unsigned int uncompressedSize = msgUncompressedSize;
+
+		// dimhotepus: The uncompressed size is server controlled and only limited to < 2 GiB below, so a tiny
+		// message could request a multi gigabyte allocation (memory exhaustion / bad_alloc crash). Snappy and
+		// LZSS can not expand data more than ~22x, use a generous 64x bound relative to the compressed size.
+		const bool bPlausibleSize = msgUncompressedSize / 64u <= msgCompressedSize;
 		/// XXX(JohnS): 11/08/2016 - The PAD_NUMBER() call below was overflowing on UINT32_MAX-3 values.  Enforcing
 		//              resource-usage limits at this level is a lost cause without a massive overhaul, but clamp these
 		//              to somewhat reasonable ranges to prevent overflows with less-audited code in the engine.
@@ -1359,7 +1364,8 @@ bool CBaseClientState::ProcessCreateStringTable( SVC_CreateStringTable *msg )
 		if ( msg->m_DataIn.TotalBytesAvailable() > 0 &&
 		     msgCompressedSize <= (unsigned int)msg->m_DataIn.TotalBytesAvailable() &&
 		     msgCompressedSize < UINT_MAX/2 &&
-		     msgUncompressedSize < UINT_MAX/2 )
+		     msgUncompressedSize < UINT_MAX/2 &&
+		     bPlausibleSize )
 		{
 			// allocate buffer for uncompressed data, align to 4 bytes boundary
 			std::unique_ptr<char[]> uncompressedBuffer = std::make_unique<char[]>(PAD_NUMBER( msgUncompressedSize, 4 ));
