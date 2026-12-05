@@ -1793,6 +1793,13 @@ void Mod_LoadFaces( void )
 			MSurf_Flags( surfID ) |= SURFDRAW_PLANEBACK;
 		}
 
+		// dimhotepus: planenum comes from the map and was added to the planes pointer unchecked.
+		if ( planenum < 0 || planenum >= lh.GetMap()->numplanes )
+		{
+			Host_Error( "Mod_LoadFaces: bad plane number %d in face %d (planes: %d)",
+				planenum, surfnum, lh.GetMap()->numplanes );
+		}
+
 		out2->plane = lh.GetMap()->planes + planenum;
 
 		ti = in->texinfo;
