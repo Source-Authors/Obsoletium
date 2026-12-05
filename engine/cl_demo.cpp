@@ -1688,6 +1688,12 @@ bool CDemoPlayer::StartPlayback( const char *filename, bool bAsTimeDemo )
 		m_DemoFile.Close();
 		cl.demonum = -1;		// stop demo loop
 		Host_Disconnect(true);
+
+		// dimhotepus: There was no return here, so the code below dereferenced the NULL net channel
+		// (cl.m_NetChannel->SetTimeout) and left the player in playback mode with a closed demo file.
+		m_bPlayingBack = false;
+		m_bLoading = false;
+		return false;
 	}
 	
 	cl.m_NetChannel->SetTimeout( -1.0f );	// never timeout
