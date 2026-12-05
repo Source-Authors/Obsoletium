@@ -223,12 +223,17 @@ public:
 		}
 
 		// This allows us to write 2 bytes unless it's > 256 milliseconds (unlikely).
-		unsigned long nMicroseconds = pIn->m_CurFrameTime.GetMicroseconds() / 4; 
+		const uint64 nMicroseconds = pIn->m_CurFrameTime.GetMicroseconds() / 4;
 		if ( nMicroseconds >= 0xFFFF )
 		{
 			unsigned short token = 0xFFFF;
 			g_pFileSystem->Write( token, m_hFile );
-			g_pFileSystem->Write( nMicroseconds, m_hFile );
+
+			// dimhotepus: unsigned long is 4 bytes on Windows and 8 on 64 bit Linux / macOS, so recordings
+			// were not portable between platforms (the reader read a different number of bytes). The file
+			// format stores 32 bits, so write exactly that, saturated.
+			uint32 nValue = nMicroseconds > 0xFFFFFFFFull ? 0xFFFFFFFFu : static_cast<uint32>( nMicroseconds );
+			g_pFileSystem->Write( nValue, m_hFile );
 		}
 		else
 		{
@@ -478,11 +483,12 @@ public:
 
 		if ( microsecondsToken == 0xFFFF )
 		{
-			unsigned long nMicroseconds;
+			// dimhotepus: Fixed 32 bit size, see Record_WriteTimings_R.
+			uint32 nMicroseconds;
 			if ( g_pFileSystem->Read( nMicroseconds, m_hFile ) != sizeof( nMicroseconds ) )
 				return false;
 
-			pNode->m_CurFrameTime.SetMicroseconds( nMicroseconds * 4 );
+			pNode->m_CurFrameTime.SetMicroseconds( static_cast<unsigned long>( static_cast<uint64>( nMicroseconds ) * 4 ) );
 		}
 		else
 		{
