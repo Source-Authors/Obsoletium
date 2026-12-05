@@ -311,7 +311,11 @@ void CRConServer::RunFrame()
 
 			int size = response.GetInt();
 		
-			if ( sv_rcon_maxpacketsize.GetInt() > 0 && size > sv_rcon_maxpacketsize.GetInt() )
+			// dimhotepus: A negative packet size (read from an unauthenticated peer) skipped both the max size
+			// check and the processing loop, but the remaining bytes were kept and re-queued every frame with
+			// the stream desynchronized: unbounded memory growth. Treat it like an oversized packet.
+			if ( size < 0 ||
+				 ( sv_rcon_maxpacketsize.GetInt() > 0 && size > sv_rcon_maxpacketsize.GetInt() ) )
 			{
 				if ( sv_rcon_maxpacketbans.GetBool() )
 				{
