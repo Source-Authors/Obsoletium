@@ -2476,6 +2476,11 @@ void Mod_LoadMarksurfaces( void )
 		int numMark = 0;
 		bool foundDetail = false;
 		int numMarkNode = 0;
+		// dimhotepus: Leaf mark surface range comes from the map and indexed tempDiskData unchecked.
+		if ( static_cast<int>( pLeaf[i].firstmarksurface ) + pLeaf[i].nummarksurfaces > count )
+			Host_Error( "Mod_LoadMarksurfaces: leaf %d mark surfaces [%d, +%d) are out of range (%d)",
+				i, static_cast<int>( pLeaf[i].firstmarksurface ), static_cast<int>( pLeaf[i].nummarksurfaces ), count );
+
 		for ( j = 0; j < pLeaf[i].nummarksurfaces; j++ )
 		{
 			// write a new copy of the mark surfaces for this leaf, strip out the nodraw & terrain
