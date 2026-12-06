@@ -1301,6 +1301,14 @@ void CStaticPropMgr::UnserializeLeafList( CUtlBuffer& buf )
 {
 	int nCount = buf.GetInt();
 	m_StaticPropLeaves.Purge();
+
+	// dimhotepus: The leaf count comes from the map; the multiplication below overflowed int and the data has
+	// to be inside the lump, otherwise the leaf list was left uninitialized.
+	if ( nCount < 0 || static_cast<intp>( nCount ) * static_cast<intp>( sizeof( StaticPropLeafLump_t ) ) > buf.GetBytesRemaining() )
+	{
+		Error( "Map static prop leaf list is corrupted: %d leaves do not fit the lump.\n", nCount );
+	}
+
 	if ( nCount > 0 )
 	{
 		m_StaticPropLeaves.AddMultipleToTail( nCount );
