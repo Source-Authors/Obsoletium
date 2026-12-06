@@ -64,6 +64,39 @@ CAudioMixerWaveADPCM::CAudioMixerWaveADPCM( IWaveData *data ) : CAudioMixerWave(
 #endif
 
 	m_pFormat = (const ADPCMWAVEFORMAT *)source.GetHeader();
+
+	// dimhotepus: The header comes from the .wav file. Validate it, otherwise a crafted file
+	// with a huge wSamplesPerBlock overflowed tmpBlock[MAX_BLOCK_SIZE] in DecodeBlock (the
+	// size was only Assert-ed, i.e. unchecked in release), and nChannels other than 1 / 2 or
+	// wSamplesPerBlock < 2 produced negative / zero block sizes.
+	if ( m_pFormat )
+	{
+		const int channelsCount = m_pFormat->wfx.nChannels;
+		const int samplesPerBlock = m_pFormat->wSamplesPerBlock;
+		const int blockSize = channelsCount > 0 ? ( ( samplesPerBlock - 2 ) * channelsCount ) / 2 + 7 * channelsCount : 0;
+
+		if ( ( channelsCount != 1 && channelsCount != 2 ) ||
+			  samplesPerBlock < 2 ||
+			  blockSize <= 0 || blockSize >= MAX_BLOCK_SIZE )
+		{
+			// dimhotepus: Make rejected files discoverable at runtime (e.g. legit ADPCM
+			// asset with block size >= MAX_BLOCK_SIZE means the constant must be raised).
+			Warning( "ADPCM wave '%s' rejected: %d channel(s) (max %d), "
+				"%d samples per block (min %d), "
+				"%d bytes per block (max %d).\n",
+				source.GetFileName() ? source.GetFileName() : "<unknown>",
+				channelsCount, 2,
+				samplesPerBlock, 2,
+				blockSize,
+				MAX_BLOCK_SIZE - 1 );
+			AssertMsg( false,
+				"Unsupported ADPCM '%s' wave header",
+				source.GetFileName() ? source.GetFileName() : "<unknown>" );
+
+			m_pFormat = nullptr;
+		}
+	}
+
 	if ( m_pFormat )
 	{
 		m_pCoefficients = (const ADPCMCOEFSET *)((const char *)m_pFormat + sizeof(WAVEFORMATEX) + 4);
