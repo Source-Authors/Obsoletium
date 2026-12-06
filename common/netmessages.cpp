@@ -1781,6 +1781,12 @@ bool SVC_Menu::ReadFromBuffer( bf_read &buffer )
 
 	CUtlBuffer buf( (intp)0, m_iLength );
 	buffer.ReadBytes( buf.Base(), m_iLength );
+
+	// dimhotepus: A packet shorter than the declared length leaves the buffer uninitialized, and the key
+	// values parser then read heap garbage. Fail before parsing.
+	if ( buffer.IsOverflowed() )
+		return false;
+
 	buf.SeekPut( CUtlBuffer::SEEK_HEAD, m_iLength );
 
 	if ( m_MenuKeyValues ) 
