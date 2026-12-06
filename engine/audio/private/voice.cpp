@@ -610,6 +610,16 @@ bool Voice_Init( const char *pCodecName, int nSampleRate )
 		return false;
 	}
 
+	// dimhotepus: The sample rate comes from the server (SVC_VoiceInit, a signed 16 bit value). A negative value
+	// became a huge DWORD in Voice_SetSampleRate (rate * 2 overflows) and zero for a non Steam codec made
+	// nSamplesPerSec zero, the divisor of the resample ratio (NaN / infinite step in UpsampleIntoBuffer). Only
+	// accept real audio rates, or 0 for Steam voice ("use the optimal rate").
+	if ( !( ( bSteam && nSampleRate == 0 ) || ( nSampleRate >= 8000 && nSampleRate <= 48000 ) ) )
+	{
+		Msg( "Voice_Init Failed: invalid voice sample rate %d for codec %s.\n", nSampleRate, pCodecName );
+		return false;
+	}
+
 	Voice_Deinit();
 
 	g_bVoiceAtLeastPartiallyInitted = true;
