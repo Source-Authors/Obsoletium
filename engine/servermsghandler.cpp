@@ -588,6 +588,15 @@ bool CClientState::ProcessSounds( SVC_Sounds *msg )
 		return false;
 	}
 
+	// dimhotepus: ProcessSoundsWithProtoVersion reserves room for 256 sounds so the delta sound pointer is not
+	// invalidated by a reallocation. A count above that (it comes from the server) made AddToTail reallocate
+	// under pDeltaSound (use after free). Refuse such messages.
+	if ( msg->m_nNumSounds < 0 || msg->m_nNumSounds > 256 )
+	{
+		Warning( "CClientState::ProcessSounds: invalid sound count %d.\n", msg->m_nNumSounds );
+		return false;
+	}
+
 	CUtlVector< SoundInfo_t > sounds;
 
 	int startbit = msg->m_DataIn.GetNumBitsRead();
