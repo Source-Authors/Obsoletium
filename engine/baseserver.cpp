@@ -55,6 +55,19 @@
 #include "tier0/vprof.h"
 #include "tier1/KeyValues.h"
 #include "vstdlib/random.h"
+#include "tier1/checksum_sha1.h"
+
+#ifdef _WIN32
+// dimhotepus: RtlGenRandom, the CSPRNG exported by advapi32 (no extra headers or import libraries needed).
+extern "C" unsigned char __stdcall SystemFunction036( void *RandomBuffer, unsigned long RandomBufferLength );
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
+// Defined below, used by the CBaseServer constructor.
+static void GenerateChallengeKey( byte (&key)[16], const byte (&previousKey)[16] );
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -270,8 +283,10 @@ CBaseServer::CBaseServer()
 	
 	m_bIsDedicated = false;
 
-	m_CurrentRandomNonce = 0;
-	m_LastRandomNonce = 0;
+	// dimhotepus: Never run with a known (zero) key, create real ones right away.
+	memset( m_LastChallengeKey, 0, sizeof( m_LastChallengeKey ) );
+	GenerateChallengeKey( m_CurrentChallengeKey, m_LastChallengeKey );
+	GenerateChallengeKey( m_LastChallengeKey, m_CurrentChallengeKey );
 	m_flLastRandomNumberGenerationTime = -3.0f; // force it to calc first frame
 	m_fCPUPercent = 0;
 	m_fStartTime = 0;
@@ -291,6 +306,107 @@ CBaseServer::CBaseServer()
 
 CBaseServer::~CBaseServer() = default;
 
+// dimhotepus: Fills the buffer with cryptographically secure random bytes from the operating system.
+template< size_t nBytes >
+static bool GetOSRandomBytes( byte (&pBuffer)[nBytes] )
+{
+#ifdef _WIN32
+	return SystemFunction036( pBuffer, static_cast<unsigned long>( nBytes ) ) != 0;
+#else
+	const int fd = open( "/dev/urandom", O_RDONLY | O_CLOEXEC );
+	if ( fd < 0 )
+		return false;
+
+	RunCodeAtScopeExit( close( fd ) );
+
+	byte *pDest = pBuffer;
+	size_t nLeft = nBytes;
+	while ( nLeft > 0 )
+	{
+		const ssize_t nRead = read( fd, pDest, nLeft );
+		if ( nRead < 0 && errno == EINTR )
+			continue;
+
+		if ( nRead <= 0 )
+			return false;
+
+		pDest += nRead;
+		nLeft -= static_cast<size_t>( nRead );
+	}
+
+	return true;
+#endif
+}
+
+// dimhotepus: Zeroes memory in a way the optimizer can not remove as a dead store (plain memset can be).
+static void SecureWipe( void *pBuffer, size_t nBytes )
+{
+	volatile byte *pVolatile = static_cast<volatile byte *>( pBuffer );
+	while ( nBytes-- )
+		*pVolatile++ = 0;
+}
+
+// dimhotepus: Makes a new secret challenge key. The old challenge was CRC32( ip << 32 + 32 bit RandomInt nonce ).
+// CRC32 is linear: one challenge an attacker requests for their own address reveals the nonce, which then
+// allows forging valid challenges for any spoofed address (and RandomInt is not a secure generator).
+// The key is 128 bits from the OS CSPRNG, whitened together with other entropy by SHA-1, so a failing OS
+// call still gives an unpredictable (if weaker) key instead of a known one.
+static void GenerateChallengeKey( byte (&key)[16], const byte (&previousKey)[16] )
+{
+	byte seed[16] = {};
+	SHADigest_t digest = {};
+
+	// Do not leave secrets on the stack on any path out of the function.
+	RunCodeAtScopeExit( SecureWipe( seed, sizeof( seed ) ) );
+	RunCodeAtScopeExit( SecureWipe( digest, sizeof( digest ) ) );
+
+	if ( !GetOSRandomBytes( seed ) )
+	{
+		Warning( "CBaseServer: OS random generator is unavailable, challenge key has reduced entropy.\n" );
+	}
+
+	CSHA1 sha1;
+	sha1.Update( seed, sizeof( seed ) );
+	sha1.Update( previousKey, sizeof( previousKey ) );
+
+	const uint64 timeUs = Plat_USTime();
+	sha1.Update( reinterpret_cast<const unsigned char *>( &timeUs ), sizeof( timeUs ) );
+
+	// Note: the game's random stream (RandomInt) is deliberately not used, drawing from it here would change
+	// the sequence gameplay code sees whenever the server is constructed or cleared.
+
+	const void *pStackAddress = &seed;
+	sha1.Update( reinterpret_cast<const unsigned char *>( &pStackAddress ), sizeof( pStackAddress ) );
+
+	sha1.Final();
+	sha1.GetHash( digest );
+
+	static_assert( sizeof( key ) <= sizeof( digest ) );
+	memcpy( key, digest, sizeof( key ) );
+
+	// The hasher still holds the seed in its buffer.
+	sha1.Reset();
+	SecureWipe( &sha1.m_buffer, sizeof( sha1.m_buffer ) );
+}
+
+// dimhotepus: Keyed hash (SHA-1 of key and address) truncated to the 32 bit challenge of the protocol.
+static int ComputeChallenge( const byte (&key)[16], netadr_t &adr )
+{
+	const uint32 ip = adr.GetIPNetworkByteOrder();
+
+	CSHA1 sha1;
+	sha1.Update( key, sizeof( key ) );
+	sha1.Update( reinterpret_cast<const unsigned char *>( &ip ), sizeof( ip ) );
+	sha1.Final();
+
+	SHADigest_t digest;
+	sha1.GetHash( digest );
+
+	int challenge;
+	memcpy( &challenge, digest, sizeof( challenge ) );
+	return challenge;
+}
+
 /*
 ================
 SV_CheckChallenge
@@ -305,25 +421,11 @@ bool CBaseServer::CheckChallengeNr( netadr_t &adr, int nChallengeValue )
 	if ( adr.IsLoopback() )
 		return true;
 
-	uint64 challenge = ((uint64)adr.GetIPNetworkByteOrder() << 32) + m_CurrentRandomNonce;
-	CRC32_t hash;
-	CRC32_Init( &hash );
-	CRC32_ProcessBuffer( &hash, challenge );
-	CRC32_Final( &hash );
-	if ( (int)hash == nChallengeValue )
+	if ( nChallengeValue == ComputeChallenge( m_CurrentChallengeKey, adr ) )
 		return true;
 
-	// try with the old random nonce
-	challenge &= 0xffffffff00000000ull;
-	challenge += m_LastRandomNonce;
-	hash = 0;
-	CRC32_Init( &hash );
-	CRC32_ProcessBuffer( &hash, challenge );
-	CRC32_Final( &hash );
-	if ( (int)hash == nChallengeValue )
-		return true;
-
-	return false;
+	// try with the old key
+	return nChallengeValue == ComputeChallenge( m_LastChallengeKey, adr );
 }
 
 
@@ -1073,12 +1175,7 @@ int CBaseServer::GetChallengeType(netadr_t &adr)
 
 int CBaseServer::GetChallengeNr (netadr_t &adr)
 {
-	uint64 challenge = ((uint64)adr.GetIPNetworkByteOrder() << 32) + m_CurrentRandomNonce;
-	CRC32_t hash;
-	CRC32_Init( &hash );
-	CRC32_ProcessBuffer( &hash, challenge );
-	CRC32_Final( &hash );
-	return (int)hash;
+	return ComputeChallenge( m_CurrentChallengeKey, adr );
 }
 
 void CBaseServer::GetNetStats( float &avgIn, float &avgOut )
@@ -1539,8 +1636,8 @@ bool CBaseServer::CheckPassword( netadr_t &adr, const char *password, const char
 		return true; // local client can always connect
 	}
 
-	// dimhotepus: Simplify password equality check. Use cryptosafe compare in the future.
-	return V_streq( password, server_password );
+	// dimhotepus: Constant time compare, V_streq stops at the first different byte and leaks it through timing.
+	return COM_ConstantTimeEquals( password, server_password );
 }
 
 float CBaseServer::GetTime() const
@@ -1598,7 +1695,9 @@ void CBaseServer::Clear( void )
 	serverclasses = 0;
 	serverclassbits = 0;
 
-	m_LastRandomNonce = m_CurrentRandomNonce = 0;
+	// dimhotepus: Zeroing the nonce made challenges predictable until the next rotation. Use fresh keys.
+	GenerateChallengeKey( m_LastChallengeKey, m_CurrentChallengeKey );
+	GenerateChallengeKey( m_CurrentChallengeKey, m_LastChallengeKey );
 	m_flPausedTimeEnd = -1.f;
 }
 
@@ -1904,11 +2003,8 @@ void CBaseServer::RunFrame( void )
 
 	if ( m_flLastRandomNumberGenerationTime < 0 || (m_flLastRandomNumberGenerationTime + CHALLENGE_NONCE_LIFETIME) < g_ServerGlobalVariables.realtime  )
 	{
-		m_LastRandomNonce = m_CurrentRandomNonce;
-
-		// RandomInt maps a uniform distribution on the interval [0,INT_MAX], so make two calls to get the random number.
-		// RandomInt will always return the minimum value if the difference in min and max is greater than or equal to INT_MAX.
-		m_CurrentRandomNonce = ( ( (uint32)RandomInt( 0, 0xFFFF ) ) << 16 ) | RandomInt( 0, 0xFFFF );
+		memcpy( m_LastChallengeKey, m_CurrentChallengeKey, sizeof( m_LastChallengeKey ) );
+		GenerateChallengeKey( m_CurrentChallengeKey, m_LastChallengeKey );
 		m_flLastRandomNumberGenerationTime = g_ServerGlobalVariables.realtime;
 	}
 

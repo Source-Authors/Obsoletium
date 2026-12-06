@@ -39,6 +39,10 @@ constexpr inline int COM_TOKEN_MAX_LENGTH{1024};
 //============================================================================
 char *COM_StringCopy(IN_Z const char *text);	// allocates memory and copys text
 void COM_StringFree(IN_Z const char *text);	// frees memory allocated by COM_StringCopy
+
+// dimhotepus: Compares two strings in time that depends only on their lengths, not on the position of the
+// first difference. Use for passwords and other secrets so they can not be guessed byte by byte by timing.
+[[nodiscard]] bool COM_ConstantTimeEquals( IN_Z const char *a, IN_Z const char *b );
 void COM_AddNoise( INOUT_BYTECAP(number) unsigned char *data, int length, int number ); // Changes n random bits in a data block
 
 //============================================================================

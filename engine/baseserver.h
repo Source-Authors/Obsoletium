@@ -238,8 +238,10 @@ protected:
 	
 	bool		m_bIsDedicated;
 
-	uint32		m_CurrentRandomNonce;
-	uint32		m_LastRandomNonce;
+	// dimhotepus: Secret keys of the connection challenges (current and previous generation). They replace
+	// the 32 bit nonces that were hashed with CRC32 (invertible), see GetChallengeNr.
+	byte		m_CurrentChallengeKey[16];
+	byte		m_LastChallengeKey[16];
 	float		m_flLastRandomNumberGenerationTime;
 	float		m_fCPUPercent;
 	double		m_fStartTime;

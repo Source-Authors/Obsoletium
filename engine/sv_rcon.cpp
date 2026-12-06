@@ -5,6 +5,7 @@
 //===========================================================================//
 
 #include "sv_rcon.h"
+#include "common.h"
 #include "tier0/dbg.h"
 #include "utlbuffer.h"
 #include "server.h"
@@ -154,7 +155,8 @@ bool CRConServer::IsPassword( const char *pPassword ) const
 		return false;
 
 	// If the pw does not match, then not authed
-	return V_streq( pPassword, m_Password.Get() );
+	// dimhotepus: Constant time compare, V_streq leaks the matching prefix length through timing.
+	return COM_ConstantTimeEquals( pPassword, m_Password.Get() );
 }
 
 

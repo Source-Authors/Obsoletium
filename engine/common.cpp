@@ -804,6 +804,25 @@ void COM_StringFree( IN_Z const char *in )
 	delete [] in;
 }
 
+bool COM_ConstantTimeEquals( IN_Z const char *a, IN_Z const char *b )
+{
+	const intp lengthA = V_strlen( a );
+	const intp lengthB = V_strlen( b );
+	const intp length = lengthA > lengthB ? lengthA : lengthB;
+
+	// Accumulate differences instead of returning at the first mismatch.
+	uintp difference = static_cast< uintp >( lengthA ^ lengthB );
+	for ( intp i = 0; i < length; ++i )
+	{
+		const unsigned char charA = i < lengthA ? static_cast<unsigned char>( a[i] ) : 0;
+		const unsigned char charB = i < lengthB ? static_cast<unsigned char>( b[i] ) : 0;
+
+		difference |= static_cast< uintp >( charA ^ charB );
+	}
+
+	return difference == 0;
+}
+
 
 void COM_SetupLogDir( IN_OPT_Z const char *mapname )
 {
