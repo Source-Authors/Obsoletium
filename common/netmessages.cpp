@@ -1165,6 +1165,14 @@ bool NET_SetConVar::ReadFromBuffer( bf_read &buffer )
 
 const char *NET_SetConVar::ToString() const
 {
+	// dimhotepus: A received message may carry zero cvars and m_ConVars[0] below is out of range then
+	// (crash when net_showmsg prints it).
+	if ( m_ConVars.Count() <= 0 )
+	{
+		Q_snprintf( s_text, sizeof( s_text ), "%s: 0 cvars", GetName() );
+		return s_text;
+	}
+
 	Q_snprintf(s_text, sizeof(s_text), R"(%s: %zd cvars, "%s"="%s")", 
 		GetName(), m_ConVars.Count(), 
 		m_ConVars[0].name, m_ConVars[0].value );
