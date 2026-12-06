@@ -3390,7 +3390,12 @@ void CColorLookupOperation::DeleteLookupTableData( )
 	if( m_LookupTable )
 	{
 		m_Resolution = 0;
-		delete m_LookupTable;
+
+		// dimhotepus: The table is allocated with new[] so it must be released with delete[] (scalar delete
+		// of an array is undefined behavior). The pointer was also left dangling: IsFileLoaded() stayed true
+		// and a second call (e.g. destructor after an explicit unload) freed it twice.
+		delete [] m_LookupTable;
+		m_LookupTable = nullptr;
 	}
 }
 
