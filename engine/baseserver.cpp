@@ -704,6 +704,12 @@ bool CBaseServer::ProcessConnectionlessPacket(netpacket_t * packet)
 				msg.ReadString( name );
 				msg.ReadString( password );
 				msg.ReadString( productVersion );
+
+				// dimhotepus: A truncated connect packet left the strings unterminated / empty and the bit
+				// reader overflowed. Previously the (partial) data was still processed. Drop malformed packets
+				// before any expensive work. The challenge was already validated, so this is not spoofable.
+				if ( msg.IsOverflowed() )
+					return false;
 				
 //				bool bClientPlugins = ( msg.ReadByte() > 0 );
 
@@ -743,11 +749,21 @@ bool CBaseServer::ProcessConnectionlessPacket(netpacket_t * packet)
 					}
 					msg.ReadBytes( cdkey, keyLen );
 
+					// dimhotepus: ReadBytes leaves cdkey uninitialized if the packet is shorter than keyLen and
+					// that stack garbage was passed on as the raw Steam ticket. Drop the packet instead.
+					if ( msg.IsOverflowed() )
+						return false;
+
 					ConnectClient( packet->from, protocol, challengeNr, clientChallenge, authProtocol, name, password, cdkey, keyLen );	// cd key is actually a raw encrypted key	
 				}
 				else
 				{
 					msg.ReadString( cdkey );
+
+					// dimhotepus: See above, do not connect with a truncated packet.
+					if ( msg.IsOverflowed() )
+						return false;
+
 					ConnectClient( packet->from, protocol, challengeNr, clientChallenge, authProtocol, name, password, cdkey, V_strlen(cdkey) );
 				}
 			}
