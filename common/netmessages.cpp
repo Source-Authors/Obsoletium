@@ -1314,6 +1314,12 @@ bool SVC_CreateStringTable::ReadFromBuffer( bf_read &buffer )
 		m_bDataCompressed = false;
 	}
 
+	// dimhotepus: ReadVarInt32 returns an unsigned 32 bit value, a large one is negative in the int length and
+	// SeekRelative( negative ) moves the reader BACKWARDS, so the message handler parsed old bytes again
+	// (endless loop). A length can never be negative.
+	if ( m_nLength < 0 )
+		return false;
+
 	m_DataIn = buffer;
 	return buffer.SeekRelative( m_nLength );
 }
@@ -1436,6 +1442,10 @@ bool SVC_TempEntities::ReadFromBuffer( bf_read &buffer )
 		m_nLength = buffer.ReadVarInt32();
 	else
 		m_nLength = buffer.ReadUBitLong( NET_MAX_PAYLOAD_BITS_V23 );
+
+	// dimhotepus: See SVC_CreateStringTable::ReadFromBuffer, a negative length rewinds the reader.
+	if ( m_nLength < 0 )
+		return false;
 
 	m_DataIn = buffer;
 	return buffer.SeekRelative( m_nLength );
