@@ -3412,8 +3412,13 @@ IColorOperation *CColorLookupOperation::Clone()
 
 	Q_memcpy( pClone->m_pName, m_pName, sizeof(char)*256 );
 
-	pClone->m_LookupTable = new color24[m_Resolution*m_Resolution*m_Resolution];
-	Q_memcpy( pClone->m_LookupTable, m_LookupTable, sizeof(color24)*m_Resolution*m_Resolution*m_Resolution );
+	// dimhotepus: Nothing to copy when no lookup file is loaded: the table is NULL, and the memcpy read from
+	// NULL (crash). A cloned empty operation must stay empty as well.
+	if ( m_LookupTable )
+	{
+		pClone->m_LookupTable = new color24[m_Resolution*m_Resolution*m_Resolution];
+		Q_memcpy( pClone->m_LookupTable, m_LookupTable, sizeof(color24)*m_Resolution*m_Resolution*m_Resolution );
+	}
 
 	return pClone;
 }
