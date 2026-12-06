@@ -1269,12 +1269,24 @@ void CStaticPropMgr::Shutdown()
 void CStaticPropMgr::UnserializeModelDict( CUtlBuffer& buf )
 {
 	int count = buf.GetInt();
+
+	// dimhotepus: The count comes from the map's game lump. A negative or huge value made AddMultipleToTail
+	// fail / allocate gigabytes, and every entry has to fit in what is left of the lump.
+	if ( count < 0 || static_cast<intp>( count ) * static_cast<intp>( sizeof( StaticPropDictLump_t ) ) > buf.GetBytesRemaining() )
+	{
+		Error( "Map static prop model dictionary is corrupted: %d models do not fit the lump.\n", count );
+	}
+
 	m_StaticPropDict.AddMultipleToTail( count );
 
 	for ( int i=0; i < count; i++ )
 	{
 		StaticPropDictLump_t lump;
 		buf.Get( lump ); //-V2002
+
+		// dimhotepus: The name is read from the map as a fixed size array without any guarantee of a
+		// terminator, but it is used as a C string by GetModelForName (read past the array).
+		lump.m_Name[ ssize( lump.m_Name ) - 1 ] = '\0';
 
 		StaticPropDict_t &dict = m_StaticPropDict[i];
 
