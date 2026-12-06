@@ -2879,6 +2879,12 @@ bool KeyValues::ReadAsBinary( CUtlBuffer &buffer, int nStackDepth )
 
 	KeyValues	*dat = this;
 	auto		type = (types_t)buffer.GetUnsignedChar();
+
+	// dimhotepus: types_t is a signed char, so a byte >= 128 became a negative type and any value above
+	// TYPE_NUMTYPES was accepted as a key with an unknown data type. The data comes from the network (menus,
+	// CmdKeyValues) so reject it.
+	if ( type < TYPE_NONE || type > TYPE_NUMTYPES )
+		return false;
 	
 	bool ok = true;
 
@@ -2968,6 +2974,9 @@ bool KeyValues::ReadAsBinary( CUtlBuffer &buffer, int nStackDepth )
 			return false;
 
 		type = (types_t)buffer.GetUnsignedChar();
+
+		if ( type < TYPE_NONE || type > TYPE_NUMTYPES )
+			return false;
 
 		if ( type == TYPE_NUMTYPES )
 			break;
