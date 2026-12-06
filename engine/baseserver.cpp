@@ -57,15 +57,6 @@
 #include "vstdlib/random.h"
 #include "tier1/checksum_sha1.h"
 
-#ifdef _WIN32
-// dimhotepus: RtlGenRandom, the CSPRNG exported by advapi32 (no extra headers or import libraries needed).
-extern "C" unsigned char __stdcall SystemFunction036( void *RandomBuffer, unsigned long RandomBufferLength );
-#else
-#include <cerrno>
-#include <fcntl.h>
-#include <unistd.h>
-#endif
-
 // Defined below, used by the CBaseServer constructor.
 static void GenerateChallengeKey( byte (&key)[16], const byte (&previousKey)[16] );
 
@@ -306,38 +297,6 @@ CBaseServer::CBaseServer()
 
 CBaseServer::~CBaseServer() = default;
 
-// dimhotepus: Fills the buffer with cryptographically secure random bytes from the operating system.
-template< size_t nBytes >
-static bool GetOSRandomBytes( byte (&pBuffer)[nBytes] )
-{
-#ifdef _WIN32
-	return SystemFunction036( pBuffer, static_cast<unsigned long>( nBytes ) ) != 0;
-#else
-	const int fd = open( "/dev/urandom", O_RDONLY | O_CLOEXEC );
-	if ( fd < 0 )
-		return false;
-
-	RunCodeAtScopeExit( close( fd ) );
-
-	byte *pDest = pBuffer;
-	size_t nLeft = nBytes;
-	while ( nLeft > 0 )
-	{
-		const ssize_t nRead = read( fd, pDest, nLeft );
-		if ( nRead < 0 && errno == EINTR )
-			continue;
-
-		if ( nRead <= 0 )
-			return false;
-
-		pDest += nRead;
-		nLeft -= static_cast<size_t>( nRead );
-	}
-
-	return true;
-#endif
-}
-
 // dimhotepus: Zeroes memory in a way the optimizer can not remove as a dead store (plain memset can be).
 static void SecureWipe( void *pBuffer, size_t nBytes )
 {
@@ -360,7 +319,7 @@ static void GenerateChallengeKey( byte (&key)[16], const byte (&previousKey)[16]
 	RunCodeAtScopeExit( SecureWipe( seed, sizeof( seed ) ) );
 	RunCodeAtScopeExit( SecureWipe( digest, sizeof( digest ) ) );
 
-	if ( !GetOSRandomBytes( seed ) )
+	if ( !Plat_GetSecureRandomBytes( seed ) )
 	{
 		Warning( "CBaseServer: OS random generator is unavailable, challenge key has reduced entropy.\n" );
 	}

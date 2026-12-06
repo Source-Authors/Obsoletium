@@ -1356,6 +1356,19 @@ PLATFORM_INTERFACE MUST_CHECK_RETURN bool Plat_VerifyHardwareKeyPrompt();
 // like much.
 PLATFORM_INTERFACE MUST_CHECK_RETURN bool Plat_FastVerifyHardwareKey();
 
+// dimhotepus: Fills the buffer with cryptographically secure random bytes from the
+// operating system.
+PLATFORM_INTERFACE MUST_CHECK_RETURN bool Plat_GetSecureRandomBytes(
+	void *pBuffer, std::size_t nBytes );
+
+// dimhotepus: Fills the buffer with cryptographically secure random bytes from the
+// operating system.
+template< size_t nBytes >
+MUST_CHECK_RETURN bool Plat_GetSecureRandomBytes( byte ( &pBuffer )[nBytes] )
+{
+	return Plat_GetSecureRandomBytes( pBuffer, nBytes );
+}
+
 //-----------------------------------------------------------------------------
 // Just logs file and line to simple.log
 //-----------------------------------------------------------------------------

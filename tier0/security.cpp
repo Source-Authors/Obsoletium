@@ -11,6 +11,15 @@
 #include "tier0/vcrmode.h"
 #include "tier0/memalloc.h"
 
+#ifdef _WIN32
+// dimhotepus: RtlGenRandom, the CSPRNG exported by advapi32 (no extra headers or import libraries needed).
+extern "C" unsigned char __stdcall SystemFunction036( void *RandomBuffer, unsigned long RandomBufferLength );
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 #ifdef REQUIRE_HARDWARE_KEY
 	// This is the previous key, which was compromised.
 	//#define VALVE_DESKEY_ID "uW"	// Identity Password, Uniquely identifies HL2 keys
@@ -111,3 +120,33 @@ MUST_CHECK_RETURN bool Plat_FastVerifyHardwareKey()
 #endif
 }
 
+MUST_CHECK_RETURN bool Plat_GetSecureRandomBytes(
+	void* pBuffer, std::size_t nBytes)
+{
+#ifdef _WIN32
+	return SystemFunction036( pBuffer, static_cast< unsigned long >( nBytes ) ) != 0;
+#else
+	const int fd = open( "/dev/urandom", O_RDONLY | O_CLOEXEC );
+	if ( fd < 0 )
+		return false;
+
+	RunCodeAtScopeExit( close( fd ) );
+
+	byte  *pDest = pBuffer;
+	size_t nLeft = nBytes;
+	while ( nLeft > 0 )
+	{
+		const ssize_t nRead = read( fd, pDest, nLeft );
+		if ( nRead < 0 && errno == EINTR )
+			continue;
+
+		if ( nRead <= 0 )
+			return false;
+
+		pDest += nRead;
+		nLeft -= static_cast< size_t >( nRead );
+	}
+
+	return true;
+#endif
+}
