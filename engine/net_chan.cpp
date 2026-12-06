@@ -2255,6 +2255,12 @@ int CNetChan::ProcessPacketHeader( netpacket_t * packet )
 	int sequence_ack= packet->message.ReadLong();
 	int flags		= packet->message.ReadByte();
 
+	// dimhotepus: A packet shorter than the fixed header read zeros past its end (bit reader overflow) and
+	// was still accepted: the sequence number was taken from whatever was read and the remaining fields were
+	// zero. Truncated packets must be dropped.
+	if ( packet->message.IsOverflowed() )
+		return -1;
+
 	if ( ShouldChecksumPackets() )
 	{
 		unsigned short usCheckSum = (unsigned short)packet->message.ReadUBitLong( 16 );
@@ -2263,6 +2269,10 @@ int CNetChan::ProcessPacketHeader( netpacket_t * packet )
 		Assert( !( packet->message.GetNumBitsRead() % 8 ) );
 		int nOffset = packet->message.GetNumBitsRead() >> 3;
 		int nCheckSumBytes = packet->message.TotalBytesAvailable() - nOffset;
+
+		// dimhotepus: Never checksum a negative length (huge unsigned size, out of bounds read).
+		if ( nCheckSumBytes < 0 )
+			return -1;
 	
 		const void *pvData = packet->message.GetBasePointer() + nOffset;
 		unsigned short usDataCheckSum = BufferToShortChecksum( pvData, nCheckSumBytes );
@@ -2295,6 +2305,11 @@ int CNetChan::ProcessPacketHeader( netpacket_t * packet )
 	}
 	else if ( m_bStreamContainsChallenge )
 		return -1; // what, no challenge in this packet but we got them before?
+
+	// dimhotepus: Also reject packets truncated inside the optional header fields (checksum, relState,
+	// choked count, challenge).
+	if ( packet->message.IsOverflowed() )
+		return -1;
 
 	// discard stale or duplicated packets
 	if (sequence <= m_nInSequenceNr )
