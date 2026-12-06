@@ -1348,6 +1348,12 @@ void CStaticPropMgr::UnserializeModels( CUtlBuffer& buf )
 
 	int count = buf.GetInt();
 
+	// dimhotepus: The prop count comes from the map, every prop needs at least a byte of lump data.
+	if ( count < 0 || count > buf.GetBytesRemaining() )
+	{
+		Error( "Map static props lump is corrupted: %d props do not fit the lump.\n", count );
+	}
+
 	// Gotta preallocate the static props here so no rellocations take place
 	// the leaf list stores pointers to these tricky little guys.
 	m_StaticProps.AddMultipleToTail(count);
@@ -1365,6 +1371,26 @@ void CStaticPropMgr::UnserializeModels( CUtlBuffer& buf )
 				break;
 			default:
 				Error( "Unexpected lump version %d while deserializing lumps.", nLumpVersion );
+		}
+
+		// dimhotepus: Props come from the map. A truncated lump left the prop zeroed, the model index selects the
+		// dictionary entry whose model is dereferenced, and the leaf range indexes the leaf list later (render
+		// and PVS code), all without checks.
+		if ( !buf.IsValid() )
+		{
+			Error( "Map static props lump is truncated at prop %d of %d.\n", i, count );
+		}
+
+		if ( lump.m_PropType >= m_StaticPropDict.Count() )
+		{
+			Error( "Map static prop %d uses model %d, but there are only %zd models.\n",
+				i, static_cast<int>( lump.m_PropType ), m_StaticPropDict.Count() );
+		}
+
+		if ( static_cast<intp>( lump.m_FirstLeaf ) + lump.m_LeafCount > m_StaticPropLeaves.Count() )
+		{
+			Error( "Map static prop %d leaves [%d, %d) are out of range (%zd leaves).\n",
+				i, static_cast<int>( lump.m_FirstLeaf ), static_cast<int>( lump.m_FirstLeaf ) + static_cast<int>( lump.m_LeafCount ), m_StaticPropLeaves.Count() );
 		}
 
 		m_StaticProps[i].Init( i, lump, m_StaticPropDict[lump.m_PropType].m_pModel );
