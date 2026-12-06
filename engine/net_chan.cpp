@@ -1945,6 +1945,17 @@ bool CNetChan::ProcessMessages( bf_read &buf  )
 				return false;
 			}
 
+			// dimhotepus: A message handler may only advance the read position. Some read a length from the
+			// network (e.g. a 32 bit varint stored in an int) and SeekRelative it: a huge value is negative and
+			// moved the cursor backwards, so the same bytes were parsed again and again (endless loop, frozen
+			// client) or the read ran over bytes that belong to an earlier message.
+			if ( buf.GetNumBitsRead() < nMsgStartBit )
+			{
+				char buffer[32];
+				ConMsg( "Netchannel: message %s from %s moved the read position backwards.\n", msgname, remote_address.ToString_safe(buffer) );
+				return false;
+			}
+
 			UpdateMessageStats( netmsg->GetGroup(), buf.GetNumBitsRead() - nMsgStartBit );
 
 			if ( showmsgname )
