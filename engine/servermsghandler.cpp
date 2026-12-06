@@ -755,6 +755,12 @@ bool CClientState::ProcessGameEvent(SVC_GameEvent *msg)
 	if ( length != msg->m_nLength )
 	{
 		DevMsg("CClientState::ProcessGameEvent: KeyValue length mismatch.\n" );
+
+		// dimhotepus: UnserializeEvent allocated the event, but it was dropped here without being freed. A
+		// malicious server could leak memory with every event whose length does not match.
+		if ( event )
+			g_GameEventManager.FreeEvent( event );
+
 		return true;
 	}
 
