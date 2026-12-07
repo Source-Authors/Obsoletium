@@ -1300,6 +1300,45 @@ void Mod_LoadOcclusion( void )
 		Host_Error("Invalid occlusion lump version!\n");
 		break;
 	}
+
+	// dimhotepus: Everything in the occlusion lump is map data and COcclusionSystem::RecomputeOccluderEdgeList
+	// uses it without checks: the area indexes the area bit array, [firstpoly, +polycount) the polygons,
+	// planenum the planes, [firstvertexindex, +vertexcount) the vertex indices, those the vertices, and
+	// vertexcount sizes two stack allocations. Validate once, here (vertices and planes are loaded already).
+	for ( int i = 0; i < b->numoccluders; ++i )
+	{
+		const doccluderdata_t &occluder = b->occluders[i];
+
+		if ( occluder.area < 0 || occluder.area >= MAX_MAP_AREAS )
+			Host_Error( "Map %s is corrupted and cannot be loaded: occluder %d area %d is out of range.", lh.GetMapName(), i, occluder.area );
+
+		if ( occluder.firstpoly < 0 || occluder.polycount < 0 ||
+			 static_cast<int64>( occluder.firstpoly ) + occluder.polycount > b->numoccluderpolys )
+			Host_Error( "Map %s is corrupted and cannot be loaded: occluder %d polygons [%d, +%d) are out of range (%d).",
+				lh.GetMapName(), i, occluder.firstpoly, occluder.polycount, b->numoccluderpolys );
+	}
+
+	for ( int i = 0; i < b->numoccluderpolys; ++i )
+	{
+		const doccluderpolydata_t &poly = b->occluderpolys[i];
+
+		if ( poly.planenum < 0 || poly.planenum >= b->numplanes )
+			Host_Error( "Map %s is corrupted and cannot be loaded: occluder polygon %d plane %d is out of range (%d).",
+				lh.GetMapName(), i, poly.planenum, b->numplanes );
+
+		// Occluder polygons are small convex polygons; the cap also bounds the stack use of the occlusion system.
+		if ( poly.vertexcount < 0 || poly.vertexcount > 256 || poly.firstvertexindex < 0 ||
+			 static_cast<int64>( poly.firstvertexindex ) + poly.vertexcount > b->numoccludervertindices )
+			Host_Error( "Map %s is corrupted and cannot be loaded: occluder polygon %d vertices [%d, +%d) are out of range (%d).",
+				lh.GetMapName(), i, poly.firstvertexindex, poly.vertexcount, b->numoccludervertindices );
+	}
+
+	for ( int i = 0; i < b->numoccludervertindices; ++i )
+	{
+		if ( b->occludervertindices[i] < 0 || b->occludervertindices[i] >= b->numvertexes )
+			Host_Error( "Map %s is corrupted and cannot be loaded: occluder vertex index %d (%d) is out of range (%d).",
+				lh.GetMapName(), i, b->occludervertindices[i], b->numvertexes );
+	}
 }
 
 
