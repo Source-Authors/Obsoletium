@@ -351,12 +351,24 @@ PLATFORM_INTERFACE int64 ThreadInterlockedExchangeAdd64( int64 volatile *, int64
 PLATFORM_INTERFACE bool ThreadInterlockedAssignIf64(volatile int64 *pDest, int64 value, int64 comperand ) NOINLINE;
 
 #if !defined(USE_INTRINSIC_INTERLOCKED) && defined(PLATFORM_64BITS)
+#if defined(__GNUC__)
+// dimhotepus: On LP64 POSIX int64 is long, while __int64 is long long, so
+// forwarding __int64* to the int64* functions didn't compile.  Use the atomic
+// builtins on the real type instead (no aliasing casts, also inlined now).
+inline __int64 ThreadInterlockedIncrement( __int64 volatile *p )                                          { return __atomic_add_fetch( p, 1, __ATOMIC_SEQ_CST ); }
+inline __int64 ThreadInterlockedDecrement( __int64 volatile *p )                                          { return __atomic_sub_fetch( p, 1, __ATOMIC_SEQ_CST ); }
+inline __int64 ThreadInterlockedExchange( __int64 volatile *p, __int64 value )                            { return __atomic_exchange_n( p, value, __ATOMIC_SEQ_CST ); }
+inline __int64 ThreadInterlockedExchangeAdd( __int64 volatile *p, __int64 value )                         { return __atomic_fetch_add( p, value, __ATOMIC_SEQ_CST ); }
+inline __int64 ThreadInterlockedCompareExchange( __int64 volatile *p, __int64 value, __int64 comperand )  { __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); return comperand; }
+inline bool ThreadInterlockedAssignIf( __int64 volatile *p, __int64 value, __int64 comperand )            { return __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); }
+#else
 inline __int64 ThreadInterlockedIncrement( __int64 volatile *p )                                          { return ThreadInterlockedIncrement64(p); }
 inline __int64 ThreadInterlockedDecrement( __int64 volatile *p )                                          { return ThreadInterlockedDecrement64(p); }
 inline __int64 ThreadInterlockedExchange( __int64 volatile *p, __int64 value )                            { return ThreadInterlockedExchange64(p, value); }
 inline __int64 ThreadInterlockedExchangeAdd( __int64 volatile *p, __int64 value )                         { return ThreadInterlockedExchangeAdd64(p, value); }
 inline __int64 ThreadInterlockedCompareExchange( __int64 volatile *p, __int64 value, __int64 comperand )  { return ThreadInterlockedCompareExchange64(p, value, comperand); }
 inline bool ThreadInterlockedAssignIf( __int64 volatile *p, __int64 value, __int64 comperand )            { return ThreadInterlockedAssignIf64(p, value, comperand); }
+#endif
 #endif
 
 #if defined(__GNUC__)
@@ -553,7 +565,8 @@ public:
 
 	int			operator=( int i )							{ AssertMsg( i == 0, "Only nullptr allowed on integer assign" ); Set( nullptr ); return 0; }
 	// dimhotepus: nullptr assignment.
-	nullptr_t	operator=( std::nullptr_t i )				{ Set( nullptr ); return nullptr; }
+	// dimhotepus: std:: qualified, unqualified nullptr_t isn't guaranteed outside MSVC.
+	std::nullptr_t	operator=( std::nullptr_t i )				{ Set( nullptr ); return nullptr; }
 	T *			operator=( T *p )							{ Set( p ); return p; }
 
 	bool		operator !() const							{ return (!Get()); }

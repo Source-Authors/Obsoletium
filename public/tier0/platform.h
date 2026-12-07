@@ -63,6 +63,14 @@
 #include <unistd.h>
 #endif
 
+// dimhotepus: backtrace() / backtrace_symbols() availability.  glibc, macOS,
+// iOS and FreeBSD (-lexecinfo) have <execinfo.h>; musl doesn't, and Bionic
+// only since Android API 33.  Callers fall back to "no stack" without it.
+#if defined( POSIX ) && __has_include( <execinfo.h> ) && \
+	!( defined( __ANDROID__ ) && ( !defined( __ANDROID_API__ ) || __ANDROID_API__ < 33 ) )
+#define PLATFORM_HAS_EXECINFO 1
+#endif
+
 // dimhotepus: <malloc.h> doesn't exist on macOS and is an #error on FreeBSD.
 #if defined(_WIN32)
 #include <malloc.h>  // _alloca, _msize
@@ -628,6 +636,15 @@ template <typename R, typename T>
 // dimhotepus: dlopen() returns void*; uint32 truncated it on 64-bit.
 typedef void *HMODULE;
 typedef void *HANDLE;
+
+// dimhotepus: __int64 is MSVC-only and was never defined here, so threadtools.h
+// (and every TU including it) failed to compile unless the build passed
+// -D__int64=... .  Must be a macro, not a typedef, because "unsigned __int64" is
+// used.  long long like MSVC: it must stay distinct from long, which
+// threadtools.h overloads separately (long is 64-bit on LP64 POSIX).
+#ifndef __int64
+#define __int64 long long
+#endif
 #endif
 
 //-----------------------------------------------------------------------------
