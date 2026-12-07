@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>    // std::call_once
 #include <cstdlib>  // std::_Exit
 #include <ctime>
 #include <system_error>
@@ -101,7 +102,17 @@ void Plat_SetBenchmarkMode( bool bBenchmark )
 
 static long long Plat_CycleTime()
 {
-	Assert( s_bTimeInitted.load( std::memory_order_acquire ) );
+	// dimhotepus: Lazy init.  InitTime() only runs from tier0's DllMain, so a
+	// static (STATIC_TIER0) tier0 or a caller running before DllMain read zero
+	// frequency / start values.  call_once makes the first-call init race-free.
+	if ( !s_bTimeInitted.load( std::memory_order_acquire ) )
+	{
+		static std::once_flag s_initTimeOnce;
+		std::call_once( s_initTimeOnce, [] {
+			if ( !s_bTimeInitted.load( std::memory_order_acquire ) )
+				InitTime();
+		} );
+	}
 
 	LARGE_INTEGER now;
 	QueryPerformanceCounter( &now );
@@ -113,8 +124,6 @@ MUST_CHECK_RETURN double Plat_FloatTime()
 {
 	if ( !g_bBenchmarkMode.load(std::memory_order_relaxed) )
 	{
-		Assert( s_bTimeInitted.load( std::memory_order_acquire ) );
-
 		double seconds = static_cast<double>( Plat_CycleTime() ) * g_PerformanceCounterToS;
 		return seconds;
 	}
@@ -293,7 +302,9 @@ Plat_MessageBoxButton Plat_MessageBox( IN_Z const char* title,
 	// dimhotepus: Running in console mode should not issue GUI dialogs.
 	if ( IsConsoleMode() )
 	{
-		Warning( "%s:%s - %s\n", title, mainInstruction, content );
+		// dimhotepus: %s with nullptr is UB, the args are optional here.
+		Warning( "%s:%s - %s\n", title ? title : "", mainInstruction ? mainInstruction : "",
+			content ? content : "" );
 		// Don't know what to choose, let's use none.
 		return Plat_MessageBoxButton::None;
 	}
@@ -339,8 +350,6 @@ MUST_CHECK_RETURN uint32 Plat_MSTime()
 {
 	if ( !g_bBenchmarkMode.load(std::memory_order_relaxed) )
 	{
-		Assert( s_bTimeInitted.load( std::memory_order_acquire ) );
-
 		double ms = static_cast<double>( Plat_CycleTime() ) * g_PerformanceCounterToMS;
 		// dimhotepus: Wrap instead of UB after ~49.7 days.
 		return WrapToUint32( ms );
@@ -354,8 +363,6 @@ MUST_CHECK_RETURN uint64 Plat_USTime()
 {
 	if ( !g_bBenchmarkMode.load(std::memory_order_relaxed) )
 	{
-		Assert( s_bTimeInitted.load( std::memory_order_acquire ) );
-
 		double us = static_cast<double>( Plat_CycleTime() ) * g_PerformanceCounterToUS;
 		return static_cast<uint64>( us );
 	}
@@ -366,6 +373,10 @@ MUST_CHECK_RETURN uint64 Plat_USTime()
 
 void GetCurrentDate( int *pDay, int *pMonth, int *pYear )
 {
+	// dimhotepus: All three outputs are required.
+	if ( !pDay || !pMonth || !pYear )
+		return;
+
 	// dimhotepus: localtime -> localtime_s.
 	const time_t now{ time( nullptr ) };
 
@@ -554,10 +565,10 @@ PLATFORM_INTERFACE void Plat_Free( void *ptr );
 
 #if defined(WDK_NTDDI_VERSION) && defined(NTDDI_WIN11_ZN) && \
 	(WDK_NTDDI_VERSION >= NTDDI_WIN11_ZN)
-#define SE_PLATFORM_HAS_DWM_SYSTEM_BACKDROP 1
+#define S1_PLATFORM_HAS_DWM_SYSTEM_BACKDROP 1
 #endif
 
-#ifdef SE_PLATFORM_HAS_DWM_SYSTEM_BACKDROP
+#ifdef S1_PLATFORM_HAS_DWM_SYSTEM_BACKDROP
 
 [[nodiscard]] static bool ShouldAppUseLightTheme() {
 	DWORD value{0}, valueSize{sizeof(value)};
@@ -578,13 +589,13 @@ template <std::size_t size>
 		? buffer : "N/A";
 }
 
-#endif  // SE_PLATFORM_HAS_DWM_SYSTEM_BACKDROP
+#endif  // S1_PLATFORM_HAS_DWM_SYSTEM_BACKDROP
 
 // dimhotepus: Apply system Mica materials to window.
 // See https://learn.microsoft.com/en-us/windows/apps/design/style/mica
 bool Plat_ApplySystemTitleBarTheme([[maybe_unused]] void *window,
                                    [[maybe_unused]] SystemBackdropType backDropType) {
-#ifdef SE_PLATFORM_HAS_DWM_SYSTEM_BACKDROP
+#ifdef S1_PLATFORM_HAS_DWM_SYSTEM_BACKDROP
 	static_assert(to_underlying(SystemBackdropType::Auto) == DWMSBT_AUTO);
 	static_assert(to_underlying(SystemBackdropType::None) == DWMSBT_NONE);
 	static_assert(to_underlying(SystemBackdropType::MainWindow) ==
@@ -840,6 +851,7 @@ PLATFORM_INTERFACE void Plat_Free( void *ptr )
 #if !defined(STEAM) && !defined(NO_MALLOC_OVERRIDE)
 PLATFORM_INTERFACE void Plat_SetAllocErrorFn( Plat_AllocErrorFn fn )
 {
-	g_AllocError.store( fn, std::memory_order_relaxed );
+	// dimhotepus: Release pairs with the acquire loads in Plat_Alloc / Plat_Realloc.
+	g_AllocError.store( fn, std::memory_order_release );
 }
 #endif

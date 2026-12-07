@@ -308,7 +308,9 @@ Plat_MessageBoxButton Plat_MessageBox( IN_Z const char      *title,
 	// dimhotepus: Running in console mode should not issue GUI dialogs.
 	if ( IsConsoleMode() )
 	{
-		Warning( "%s:%s - %s\n", title, mainInstruction, content );
+		// dimhotepus: %s with nullptr is UB, the args are optional here.
+		Warning( "%s:%s - %s\n", title ? title : "", mainInstruction ? mainInstruction : "",
+			content ? content : "" );
 		// Don't know what to choose, let's use none.
 		return Plat_MessageBoxButton::None;
 	}
@@ -436,6 +438,10 @@ MUST_CHECK_RETURN uint64 Plat_USTime()
 // Windows), so callers failed to link.  localtime_r is the thread-safe form.
 void GetCurrentDate( int *pDay, int *pMonth, int *pYear )
 {
+	// dimhotepus: All three outputs are required.
+	if ( !pDay || !pMonth || !pYear )
+		return;
+
 	const time_t now{ time( nullptr ) };
 
 	struct tm local = {};
@@ -577,7 +583,8 @@ PLATFORM_INTERFACE void Plat_Free( void *ptr )
 
 PLATFORM_INTERFACE void Plat_SetAllocErrorFn( Plat_AllocErrorFn fn )
 {
-	g_AllocError.store( fn, std::memory_order_relaxed );
+	// dimhotepus: Release pairs with the acquire loads in Plat_Alloc / Plat_Realloc.
+	g_AllocError.store( fn, std::memory_order_release );
 }
 
 #if defined( OSX )
