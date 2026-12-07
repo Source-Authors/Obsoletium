@@ -13,8 +13,11 @@
 #include <DbgHelp.h>
 #endif
 
-#if defined( LINUX )
+// dimhotepus: backtrace() exists on glibc, macOS, iOS, FreeBSD, Android 33+,
+// not only on LINUX (and not on musl / old Android, which is LINUX too).
+#if defined( PLATFORM_HAS_EXECINFO )
 #include <execinfo.h>
+#include <algorithm>
 #endif
 
 #include "tier0/valve_on.h"
@@ -24,16 +27,40 @@
 
 #if !defined( ENABLE_RUNTIME_STACK_TRANSLATION ) //disable the whole toolset
 
-#if defined( LINUX )
+#if defined( PLATFORM_HAS_EXECINFO )
 
-intp GetCallStack( void **pReturnAddressesOut, intp iArrayCount, intp iSkipCount )
+// dimhotepus: Honor iSkipCount (was ignored, callers saw their own frames),
+// skip this helper's frame, clamp the int narrowing of iArrayCount, and
+// reject null / non-positive sizes instead of passing them to backtrace().
+// Force-inlined into the NOINLINE GetCallStack* so frame 0 of backtrace() is
+// always the GetCallStack* frame itself regardless of optimization level.
+static FORCEINLINE intp PosixGetCallStack( void **pReturnAddressesOut, intp iArrayCount, intp iSkipCount )
 {
-	return backtrace( pReturnAddressesOut, iArrayCount );
+	if ( !pReturnAddressesOut || iArrayCount <= 0 )
+		return 0;
+
+	if ( iSkipCount < 0 )
+		iSkipCount = 0;
+
+	// +1: the GetCallStack* frame itself.
+	constexpr intp kMaxFrames = 256;
+	void *frames[kMaxFrames];
+	const intp want = std::min<intp>( kMaxFrames, iArrayCount + iSkipCount + 1 );
+	const intp got = backtrace( frames, static_cast<int>( want ) );
+	const intp first = std::min<intp>( got, iSkipCount + 1 );
+	const intp count = std::min<intp>( got - first, iArrayCount );
+	std::copy_n( frames + first, count, pReturnAddressesOut );
+	return count;
 }
 
-intp GetCallStack_Fast( void **pReturnAddressesOut, intp iArrayCount, intp iSkipCount )
+NOINLINE intp GetCallStack( void **pReturnAddressesOut, intp iArrayCount, intp iSkipCount )
 {
-	return backtrace( pReturnAddressesOut, iArrayCount );
+	return PosixGetCallStack( pReturnAddressesOut, iArrayCount, iSkipCount );
+}
+
+NOINLINE intp GetCallStack_Fast( void **pReturnAddressesOut, intp iArrayCount, intp iSkipCount )
+{
+	return PosixGetCallStack( pReturnAddressesOut, iArrayCount, iSkipCount );
 }
 
 #else
@@ -67,7 +94,9 @@ intp TranslateStackInfo( const void * const *pCallStack, intp iCallStackCount, t
 	return 0;
 }
 
-void PreloadStackInformation( const void **pAddresses, intp iAddressCount )
+// dimhotepus: Match the header (void * const *).  The old const void ** made a
+// separate overload, so the exported declaration was never defined (link error).
+void PreloadStackInformation( void * const *pAddresses, intp iAddressCount )
 {
 }
 

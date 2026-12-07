@@ -39,7 +39,10 @@
 #ifndef NO_HOOK_MALLOC
 // dimhotepus: Memory logging includes moved here from the middle of the file,
 // so they are seen before memdbgon.h (which may #define malloc / free).
+// dimhotepus: <execinfo.h> only where it exists (not musl / Android < 33).
+#if defined( PLATFORM_HAS_EXECINFO )
 #include <execinfo.h>
+#endif
 // dimhotepus: <malloc.h> only on Linux; it doesn't exist on macOS.
 #ifdef LINUX
 #include <malloc.h>
@@ -1444,7 +1447,12 @@ static void AddMemoryAllocation( void *pResult, size_t size )
 
 		// now, find the stack traceback context for this call
 		void *pTraceBack[MAX_STACK_TRACEBACK];
+#if defined( PLATFORM_HAS_EXECINFO )
 		int nNumGot = backtrace( pTraceBack, std::size( pTraceBack ) );
+#else
+		// dimhotepus: No backtrace(): all allocations share one context.
+		int nNumGot = 0;
+#endif
 		for( int n = MAX( 0, nNumGot - 1 ); n < MAX_STACK_TRACEBACK; n++ )
 			pTraceBack[n] = nullptr;
 
@@ -1613,7 +1621,12 @@ static inline bool SortLessFunc( CLinuxMallocContext * const &left, CLinuxMalloc
 // dimhotepus: Shared printing for DumpMemoryLog / DumpChangedMemory.
 static void PrintContextStack( CLinuxMallocContext *p )
 {
+#if defined( PLATFORM_HAS_EXECINFO )
 	char **strings = backtrace_symbols( p->pStackTraceBack, MAX_STACK_TRACEBACK );
+#else
+	// dimhotepus: No symbolizer without <execinfo.h>; print raw addresses.
+	char **strings = nullptr;
+#endif
 	RunCodeAtScopeExit( (free)( strings ) );
 	Msg( "  stack\n" );
 	for ( int n = 0; n < MAX_STACK_TRACEBACK; n++ )
