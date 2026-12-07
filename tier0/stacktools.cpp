@@ -15,7 +15,7 @@
 
 // dimhotepus: backtrace() exists on glibc, macOS, iOS, FreeBSD, Android 33+,
 // not only on LINUX (and not on musl / old Android, which is LINUX too).
-#if defined( PLATFORM_HAS_EXECINFO )
+#if defined( S1_HAS_EXECINFO )
 #include <execinfo.h>
 #include <algorithm>
 #endif
@@ -27,7 +27,7 @@
 
 #if !defined( ENABLE_RUNTIME_STACK_TRANSLATION ) //disable the whole toolset
 
-#if defined( PLATFORM_HAS_EXECINFO )
+#if defined( S1_HAS_EXECINFO )
 
 // dimhotepus: Honor iSkipCount (was ignored, callers saw their own frames),
 // skip this helper's frame, clamp the int narrowing of iArrayCount, and

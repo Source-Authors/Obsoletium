@@ -63,12 +63,13 @@
 #include <unistd.h>
 #endif
 
-// dimhotepus: backtrace() / backtrace_symbols() availability.  glibc, macOS,
+// dimhotepus: backtrace() / backtrace_symbols() availability.  S1_ prefix:
+// internal macro, must not clash with other projects' PLATFORM_* names.  glibc, macOS,
 // iOS and FreeBSD (-lexecinfo) have <execinfo.h>; musl doesn't, and Bionic
 // only since Android API 33.  Callers fall back to "no stack" without it.
 #if defined( POSIX ) && __has_include( <execinfo.h> ) && \
 	!( defined( __ANDROID__ ) && ( !defined( __ANDROID_API__ ) || __ANDROID_API__ < 33 ) )
-#define PLATFORM_HAS_EXECINFO 1
+#define S1_HAS_EXECINFO 1
 #endif
 
 // dimhotepus: <malloc.h> doesn't exist on macOS and is an #error on FreeBSD.

@@ -40,7 +40,7 @@
 // dimhotepus: Memory logging includes moved here from the middle of the file,
 // so they are seen before memdbgon.h (which may #define malloc / free).
 // dimhotepus: <execinfo.h> only where it exists (not musl / Android < 33).
-#if defined( PLATFORM_HAS_EXECINFO )
+#if defined( S1_HAS_EXECINFO )
 #include <execinfo.h>
 #endif
 // dimhotepus: <malloc.h> only on Linux; it doesn't exist on macOS.
@@ -1315,7 +1315,7 @@ PLATFORM_INTERFACE void Plat_SetWatchdogHandlerFunction( Plat_WatchDogHandlerFun
 // and EnableMemoryLogging says so.
 #if defined( LINUX ) && defined( __GLIBC__ ) && \
 	( __GLIBC__ < 2 || ( __GLIBC__ == 2 && __GLIBC_MINOR__ < 34 ) )
-#define SE_HAS_GLIBC_MALLOC_HOOKS 1
+#define S1_HAS_GLIBC_MALLOC_HOOKS 1
 #endif
 
 #define MEMALLOC_HASHSIZE 8193
@@ -1451,9 +1451,9 @@ static struct RememberedAlloc_t *FindAddress( ptrint_t nAdr, int *pHash = nullpt
 	return nullptr;
 }
 
-// dimhotepus: #ifdef LINUX -> SE_HAS_GLIBC_MALLOC_HOOKS (hooks exist only in
+// dimhotepus: #ifdef LINUX -> S1_HAS_GLIBC_MALLOC_HOOKS (hooks exist only in
 // glibc < 2.34).
-#ifdef SE_HAS_GLIBC_MALLOC_HOOKS
+#ifdef S1_HAS_GLIBC_MALLOC_HOOKS
 static void *MallocHook( size_t, const void * );
 static void FreeHook( void*, const void * );
 static void *ReallocHook( void *ptr, size_t size, const void *caller );
@@ -1507,7 +1507,7 @@ static void AddMemoryAllocation( void *pResult, size_t size )
 
 		// now, find the stack traceback context for this call
 		void *pTraceBack[MAX_STACK_TRACEBACK];
-#if defined( PLATFORM_HAS_EXECINFO )
+#if defined( S1_HAS_EXECINFO )
 		int nNumGot = backtrace( pTraceBack, std::size( pTraceBack ) );
 #else
 		// dimhotepus: No backtrace(): all allocations share one context.
@@ -1661,7 +1661,7 @@ void EnableMemoryLogging( bool bOnOff )
 {
 	if ( bOnOff )
 	{
-#ifndef SE_HAS_GLIBC_MALLOC_HOOKS
+#ifndef S1_HAS_GLIBC_MALLOC_HOOKS
 		// dimhotepus: Tell the caller instead of silently logging nothing.
 		Warning( "Memory logging is not supported on this platform (no malloc hooks).\n" );
 #endif
@@ -1681,7 +1681,7 @@ static inline bool SortLessFunc( CLinuxMallocContext * const &left, CLinuxMalloc
 // dimhotepus: Shared printing for DumpMemoryLog / DumpChangedMemory.
 static void PrintContextStack( CLinuxMallocContext *p )
 {
-#if defined( PLATFORM_HAS_EXECINFO )
+#if defined( S1_HAS_EXECINFO )
 	char **strings = backtrace_symbols( p->pStackTraceBack, MAX_STACK_TRACEBACK );
 #else
 	// dimhotepus: No symbolizer without <execinfo.h>; print raw addresses.

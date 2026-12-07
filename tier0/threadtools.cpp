@@ -252,7 +252,10 @@ ThreadHandle_t ThreadGetCurrentHandle()
 }
 
 // On PS3, this will return true for zombie threads
-bool ThreadIsThreadIdRunning( ThreadId_t uThreadId )
+// dimhotepus: static, internal helper (not declared in any header, and
+// not exported under -fvisibility=hidden anyway).  Only CThread on Windows
+// calls it, hence [[maybe_unused]].
+[[maybe_unused]] static bool ThreadIsThreadIdRunning( ThreadId_t uThreadId )
 {
 #ifdef _WIN32
 	bool bRunning = true;

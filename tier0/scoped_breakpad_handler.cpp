@@ -14,16 +14,16 @@
 // Android) and macOS.  iOS (client/ios is a different API) and FreeBSD (no
 // client) used to hit #error; they now get a no-op handler.
 #if defined(_WIN32)
-#define SE_BREAKPAD_WINDOWS 1
+#define S1_BREAKPAD_WINDOWS 1
 #include "client/windows/handler/exception_handler.h"
 #elif defined(_LINUX)
-#define SE_BREAKPAD_LINUX 1
+#define S1_BREAKPAD_LINUX 1
 #include "client/linux/handler/exception_handler.h"
 #elif defined(OSX) && !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
-#define SE_BREAKPAD_MAC 1
+#define S1_BREAKPAD_MAC 1
 #include "client/mac/handler/exception_handler.h"
 #else
-#define SE_BREAKPAD_NONE 1
+#define S1_BREAKPAD_NONE 1
 #endif
 
 #include "tier0/dbg.h"
@@ -36,7 +36,7 @@ class ScopedBreakpadHandler::Impl final {
  public:
   explicit Impl(std::string_view dump_path)
       :
-#if defined(SE_BREAKPAD_WINDOWS)
+#if defined(S1_BREAKPAD_WINDOWS)
         exception_handler_{
             UTF8ToWide(dump_path), nullptr, MinidumpCallback,
             nullptr,
@@ -48,14 +48,14 @@ class ScopedBreakpadHandler::Impl final {
                 MiniDumpWithUnloadedModules |
                 MiniDumpWithIndirectlyReferencedMemory),
             L"", nullptr}
-#elif defined(SE_BREAKPAD_LINUX)
+#elif defined(S1_BREAKPAD_LINUX)
         // dimhotepus: MinidumpDescriptor's ctor is explicit and takes
         // std::string (string_view doesn't convert), and the handler was
         // built from an undeclared "descriptor": Linux didn't compile.
         minidump_descriptor_{std::string{dump_path}},
         exception_handler_{minidump_descriptor_, nullptr, MinidumpCallback,
                            nullptr,    true,    -1}
-#elif defined(SE_BREAKPAD_MAC)
+#elif defined(S1_BREAKPAD_MAC)
         // dimhotepus: Breakpad takes const std::string&, no string_view.
         exception_handler_{std::string{dump_path}, nullptr, MinidumpCallback,
                            nullptr,   true,    nullptr}
@@ -66,7 +66,7 @@ class ScopedBreakpadHandler::Impl final {
   }
 
   [[nodiscard]] bool WriteMinidump() {
-#if defined(SE_BREAKPAD_NONE)
+#if defined(S1_BREAKPAD_NONE)
     // No breakpad client on this platform.
     return false;
 #else
@@ -80,7 +80,7 @@ class ScopedBreakpadHandler::Impl final {
   Impl& operator=(Impl&&) = delete;
 
  private:
-#if defined(SE_BREAKPAD_WINDOWS)
+#if defined(S1_BREAKPAD_WINDOWS)
   google_breakpad::ExceptionHandler exception_handler_;
 
   static bool MinidumpCallback(const wchar_t* dump_path,
@@ -115,7 +115,7 @@ class ScopedBreakpadHandler::Impl final {
     MultiByteToWideChar(CP_UTF8, 0, utf8.data(), size, wide.data(), charcount);
     return wide;
   }
-#elif defined(SE_BREAKPAD_LINUX)
+#elif defined(S1_BREAKPAD_LINUX)
   google_breakpad::MinidumpDescriptor minidump_descriptor_;
   google_breakpad::ExceptionHandler exception_handler_;
 
@@ -130,7 +130,7 @@ class ScopedBreakpadHandler::Impl final {
 
     return succeeded;
   }
-#elif defined(SE_BREAKPAD_MAC)
+#elif defined(S1_BREAKPAD_MAC)
   google_breakpad::ExceptionHandler exception_handler_;
 
   static bool MinidumpCallback(const char* dump_dir, const char* minidump_id,

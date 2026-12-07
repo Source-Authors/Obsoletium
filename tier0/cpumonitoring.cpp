@@ -45,11 +45,11 @@
 #include "tier0/cpumonitoring.h"
 
 #if defined(PLATFORM_WINDOWS_PC)
-#define CPUMON_WINDOWS 1
+#define S1_CPUMON_WINDOWS 1
 #elif defined(LINUX) || defined(_LINUX)
-#define CPUMON_LINUX 1
+#define S1_CPUMON_LINUX 1
 #elif defined(OSX)
-#define CPUMON_MAC 1
+#define S1_CPUMON_MAC 1
 #endif
 
 #include "tier0/threadtools.h"  // ThreadSetDebugName
@@ -65,11 +65,11 @@
 #include <thread>
 #include <vector>
 
-#if defined(CPUMON_WINDOWS)
+#if defined(S1_CPUMON_WINDOWS)
 #include "winlite.h"
 #include <powrprof.h>
 #pragma comment(lib, "PowrProf.lib")
-#elif defined(CPUMON_LINUX)
+#elif defined(S1_CPUMON_LINUX)
 #include <fstream>
 #include <pthread.h>
 #include <sched.h>
@@ -131,9 +131,9 @@ constexpr unsigned kOpsPerLoop = 32;
 
 #if ( defined(__GNUC__) || defined(__clang__) ) && ( defined(__x86_64__) || defined(__i386__) )
 
-#define CPUMON_X2( s ) s s
-#define CPUMON_X4( s ) CPUMON_X2( s ) CPUMON_X2( s )
-#define CPUMON_X16( s ) CPUMON_X4( CPUMON_X4( s ) )
+#define S1_CPUMON_X2( s ) s s
+#define S1_CPUMON_X4( s ) S1_CPUMON_X2( s ) S1_CPUMON_X2( s )
+#define S1_CPUMON_X16( s ) S1_CPUMON_X4( S1_CPUMON_X4( s ) )
 
 // GCC / Clang / clang-cl on x86: native-width registers, operand size inferred.
 void RunDelayLoop()
@@ -142,7 +142,7 @@ void RunDelayLoop()
 	// "memory" keeps the loop between the surrounding clock reads.
 	__asm__ __volatile__(
 		"1:\n\t"
-		CPUMON_X16( "add %[b], %[a]\n\t" "xor %[a], %[b]\n\t" )
+		S1_CPUMON_X16( "add %[b], %[a]\n\t" "xor %[a], %[b]\n\t" )
 		"sub $1, %[n]\n\t"
 		"jnz 1b"
 		: [a] "+r"( a ), [b] "+r"( b ), [n] "+r"( n )
@@ -152,9 +152,9 @@ void RunDelayLoop()
 
 #elif ( defined(__GNUC__) || defined(__clang__) ) && defined(__aarch64__)
 
-#define CPUMON_X2( s ) s s
-#define CPUMON_X4( s ) CPUMON_X2( s ) CPUMON_X2( s )
-#define CPUMON_X16( s ) CPUMON_X4( CPUMON_X4( s ) )
+#define S1_CPUMON_X2( s ) s s
+#define S1_CPUMON_X4( s ) S1_CPUMON_X2( s ) S1_CPUMON_X2( s )
+#define S1_CPUMON_X16( s ) S1_CPUMON_X4( S1_CPUMON_X4( s ) )
 
 // GCC / Clang on ARM64 (Linux, Apple Silicon).
 void RunDelayLoop()
@@ -162,7 +162,7 @@ void RunDelayLoop()
 	std::uintptr_t a = 1, b = 1, n = kDelayLoops;
 	__asm__ __volatile__(
 		"1:\n\t"
-		CPUMON_X16( "add %[a], %[a], %[b]\n\t" "eor %[b], %[b], %[a]\n\t" )
+		S1_CPUMON_X16( "add %[a], %[a], %[b]\n\t" "eor %[b], %[b], %[a]\n\t" )
 		"subs %[n], %[n], #1\n\t"
 		"b.ne 1b"
 		: [a] "+r"( a ), [b] "+r"( b ), [n] "+r"( n )
@@ -172,10 +172,10 @@ void RunDelayLoop()
 
 #elif defined(_MSC_VER) && defined(_M_IX86)
 
-#define CPUMON_MSVC_STEP __asm add eax, edx __asm xor edx, eax
-#define CPUMON_MSVC_X2   CPUMON_MSVC_STEP CPUMON_MSVC_STEP
-#define CPUMON_MSVC_X4   CPUMON_MSVC_X2 CPUMON_MSVC_X2
-#define CPUMON_MSVC_X16  CPUMON_MSVC_X4 CPUMON_MSVC_X4 CPUMON_MSVC_X4 CPUMON_MSVC_X4
+#define S1_CPUMON_MSVC_STEP __asm add eax, edx __asm xor edx, eax
+#define S1_CPUMON_MSVC_X2   S1_CPUMON_MSVC_STEP S1_CPUMON_MSVC_STEP
+#define S1_CPUMON_MSVC_X4   S1_CPUMON_MSVC_X2 S1_CPUMON_MSVC_X2
+#define S1_CPUMON_MSVC_X16  S1_CPUMON_MSVC_X4 S1_CPUMON_MSVC_X4 S1_CPUMON_MSVC_X4 S1_CPUMON_MSVC_X4
 
 // MSVC x86 inline assembly.
 void RunDelayLoop()
@@ -187,20 +187,20 @@ void RunDelayLoop()
 		mov ecx, kDelayLoops
 	cpumon_top:
 	}
-	CPUMON_MSVC_X16
+	S1_CPUMON_MSVC_X16
 	__asm
 	{
 		dec ecx
 		jnz cpumon_top
 	}
 }
-#undef CPUMON_MSVC_STEP
+#undef S1_CPUMON_MSVC_STEP
 
 #else
 
-#define CPUMON_X2( s ) s s
-#define CPUMON_X4( s ) CPUMON_X2( s ) CPUMON_X2( s )
-#define CPUMON_X16( s ) CPUMON_X4( CPUMON_X4( s ) )
+#define S1_CPUMON_X2( s ) s s
+#define S1_CPUMON_X4( s ) S1_CPUMON_X2( s ) S1_CPUMON_X2( s )
+#define S1_CPUMON_X16( s ) S1_CPUMON_X4( S1_CPUMON_X4( s ) )
 
 // MSVC x64 / ARM64 have no inline assembly. Force this function to be optimized even in
 // debug builds. If your toolchain ignores this (verify in the disassembly), build this file
@@ -219,7 +219,7 @@ void RunDelayLoop()
 
 	for ( unsigned i = 0; i < kDelayLoops; ++i )
 	{
-		CPUMON_X16( a += b; b ^= a; )
+		S1_CPUMON_X16( a += b; b ^= a; )
 		// Off the critical path; pins the loop between the two clock reads.
 		g_delayLoopSink = a;
 	}
@@ -233,9 +233,9 @@ void RunDelayLoop()
 
 #endif
 
-#undef CPUMON_X16
-#undef CPUMON_X4
-#undef CPUMON_X2
+#undef S1_CPUMON_X16
+#undef S1_CPUMON_X4
+#undef S1_CPUMON_X2
 
 // Runs the delay loop once and returns the core clock it ran at, in Hz.
 [[nodiscard]] std::int64_t MeasureDelayLoopFrequency()
@@ -306,13 +306,13 @@ void RunDelayLoop()
 // Pins the calling thread to cpu (if >= 0) and raises its priority/QoS.
 void ConfigureCurrentThread( [[maybe_unused]] int cpu )
 {
-#if defined(CPUMON_WINDOWS)
+#if defined(S1_CPUMON_WINDOWS)
 	if ( cpu >= 0 )
 	{
 		::SetThreadAffinityMask( ::GetCurrentThread(), DWORD_PTR{ 1 } << cpu );
 	}
 	::SetThreadPriority( ::GetCurrentThread(), THREAD_PRIORITY_HIGHEST );
-#elif defined(CPUMON_LINUX)
+#elif defined(S1_CPUMON_LINUX)
 	// Priority is left alone: raising it needs CAP_SYS_NICE.
 	if ( cpu >= 0 )
 	{
@@ -333,7 +333,7 @@ void ConfigureCurrentThread( [[maybe_unused]] int cpu )
 {
 	std::vector<int> cpus;
 
-#if defined(CPUMON_WINDOWS)
+#if defined(S1_CPUMON_WINDOWS)
 	// CPUs of the current processor group: a thread affinity mask cannot address
 	// more than that (32 CPUs in a 32-bit process).
 	SYSTEM_INFO systemInfo;
@@ -345,7 +345,7 @@ void ConfigureCurrentThread( [[maybe_unused]] int cpu )
 	{
 		cpus.push_back( cpu );
 	}
-#elif defined(CPUMON_LINUX)
+#elif defined(S1_CPUMON_LINUX)
 	// Only CPUs this process may run on (respects taskset / cpusets).
 	cpu_set_t allowed;
 	CPU_ZERO( &allowed );
@@ -375,7 +375,7 @@ void ConfigureCurrentThread( [[maybe_unused]] int cpu )
 // Platform: reported clock (no standard equivalent)
 // ---------------------------------------------------------------------------
 
-#if defined(CPUMON_WINDOWS)
+#if defined(S1_CPUMON_WINDOWS)
 
 /*
 Note that this structure definition was accidentally omitted from WinNT.h. This error will be
@@ -429,7 +429,7 @@ private:
 	std::vector<PROCESSOR_POWER_INFORMATION> m_powerInfo;
 };
 
-#elif defined(CPUMON_LINUX)
+#elif defined(S1_CPUMON_LINUX)
 
 class ReportedClock
 {
@@ -473,7 +473,7 @@ private:
 	double m_hz = 0;
 };
 
-#else  // CPUMON_MAC
+#else  // S1_CPUMON_MAC
 
 class ReportedClock
 {

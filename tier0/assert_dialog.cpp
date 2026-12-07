@@ -502,13 +502,13 @@ DBG_INTERFACE bool ShouldUseNewAssertDialog()
 #if defined( POSIX )
 
 // dimhotepus: <execinfo.h> is missing on musl and older Android (API < 33).
-#if defined( PLATFORM_HAS_EXECINFO )
+#if defined( S1_HAS_EXECINFO )
 #include <execinfo.h>
 #endif
 
 static void SpewBacktrace()
 {
-#if defined( PLATFORM_HAS_EXECINFO )
+#if defined( S1_HAS_EXECINFO )
 	void *buffer[ 16 ];
 	int nptrs = backtrace( buffer, std::size( buffer ) );
 	if ( nptrs )
@@ -556,16 +556,22 @@ DBG_INTERFACE bool DoNewAssertDialog( const tchar *pFilename, int line, const tc
 #if defined( POSIX )
 	if( isatty( STDERR_FILENO ) )
 	{
-		#define COLOR_YELLOW 	"\033[1;33m"
-		#define COLOR_GREEN 	"\033[1;32m"
-		#define COLOR_RED 		"\033[1;31m"
-		#define COLOR_END		"\033[0m"
+		// dimhotepus: S1_ prefix and #undef below, COLOR_RED & co. are common
+		// names (curses, other headers) and leaked into the rest of the TU.
+		#define S1_COLOR_YELLOW 	"\033[1;33m"
+		#define S1_COLOR_GREEN 	"\033[1;32m"
+		#define S1_COLOR_RED 		"\033[1;31m"
+		#define S1_COLOR_END		"\033[0m"
 		// dimhotepus: Was a string literal broken across a raw newline (ill-formed).
 		fprintf(stderr,
-			COLOR_YELLOW "ASSERT: " COLOR_END
-			COLOR_RED "%s" COLOR_GREEN ":%i:" COLOR_END
-			" " COLOR_RED "%s" COLOR_END "\n",
+			S1_COLOR_YELLOW "ASSERT: " S1_COLOR_END
+			S1_COLOR_RED "%s" S1_COLOR_GREEN ":%i:" S1_COLOR_END
+			" " S1_COLOR_RED "%s" S1_COLOR_END "\n",
 			pFilename, line, pExpression);
+		#undef S1_COLOR_YELLOW
+		#undef S1_COLOR_GREEN
+		#undef S1_COLOR_RED
+		#undef S1_COLOR_END
 		if ( getenv( "POSIX_ASSERT_BACKTRACE" ) )
 		{
 			SpewBacktrace();
