@@ -448,8 +448,9 @@ namespace
 
 CPUInformation ComputeCPUInformation()
 {
+	// dimhotepus: CPUInformation's ctor already zeroes it (memset was redundant
+	// and -Wclass-memaccess).
 	CPUInformation pi;
-	memset( &pi, 0, sizeof( pi ) );
 
 	// Grab the processor frequency:
 	pi.m_Speed = QueryCurrentCpuFrequency();
