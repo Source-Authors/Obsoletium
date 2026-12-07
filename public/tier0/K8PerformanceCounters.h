@@ -14,14 +14,9 @@
  *
  */
 
-#ifdef COMPILER_MSVC64
-extern "C"
-{
-   unsigned __int64 __readpmc(unsigned long);
-}
-
-#pragma intrinsic(__readpmc)
-#endif
+// dimhotepus: __readpmc comes from <intrin.h> (platform.h) on MSVC x86 / x64.
+// COMPILER_MSVC64 was never defined, so 64-bit builds hit the x86-only _asm
+// block below (error C4235 on x64 / ARM64).
 
 
 using EVENT_MASK(NULL_MASK) = union EVENT_MASK(NULL_MASK)
@@ -208,7 +203,7 @@ public:
     {        
         int counterPort = MSR_K8_PERFCTR0 + eventSelectNum;
 
-        pme->WriteMSR(counterPort, 0ui64 ); // clear
+        pme->WriteMSR(counterPort, uint64{ 0 } ); // clear (dimhotepus: was 0ui64, MSVC-only suffix)
     }
 
     void WriteCounter(int64 value)
@@ -239,16 +234,15 @@ public:
         // ReadMSR should work here too, but RDPMC should be faster
         //ReadMSR(counterPort, int64); 
 
-        // we need to copy this into a temp for some reason
-#ifdef COMPILER_MSVC64
-	return __readpmc((unsigned long) eventSelectNum);
+        // dimhotepus: Intrinsics instead of MSVC x86-only inline asm, which
+        // didn't compile on x64 / ARM64 and returned via EDX:EAX implicitly.
+#if defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64)) && !defined(_M_ARM64EC)
+	return static_cast<int64>(__readpmc(static_cast<unsigned long>(eventSelectNum)));
+#elif (defined(__GNUC__) || defined(__clang__)) && (defined(__i386__) || defined(__x86_64__))
+	return static_cast<int64>(__rdpmc(eventSelectNum));
 #else
-        int temp = eventSelectNum;
-        _asm 
-        {
-            mov ecx, temp
-            RDPMC 
-        }
+	// No RDPMC on this CPU.
+	return 0;
 #endif
 
 	}

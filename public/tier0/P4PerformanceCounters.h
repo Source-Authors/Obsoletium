@@ -189,7 +189,7 @@ public:
 
     void ClearCounter()
     {
-        pme->WriteMSR( counterPort, 0ui64 ); // clear
+        pme->WriteMSR( counterPort, uint64{ 0 } ); // clear (dimhotepus: was 0ui64, MSVC-only suffix)
     }
 
     void WriteCounter( int64 value )

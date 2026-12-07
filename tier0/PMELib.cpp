@@ -19,11 +19,10 @@ PME* PME::_singleton = nullptr;
 // Single interface.
 PME* PME::Instance()
 {
-   if (_singleton == nullptr)
-   {
-      _singleton = new PME;
-   }      
-   return _singleton;
+   // dimhotepus: Magic static, the check-then-new raced and could create
+   // (and leak) two instances when called from several threads.
+   static PME *const instance = ( _singleton = new PME );
+   return instance;
 }    
 
 //---------------------------------------------------------------------------
@@ -164,7 +163,8 @@ HRESULT PME::SelectP5P6PerformanceEvent(uint32 dw_event, uint32 dw_counter,
             // top 32bits of cesr are not valid so ignore them
             i64_cesr &= ((dw_counter == 0)?0xffff0000:0x0000ffff); 
             WriteMSR(0x11,i64_cesr); 				// stop the counter
-            WriteMSR((dw_counter==0)?0x12:0x13,0ui64);	// clear the p.counter
+            // dimhotepus: uint64{ 0 }, the ui64 suffix is MSVC-only.
+            WriteMSR((dw_counter==0)?0x12:0x13,uint64{ 0 });	// clear the p.counter
 
             // set the user and kernel mode bits
             i64_cesr |= ( b_user?(1<<7):0 ) | ( b_kernel?(1<<6):0 );
