@@ -31,7 +31,10 @@
 // available, so this can be included on the dedicated server too.
 #include "include/SDL3/SDL.h"
 
-using SDL_ShowMessageBoxFn = int ( SDLCALL * )( const SDL_MessageBoxData *messageboxdata, int *buttonid );
+// dimhotepus: SDL3 SDL_ShowMessageBox returns bool (true on success), not int.
+// Calling through a mismatched function type is UB and the old "== -1" check
+// never detected failure.  Function type, not pointer, as used below.
+using SDL_ShowMessageBoxFn = bool SDLCALL( const SDL_MessageBoxData *messageboxdata, int *buttonid );
 #endif
 
 struct CDialogInitInfo
@@ -498,10 +501,14 @@ DBG_INTERFACE bool ShouldUseNewAssertDialog()
 
 #if defined( POSIX )
 
+// dimhotepus: <execinfo.h> is missing on musl and older Android (API < 33).
+#if defined( PLATFORM_HAS_EXECINFO )
 #include <execinfo.h>
+#endif
 
 static void SpewBacktrace()
 {
+#if defined( PLATFORM_HAS_EXECINFO )
 	void *buffer[ 16 ];
 	int nptrs = backtrace( buffer, std::size( buffer ) );
 	if ( nptrs )
@@ -520,6 +527,9 @@ static void SpewBacktrace()
 			}
 		}
 	}
+#else
+	fprintf( stderr, "  <backtrace unavailable on this platform>\n" );
+#endif
 }
 
 #endif
@@ -550,9 +560,10 @@ DBG_INTERFACE bool DoNewAssertDialog( const tchar *pFilename, int line, const tc
 		#define COLOR_GREEN 	"\033[1;32m"
 		#define COLOR_RED 		"\033[1;31m"
 		#define COLOR_END		"\033[0m"
+		// dimhotepus: Was a string literal broken across a raw newline (ill-formed).
 		fprintf(stderr,
-			COLOR_YELLOW "ASSERT:" COLOR_END "
-			" COLOR_RED "%s" COLOR_GREEN ":%i:" COLOR_END
+			COLOR_YELLOW "ASSERT: " COLOR_END
+			COLOR_RED "%s" COLOR_GREEN ":%i:" COLOR_END
 			" " COLOR_RED "%s" COLOR_END "\n",
 			pFilename, line, pExpression);
 		if ( getenv( "POSIX_ASSERT_BACKTRACE" ) )
@@ -655,12 +666,23 @@ DBG_INTERFACE bool DoNewAssertDialog( const tchar *pFilename, int line, const tc
 	}
 
 	return should_break;
-#elif defined( POSIX )
+#elif defined( POSIX ) && defined( USE_SDL )
+	// dimhotepus: SDL branch only when SDL headers are in use (USE_SDL), the
+	// types below come from SDL.h.  Probe a few sonames: Android and some BSD
+	// packages ship only the unversioned name, macOS the versioned dylib.
+	static void *pSdlModule = []() -> void * {
 #ifdef OSX
-	static void *pSdlModule = dlopen( "libSDL3.dylib", RTLD_LAZY );
+		const char *names[] = { "libSDL3.0.dylib", "libSDL3.dylib" };
 #else
-	static void *pSdlModule = dlopen( "libSDL3.so.0", RTLD_LAZY );
+		const char *names[] = { "libSDL3.so.0", "libSDL3.so" };
 #endif
+		for ( const char *name : names )
+		{
+			if ( void *h = dlopen( name, RTLD_LAZY | RTLD_LOCAL ) )
+				return h;
+		}
+		return nullptr;
+	}();
 
 	static auto *pfnSDLShowMessageBox = pSdlModule
 		? (SDL_ShowMessageBoxFn *)dlsym( pSdlModule, "SDL_ShowMessageBox" )
@@ -687,14 +709,15 @@ DBG_INTERFACE bool DoNewAssertDialog( const tchar *pFilename, int line, const tc
 		messageboxdata.window = GetAssertDialogParent();
 		messageboxdata.title = "Assertion Failed";
 		messageboxdata.message = text;
-		messageboxdata.numbuttons = ssize( buttondata );
+		messageboxdata.numbuttons = static_cast<int>( std::size( buttondata ) );
 		messageboxdata.buttons = buttondata;
 
-		int buttonid;
-		int Ret = ( *pfnSDLShowMessageBox )( &messageboxdata, &buttonid );
-		if( Ret == -1 )
+		// dimhotepus: Initialized, SDL leaves it untouched on failure (was read uninitialized).
+		int buttonid{ IDC_BREAK };
+		if ( !( *pfnSDLShowMessageBox )( &messageboxdata, &buttonid ) )
 		{
-			buttonid = IDC_BREAK;
+			// SDL couldn't show the box (no display, etc.), ask on console.
+			return consoleAssertFallback();
 		}
 
 		switch( buttonid )
