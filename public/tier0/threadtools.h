@@ -660,7 +660,10 @@ public:
 	// When a compare-and-exchange is in a loop, AssignIfWeak will yield better performance on some platforms.
 	bool AssignIfWeak( T conditionValue, T newValue ) noexcept { return m_value.compare_exchange_weak( conditionValue, newValue ); }
 
-	T operator=( T newValue )		{ m_value.exchange(newValue); return m_value; }
+	// dimhotepus: Plain seq_cst store and return the assigned value.  Was
+	// exchange + a second atomic load, which could return another thread's
+	// value and cost an extra locked op.
+	T operator=( T newValue )		{ m_value.store(newValue); return newValue; }
 	// dimhotepus: Release store. Enough to publish a lock release (critical-section writes
 	// become visible before the store); a plain mov on x86/x64 and stlr on ARM64, unlike
 	// operator= above, which is a full locked xchg / seq_cst exchange.
