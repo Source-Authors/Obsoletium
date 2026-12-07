@@ -194,7 +194,12 @@ void CCommandLine::CreateCmdLine( int argc, char **argv )
 //-----------------------------------------------------------------------------
 void CCommandLine::CreateCmdLine( const char *commandline )
 {
+	// dimhotepus: nullptr means empty command line (was a null dereference).
+	if ( !commandline )
+		commandline = "";
+
 	delete[] m_pszCmdLine;
+	m_pszCmdLine = nullptr;
 
 	char szFull[4096];
 	szFull[0] = '\0';
@@ -291,7 +296,8 @@ static char *V_stristr( char *pStr, const char *pSearch )
 
 void CCommandLine::RemoveParm( const char *pszParm )
 {
-	if ( !m_pszCmdLine )
+	// dimhotepus: Empty needle matched at every position and looped forever.
+	if ( !m_pszCmdLine || !pszParm || !*pszParm )
 		return;
 
 	// Search for first occurrence of pszParm
@@ -372,6 +378,10 @@ void CCommandLine::RemoveParm( const char *pszParm )
 //-----------------------------------------------------------------------------
 void CCommandLine::AppendParm( const char *pszParm, const char *pszValues )
 {
+	// dimhotepus: Nothing to append (was a null dereference in strlen).
+	if ( !pszParm || !*pszParm )
+		return;
+
 	size_t nNewLength = strlen( pszParm );
 	if ( pszValues )
 		nNewLength += strlen( pszValues ) + 1;
@@ -592,9 +602,14 @@ void CCommandLine::SetParm( int nIndex, char const *pParm )
 		Assert( nIndex >= 0 && nIndex < m_nParmCount );
 		if ( nIndex >= 0 && nIndex < m_nParmCount )
 		{
+			// dimhotepus: new[] instead of strdup.  Parms are freed with
+			// delete[] (CleanUpParms), so malloc'ed strdup memory was an
+			// alloc-dealloc mismatch (UB, ASan: alloc-dealloc-mismatch).
+			const size_t nLen = strlen( pParm ) + 1;
+			char *pCopy = new char[nLen];
+			memcpy( pCopy, pParm, nLen );
 			delete[] m_ppParms[nIndex];
-			// dimhotepus: Use strdup with safe deallocation pattern
-			m_ppParms[nIndex] = strdup( pParm );
+			m_ppParms[nIndex] = pCopy;
 		}
 	}
 }
@@ -645,7 +660,13 @@ int CCommandLine::ParmValue( const char *psz, int nDefaultVal ) const
 			return nDefaultVal;
 		}
 	}
-	return atoi( m_ppParms[nIndex + 1] );
+	// dimhotepus: atoi -> strtol with clamping, atoi overflow is UB.
+	const long value = strtol( m_ppParms[nIndex + 1], nullptr, 10 );
+	if ( value > INT_MAX )
+		return INT_MAX;
+	if ( value < INT_MIN )
+		return INT_MIN;
+	return static_cast< int >( value );
 }
 
 float CCommandLine::ParmValue( const char *psz, float flDefaultVal ) const
