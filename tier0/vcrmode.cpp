@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <ctime>
+#include <limits>  // dimhotepus: std::numeric_limits used below.
 
 #include "tier0/threadtools.h"
 #include "tier0/vcrmode.h"
@@ -229,7 +230,11 @@ static void VCR_Error( const char *pFormat, ... )
 	vsnprintf( str, sizeof( str ), pFormat, marker );
 	va_end( marker );
 
-	g_pHelpers->ErrorMessage( str );
+	// dimhotepus: Helpers may not be set yet (null dereference).
+	if ( g_pHelpers )
+		g_pHelpers->ErrorMessage( str );
+	else
+		Warning( "%s\n", str );
 	VCREnd();
 }
 
@@ -249,7 +254,11 @@ static void VCR_Read(void *pDest, size_t size)
 		return;
 	}
 
-	fread(pDest, 1, size, g_pVCRFile);
+	// dimhotepus: Zero what a short read / truncated file didn't fill instead
+	// of handing back uninitialized bytes.
+	const size_t got = fread(pDest, 1, size, g_pVCRFile);
+	if ( got < size )
+		memset( static_cast<char *>( pDest ) + got, 0, size - got );
 	
 	g_CurFilePos += size;
 	
@@ -269,6 +278,11 @@ static void VCR_ReadVal(T &val)
 
 static void VCR_Write(void const *pSrc, size_t size)
 {
+	// dimhotepus: No VCR file open (fwrite(NULL stream) is UB), and callers
+	// may pass a null buffer with size 0.
+	if ( !g_pVCRFile || !pSrc || size == 0 )
+		return;
+
 	fwrite(pSrc, 1, size, g_pVCRFile);
 	fflush(g_pVCRFile);
 }
@@ -395,6 +409,19 @@ static int VCR_Start( char const *pFilename, bool bRecord, IVCRHelpers *pHelpers
 
 	
 	// Setup the initial VCR thread list.
+	// dimhotepus: Release a previous session's list and event handles (leaked
+	// on every VCR_Start).
+	if ( g_pVCRThreads )
+	{
+		for ( int i = 0; i < g_nVCRThreads; ++i )
+		{
+			if ( g_pVCRThreads[i].m_hWaitEvent )
+				CloseHandle( g_pVCRThreads[i].m_hWaitEvent );
+		}
+		delete[] g_pVCRThreads;
+		g_pVCRThreads = nullptr;
+		g_nVCRThreads = 0;
+	}
 	g_pVCRThreads = new CVCRThreadInfo[MAX_VCR_THREADS];
 	g_pVCRThreads[0].m_ThreadID = GetCurrentThreadId();
 	g_pVCRThreads[0].m_hWaitEvent = CreateEvent( nullptr, false, false, nullptr );
@@ -765,11 +792,17 @@ static int VCR_Hook_recvfrom(socket_handle s, char *buf, int len, int flags, str
 		}
 		else
 		{
+			// dimhotepus: ret comes from the file; never read past buf.
+			if ( ret < 0 || ret > len )
+			{
+				VCR_Error( "VCR_Hook_recvfrom: recorded size %d doesn't fit buffer of %d", ret, len );
+				return SOCKET_ERROR;
+			}
 			VCR_Read( buf, ret );
 
 			char bFrom;
 			VCR_ReadVal( bFrom );
-			if ( bFrom )
+			if ( bFrom && from && fromlen && *fromlen > 0 )
 			{
 				VCR_Read( from, *fromlen );
 			}
@@ -828,6 +861,12 @@ static int VCR_Hook_recv(socket_handle s, char *buf, int len, int flags)
 		}
 		else
 		{
+			// dimhotepus: ret comes from the file; never read past buf.
+			if ( ret < 0 || ret > len )
+			{
+				VCR_Error( "VCR_Hook_recv: recorded size %d doesn't fit buffer of %d", ret, len );
+				return SOCKET_ERROR;
+			}
 			VCR_Read( buf, ret );
 		}
 	}
@@ -909,10 +948,13 @@ static void VCR_Hook_Cmd_Exec(char **f)
 
 	if(g_VCRMode == VCR_Playback)
 	{
-		int len;
+		// dimhotepus: size_t like the record branch writes.  Was int: on 64-bit
+		// it read 4 of the 8 recorded bytes (stream desync), and the record
+		// marker SIZE_MAX was compared against -1.
+		size_t len;
 
 		VCR_Read(&len, sizeof(len));
-		if(len == -1)
+		if(len == std::numeric_limits<size_t>::max())
 		{
 			*f = nullptr;
 		}
@@ -1053,7 +1095,14 @@ static long VCR_Hook_RegQueryValueEx(void *hKey, tchar const *lpValueName, unsig
 	{
 		VCR_ReadVal(ret);
 		VCR_ReadVal(lpType ? *lpType : dummy);
+		// dimhotepus: Size comes from the file; clamp to the caller's buffer.
+		const unsigned long capacity = *lpcbData;
 		VCR_ReadVal(*lpcbData);
+		if ( *lpcbData > capacity )
+		{
+			VCR_Error( "VCR_Hook_RegQueryValueEx: recorded size %lu doesn't fit buffer of %lu", *lpcbData, capacity );
+			*lpcbData = capacity;
+		}
 		VCR_Read(lpData, *lpcbData);
 	}
 	else
@@ -1064,8 +1113,12 @@ static long VCR_Hook_RegQueryValueEx(void *hKey, tchar const *lpValueName, unsig
 		{
 			VCR_WriteVal(ret);
 			VCR_WriteVal(lpType ? *lpType : dummy);
-			VCR_WriteVal(*lpcbData);
-			VCR_Write(lpData, *lpcbData);
+			// dimhotepus: On ERROR_MORE_DATA *lpcbData is the *required* size,
+			// larger than lpData: recording read past the buffer.  Record data
+			// only on success.
+			unsigned long cbData = ret == ERROR_SUCCESS ? *lpcbData : 0;
+			VCR_WriteVal(cbData);
+			VCR_Write(lpData, cbData);
 		}
 	}
 
@@ -1168,6 +1221,12 @@ int	VCR_Hook_ReadConsoleInput( void *hInput, void *pRecs, int nMaxRecs, unsigned
 		if ( ret )
 		{
 			VCR_ReadVal( *pNumRead );
+			// dimhotepus: Count comes from the file; clamp to nMaxRecs.
+			if ( nMaxRecs < 0 || *pNumRead > static_cast<unsigned long>( nMaxRecs ) )
+			{
+				VCR_Error( "VCR_Hook_ReadConsoleInput: recorded %lu records, buffer holds %d", *pNumRead, nMaxRecs );
+				*pNumRead = nMaxRecs < 0 ? 0 : static_cast<unsigned long>( nMaxRecs );
+			}
 			VCR_Read( pRecs, *pNumRead * sizeof( INPUT_RECORD ) );
 		}
 	}
@@ -1316,7 +1375,9 @@ int VCR_GenericPlaybackInternal( const char *pEventName, void *pOutData, int max
 	{
 		char testName[512];
 		VCR_Read( testName, nameLen );
-		testName[std::size(testName) - 1] = '\0';
+		// dimhotepus: Terminate after what was read (was testName[511], so
+		// strcmp below read uninitialized bytes).
+		testName[nameLen] = '\0';
 		if ( strcmp( pEventName, testName ) != 0 )
 		{
 			VCR_Error( "VCR_GenericPlayback( %s ) - event name does not match '%s'", pEventName, testName );
@@ -1326,6 +1387,12 @@ int VCR_GenericPlaybackInternal( const char *pEventName, void *pOutData, int max
 
 	int dataLen;
 	VCR_ReadVal( dataLen );
+	// dimhotepus: A negative length became a huge size_t in VCR_Read.
+	if ( dataLen < 0 )
+	{
+		VCR_Error( "VCR_GenericPlayback( %s ) - negative data size %d", pEventName, dataLen );
+		return 0;
+	}
 	if ( dataLen > maxLen )
 	{
 		VCR_Error( "VCR_GenericPlayback( %s ) - generic data too long (greater than maxLen: %d)", pEventName, maxLen );
@@ -1434,6 +1501,8 @@ void ReadAndVerifyShortString( const char *pStr )
 	VCR_Read( pTempData, len );
 	if ( memcmp( pTempData, pStr, len ) != 0 )
 	{
+		// dimhotepus: File data may lack the NUL; %s below must not overrun.
+		pTempData[len - 1] = '\0';
 		VCR_Error( "ReadAndVerifyShortString: strings different ('%s' vs '%s').", pStr, pTempData );
 	}
 }

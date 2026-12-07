@@ -51,7 +51,11 @@ static void VCR_Error( const char *pFormat, ... )
 	vsnprintf( str, std::size( str ), pFormat, marker );
 	va_end( marker );
 
-	g_pHelpers->ErrorMessage( str );
+	// dimhotepus: Helpers may not be set yet (null dereference).
+	if ( g_pHelpers )
+		g_pHelpers->ErrorMessage( str );
+	else
+		Warning( "%s\n", str );
 	VCREnd();
 }
 
@@ -458,11 +462,17 @@ static int VCR_Hook_recvfrom(socket_handle s, char *buf, int len, int flags, str
 		}
 		else
 		{
+			// dimhotepus: ret comes from the file; never read past buf.
+			if ( ret < 0 || ret > len )
+			{
+				VCR_Error( "VCR_Hook_recvfrom: recorded size %d doesn't fit buffer of %d", ret, len );
+				return -1;
+			}
 			VCR_Read( buf, ret );
 
 			char bFrom;
 			VCR_ReadVal( bFrom );
-			if ( bFrom )
+			if ( bFrom && from && fromlen && *fromlen > 0 )
 			{
 				VCR_Read( from, *fromlen );
 			}
@@ -731,6 +741,8 @@ int VCR_GenericPlayback( const char *pEventName, void *pOutData, int maxLen, boo
         {
                 char testName[512];
                 VCR_Read( testName, nameLen );
+                // dimhotepus: Was never terminated, strcmp read past the data.
+                testName[nameLen] = '\0';
                 if ( strcmp( pEventName, testName ) != 0 )
                 {
                         VCR_Error( "VCR_GenericPlayback( %s ) - event name does not match '%s'", pEventName, testName );
@@ -740,6 +752,12 @@ int VCR_GenericPlayback( const char *pEventName, void *pOutData, int maxLen, boo
 
         int dataLen;
         VCR_ReadVal( dataLen );
+        // dimhotepus: A negative length became a huge size_t in VCR_Read.
+        if ( dataLen < 0 )
+        {
+                VCR_Error( "VCR_GenericPlayback( %s ) - negative data size %d", pEventName, dataLen );
+                return 0;
+        }
         if ( dataLen > maxLen )
         {
                 VCR_Error( "VCR_GenericPlayback( %s ) - generic data too long (greater than maxLen: %d)", pEventName, maxLen );
@@ -782,6 +800,12 @@ static int VCR_Hook_recv(socket_handle s, char *buf, int len, int flags)
                 }
                 else
                 {
+                        // dimhotepus: ret comes from the file; never read past buf.
+                        if ( ret < 0 || ret > len )
+                        {
+                                VCR_Error( "VCR_Hook_recv: recorded size %d doesn't fit buffer of %d", ret, len );
+                                return -1;
+                        }
                         VCR_Read( buf, ret );
                 }
         }
