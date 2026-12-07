@@ -1036,7 +1036,22 @@ PLATFORM_INTERFACE MUST_CHECK_RETURN bool GetMemoryInformation( MemoryInformatio
 			static_cast<uint64>( sysconf( _SC_PAGESIZE ) );
 	}
 #else
-	#error "Need to fill out GetMemoryInformation or at least return false for this platform"
+	// dimhotepus: Generic POSIX (FreeBSD, ...) instead of #error.
+	// _SC_PHYS_PAGES / _SC_AVPHYS_PAGES are supported by FreeBSD and the BSDs.
+	const long pageSize{ sysconf( _SC_PAGESIZE ) };
+	const long physPages{ sysconf( _SC_PHYS_PAGES ) };
+	if ( pageSize <= 0 || physPages <= 0 )
+	{
+		return false;
+	}
+	const uint64 physicalBytes{ static_cast<uint64>( physPages ) * static_cast<uint64>( pageSize ) };
+#ifdef _SC_AVPHYS_PAGES
+	const long avPages{ sysconf( _SC_AVPHYS_PAGES ) };
+	const uint64 availableBytes{ avPages > 0 ? static_cast<uint64>( avPages ) * static_cast<uint64>( pageSize ) : 0 };
+#else
+	const uint64 availableBytes{ 0 };
+#endif
+	const uint64 usedVirtual{ 0 };
 #endif
 
 	pOutMemoryInfo->m_nPhysicalRamMbTotal = BytesToMib( physicalBytes );

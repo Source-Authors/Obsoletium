@@ -173,6 +173,14 @@ void ThreadPause()
 	// Arm cores. Experience with several databases has shown has shown an 'isb' is
 	// a reasonable approximation.
 	__asm__ __volatile__("isb\n");
+#elif defined(PLATFORM_RISCV) && (defined(__GNUC__) || defined(__clang__))
+	// dimhotepus: RISC-V (was #error).  Zihintpause "pause" encoded as a
+	// FENCE hint, so it's a plain no-op on cores / assemblers without the
+	// extension instead of an illegal instruction.
+	__asm__ __volatile__(".insn i 0x0F, 0, x0, x0, 0x010");
+#elif defined(__GNUC__) || defined(__clang__)
+	// dimhotepus: Unknown CPU, at least a compiler barrier.
+	__asm__ __volatile__("" ::: "memory");
 #else
 #error "Please define your platform"
 #endif

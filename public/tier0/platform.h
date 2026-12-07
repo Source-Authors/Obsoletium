@@ -202,6 +202,15 @@
 # endif
 #endif
 
+// dimhotepus: FreeBSD has neither LINUX nor OSX and hit #error.
+#elif defined(__FreeBSD__)
+
+# if defined(PLATFORM_64BITS)
+#  define PLATFORM_DIR "/freebsd64"
+# else
+#  define PLATFORM_DIR ""
+# endif
+
 #else
 # error "Define a platform dir for me!"
 #endif

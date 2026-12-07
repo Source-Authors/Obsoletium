@@ -44,6 +44,15 @@
 #elif defined(_M_IX86) || defined(__i386__)
 #define PLATFORM_INTEL
 #define PLATFORM_X86 32
+// dimhotepus: RISC-V detection (was #error).
+#elif defined(__riscv)
+#define PLATFORM_RISCV 1
+#if defined(__riscv_xlen) && __riscv_xlen == 64
+#define PLATFORM_RISCV_64 1
+#define PLATFORM_64BITS 1
+#else
+#define PLATFORM_RISCV_32 1
+#endif
 #else
 #error "Please define your processor architecture."
 #endif

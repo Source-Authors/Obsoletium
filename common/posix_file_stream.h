@@ -287,12 +287,12 @@ class posix_file_stream {
                                      const int origin) const noexcept {
 #ifdef _WIN32
     const int errno_code{_fseeki64(fd_, offset, origin)};
-#elif defined( __APPLE__)
-    const int errno_code{fseeko(fd_, offset, origin)};
-#elif defined(__linux__)
+#elif defined(__linux__) && !defined(__ANDROID__) && defined(__GLIBC__)
     const int errno_code{fseeko64(fd_, offset, origin)};
 #else
-#error "Please define your platform."
+    // dimhotepus: fseeko is POSIX: macOS, iOS, FreeBSD, musl and Android
+    // (64-bit off_t on 64-bit targets) all have it.  Was #error there.
+    const int errno_code{fseeko(fd_, static_cast<off_t>(offset), origin)};
 #endif
     return {errno_code == 0,
             errno_code == 0 ? posix_error_ok : internal::posix_error_last()};
@@ -331,12 +331,11 @@ class posix_file_stream {
   [[nodiscard]] io_result<int64_t> tell() const noexcept {
 #ifdef _WIN32
     const int64_t file_pos{_ftelli64(fd_)};
-#elif defined( __APPLE__ )
-    const int64_t file_pos{ftello(fd_)};
-#elif defined( __linux__ )
+#elif defined(__linux__) && !defined(__ANDROID__) && defined(__GLIBC__)
     const int64_t file_pos{ftello64(fd_)};
 #else
-#error "Please define your platform."
+    // dimhotepus: ftello is POSIX, see seek().
+    const int64_t file_pos{static_cast<int64_t>(ftello(fd_))};
 #endif
     return {file_pos,
             file_pos != -1L ? posix_error_ok : internal::posix_error_last()};
