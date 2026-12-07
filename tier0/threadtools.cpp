@@ -16,8 +16,10 @@
 #elif defined(POSIX)
 
 #if !defined(OSX)
-	#include <sys/fcntl.h>
-	#include <sys/unistd.h>
+	// dimhotepus: <fcntl.h> / <unistd.h>, the <sys/...> spellings are
+	// non-standard (musl warns, other libcs may lack them).
+	#include <fcntl.h>
+	#include <unistd.h>
 	#define sem_unlink( arg )
 	#define OS_TO_PTHREAD(x) ((pthread_t)(x))
 #else
@@ -46,6 +48,12 @@ typedef PTHREAD_START_ROUTINE LPTHREAD_START_ROUTINE;
 #include <sys/resource.h>
 #ifdef LINUX
 #include <sys/syscall.h> // dimhotepus: gettid / tgkill.
+#endif
+#if defined(__FreeBSD__)
+// dimhotepus: pthread_setname_np, pthread_setaffinity_np, pthread_timedjoin_np,
+// pthread_suspend_np / pthread_resume_np, cpuset_t.
+#include <pthread_np.h>
+#include <sys/cpuset.h>
 #endif
 #define GetLastError() errno
 typedef void *LPVOID;
@@ -309,9 +317,12 @@ int ThreadGetPriority( ThreadHandle_t hThread )
 	}
 	return TP_PRIORITY_DEFAULT;
 #else
-	struct sched_param thread_param;
-	int policy;
-	pthread_getschedparam( (pthread_t)hThread, &policy, &thread_param );
+	// dimhotepus: Check the result, thread_param was read uninitialized on
+	// failure (MSan: use-of-uninitialized-value).
+	struct sched_param thread_param{};
+	int policy{ 0 };
+	if ( pthread_getschedparam( (pthread_t)hThread, &policy, &thread_param ) != 0 )
+		return TP_PRIORITY_DEFAULT;
 	return thread_param.sched_priority;
 #endif
 }
@@ -333,10 +344,10 @@ bool ThreadSetPriority( ThreadHandle_t hThread, int priority )
 	return pthread_equal( (pthread_t)hThread, pthread_self() ) &&
 		setpriority( PRIO_PROCESS, static_cast<id_t>( syscall( SYS_gettid ) ), priority ) == 0;
 #elif defined(POSIX)
-	struct sched_param thread_param; 
-	thread_param.sched_priority = priority; 
-	pthread_setschedparam( (pthread_t)hThread, SCHED_OTHER, &thread_param );
-	return true;
+	// dimhotepus: Report the real result (always returned true).
+	struct sched_param thread_param{};
+	thread_param.sched_priority = priority;
+	return pthread_setschedparam( (pthread_t)hThread, SCHED_OTHER, &thread_param ) == 0;
 #endif
 }
 
@@ -355,7 +366,25 @@ void ThreadSetAffinity( ThreadHandle_t hThread, intp nAffinityMask )
 	// dimhotepus: Implement affinity on Linux (was no-op).
 	cpu_set_t cpuSet;
 	CPU_ZERO( &cpuSet );
-	for ( int i = 0; i < 64 && i < CPU_SETSIZE; i++ )
+	// dimhotepus: Bits of intp, not always 64 (32-bit targets shifted past width).
+	for ( int i = 0; i < static_cast<int>( sizeof( nAffinityMask ) * CHAR_BIT ) && i < CPU_SETSIZE; i++ )
+	{
+		if ( ( static_cast<uint64>( nAffinityMask ) >> i ) & 1 )
+			CPU_SET( i, &cpuSet );
+	}
+#if defined(__ANDROID__)
+	// dimhotepus: Bionic has no pthread_setaffinity_np; sched_setaffinity
+	// works on the calling thread only.
+	if ( pthread_equal( (pthread_t)hThread, pthread_self() ) )
+		sched_setaffinity( 0, sizeof( cpuSet ), &cpuSet );
+#else
+	pthread_setaffinity_np( (pthread_t)hThread, sizeof( cpuSet ), &cpuSet );
+#endif
+#elif defined(__FreeBSD__)
+	// dimhotepus: FreeBSD affinity (was no-op).
+	cpuset_t cpuSet;
+	CPU_ZERO( &cpuSet );
+	for ( int i = 0; i < static_cast<int>( sizeof( nAffinityMask ) * CHAR_BIT ) && i < CPU_SETSIZE; i++ )
 	{
 		if ( ( static_cast<uint64>( nAffinityMask ) >> i ) & 1 )
 			CPU_SET( i, &cpuSet );
@@ -447,7 +476,9 @@ bool ThreadJoin( ThreadHandle_t hThread, unsigned timeout )
 			error.c_str() );
 		return false;
 	}
-#elif defined(LINUX)
+#elif ( defined(LINUX) && !defined(__ANDROID__) ) || defined(__FreeBSD__)
+	// dimhotepus: Bionic has no pthread_timedjoin_np (Android didn't link);
+	// FreeBSD has it, so it honors the timeout too.
 	if ( timeout != TT_INFINITE )
 	{
 		// dimhotepus: Respect timeout on Linux.
@@ -472,7 +503,8 @@ bool ThreadJoin( ThreadHandle_t hThread, unsigned timeout )
 // dimhotepus: Set name by pthread_t (not by ThreadId_t, which is OS thread id and can not be converted to pthread_t).
 static void SetPthreadDebugName( [[maybe_unused]] pthread_t thread, [[maybe_unused]] const char *pszName )
 {
-#if defined( LINUX )
+// dimhotepus: FreeBSD 12.2+ has the Linux-style pthread_setname_np.
+#if defined( LINUX ) || defined( __FreeBSD__ )
 	// The thread name is a meaningful C language string, whose length is
 	// restricted to 16 characters, including the terminating null byte ('\0').
 	char szThreadName[ 16 ];
@@ -532,7 +564,7 @@ void ThreadSetDebugName( ThreadId_t id, const char *pszName )
 			::SetThreadDescription( handle, description );
 		}
 	}
-#elif defined( _LINUX )
+#elif defined( _LINUX ) || defined( __FreeBSD__ )
 	// dimhotepus: ThreadId_t is pthread_t on POSIX.
 	SetPthreadDebugName( id == INVALID_THREAD_ID ? pthread_self() : (pthread_t)id, pszName );
 #elif defined( OSX )
@@ -673,13 +705,14 @@ bool CThreadSyncObject::Wait( uint32 dwTimeout )
         const auto armDeadline = [&]()
         {
             timespec now;
-#ifdef LINUX
+            // dimhotepus: Must use the clock the condition variable was
+            // created with: monotonic everywhere but Apple (no
+            // pthread_condattr_setclock there).  FreeBSD/Android used wall
+            // clock, so a clock change shortened or stretched waits.
+#if !defined( __APPLE__ )
             clock_gettime( CLOCK_MONOTONIC, &now );
 #else
-            timeval tv;
-            gettimeofday( &tv, NULL );
-            now.tv_sec = tv.tv_sec;
-            now.tv_nsec = static_cast<long>( tv.tv_usec ) * 1000L;
+            clock_gettime( CLOCK_REALTIME, &now );
 #endif
             const uint64 nNs = (uint64)now.tv_nsec + (uint64)dwTimeout * 1000000ull;
             deadline.tv_sec = now.tv_sec + static_cast<time_t>( nNs / 1000000000ull );
@@ -704,12 +737,13 @@ bool CThreadSyncObject::Wait( uint32 dwTimeout )
                     bRet = true;
                     break;
                 }
-                // dimhotepus: No 10 ms polling anymore (Set broadcasts). "Infinite" is ~49 days, re-arm when it ends.
-                if ( dwTimeout == TT_INFINITE && ret == ETIMEDOUT )
-                {
-                    ret = 0; // force the loop to spin back around
-                    armDeadline();
-                }
+            }
+            // dimhotepus: No 10 ms polling anymore (Set broadcasts). "Infinite" is ~49 days, re-arm when it ends.
+            // Was manual-reset only, so an infinite auto-reset wait returned false after ~49 days.
+            if ( dwTimeout == TT_INFINITE && ret == ETIMEDOUT && !m_bWakeForEvent )
+            {
+                ret = 0; // force the loop to spin back around
+                armDeadline();
             }
         }
 
@@ -742,7 +776,9 @@ CThreadEvent::CThreadEvent( bool bManualReset )
     // dimhotepus: Use monotonic clock for timeouts on Linux, wall clock jumps must not break waits.
     pthread_condattr_t condAttr;
     pthread_condattr_init( &condAttr );
-#ifdef LINUX
+    // dimhotepus: Monotonic on every POSIX that supports it (FreeBSD, Android
+    // too), not only LINUX.  Wait() computes deadlines on the same clock.
+#if !defined( __APPLE__ )
     pthread_condattr_setclock( &condAttr, CLOCK_MONOTONIC );
 #endif
     pthread_cond_init( &m_Condition, &condAttr );
@@ -1164,10 +1200,6 @@ int64 ThreadInterlockedExchangeAdd64( int64 volatile *pDest, int64 value )
 
 #elif defined(GNUC)
 
-#ifdef OSX
-#include <libkern/OSAtomic.h>
-#endif
-
 
 long ThreadInterlockedIncrement( long volatile *pDest )
 {
@@ -1218,15 +1250,11 @@ bool ThreadInterlockedAssignPointerIf( void * volatile *pDest, void *value, void
 
 int64 ThreadInterlockedCompareExchange64( int64 volatile *pDest, int64 value, int64 comperand )
 {
-#if defined(OSX)
-	int64 retVal = *pDest;
-	if ( OSAtomicCompareAndSwap64( comperand, value, pDest ) )
-		retVal = *pDest;
-	
-	return retVal;
-#else
+	// dimhotepus: The OSX branch returned the *new* value on success and a
+	// stale pre-read on failure (callers compare the result with comperand,
+	// so a successful CAS looked failed and vice versa), and used the
+	// deprecated OSAtomic API.  The builtin is correct everywhere.
 	return __sync_val_compare_and_swap( pDest, comperand, value  );
-#endif
 }
 
 bool ThreadInterlockedAssignIf64( int64 volatile * pDest, int64 value, int64 comperand ) 
@@ -1237,14 +1265,9 @@ bool ThreadInterlockedAssignIf64( int64 volatile * pDest, int64 value, int64 com
 int64 ThreadInterlockedExchange64( int64 volatile *pDest, int64 value )
 {
 	Assert( (size_t)pDest % 8 == 0 );
-	int64 Old;
-	
-	do 
-	{
-		Old = *pDest;
-	} while (ThreadInterlockedCompareExchange64(pDest, value, Old) != Old);
-	
-	return Old;
+	// dimhotepus: Single atomic exchange instead of a CAS retry loop with a
+	// plain (racy, TSan-reported) read of *pDest.
+	return __atomic_exchange_n( pDest, value, __ATOMIC_SEQ_CST );
 }
 
 
@@ -2146,8 +2169,15 @@ unsigned int CThread::Suspend()
 	{
 	};
 	return ( susCount) != 0;
+#elif defined(__FreeBSD__)
+	// dimhotepus: FreeBSD (was #error).
+	const int susCount = m_nSuspendCount++;
+	pthread_suspend_np( m_threadId );
+	return susCount != 0;
 #else
-#error "Please define your platform"
+	// dimhotepus: No way to suspend another thread here (was #error).
+	AssertMsg( false, "CThread::Suspend is unsupported on this platform" );
+	return 0;
 #endif
 }
 
@@ -2164,8 +2194,15 @@ unsigned int CThread::Resume()
 	{
 	};	
 	return ( susCount - 1) != 0;
+#elif defined(__FreeBSD__)
+	// dimhotepus: FreeBSD (was #error).
+	const int susCount = m_nSuspendCount--;
+	pthread_resume_np( m_threadId );
+	return ( susCount - 1 ) != 0;
 #else
-#error "Please define your platform"
+	// dimhotepus: No way to resume another thread here (was #error).
+	AssertMsg( false, "CThread::Resume is unsupported on this platform" );
+	return 0;
 #endif
 }
 #endif
