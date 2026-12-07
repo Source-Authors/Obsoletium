@@ -37,7 +37,10 @@ $Configuration
 
 	$Compiler
 	{
-		$AdditionalIncludeDirectories		"$SRCDIR\common;$SRCDIR\public;$SRCDIR\public\tier0;$SRCDIR\public\tier1"
+		// dimhotepus: common\posix holds a SAL (sal.h) stand-in and DirectXMath
+		// comes from thirdparty: mathlib headers include <DirectXMath.h>, which
+		// only the Windows SDK provides otherwise.
+		$AdditionalIncludeDirectories		"$SRCDIR\common;$SRCDIR\public;$SRCDIR\public\tier0;$SRCDIR\public\tier1;$SRCDIR\common\posix;$SRCDIR\thirdparty\DirectXMath\Inc"
 		$AdditionalLibraryDirectories		"$LIBCOMMON;$LIBPUBLIC" [$OSXALL]
 		// dimhotepus: Do not define COMPILER_GCC as it may be COMPILER_CLANG.
 		$PreprocessorDefinitions		"$BASE;GNUC;POSIX;_DLL_EXT=$_DLL_EXT"
@@ -55,6 +58,10 @@ $Configuration
 		$GCC_ExtraCompilerFlags			"$BASE -arch x86_64"		[$OSX64]
 		// dimhotepus: Apple silicon.
 		$GCC_ExtraCompilerFlags			"$BASE -arch arm64"			[$OSXARM64]
+		// dimhotepus: Native 16-byte CAS (cmpxchg16b) for CTSList / CTSQueue heads
+		// and ThreadInterlockedAssignIf128, inline instead of libatomic calls.
+		$GCC_ExtraCompilerFlags			"$BASE -mcx16"				[$LINUX32 || $LINUX64]
+		$GCC_ExtraCompilerFlags			"$BASE -mcx16"				[$OSX32 || $OSX64]
 
 		$Create/UsePCHThroughFile	"stdafx.h"
 	}
@@ -63,6 +70,9 @@ $Configuration
 	{
 		$GCC_ExtraLinkerFlags			"$BASE -arch x86_64"		[$OSX64]
 		$GCC_ExtraLinkerFlags			"$BASE -arch arm64"			[$OSXARM64]
+		// dimhotepus: Non-x86 Linux: GCC emits libatomic calls for 16-byte atomics
+		// (std::atomic<TSLHead_t>), so link it.  Apple clang inlines them.
+		$GCC_ExtraLinkerFlags			"$BASE -latomic"			[$LINUXARM64]
 	}
 
 }
