@@ -3,14 +3,27 @@
 #include "stdafx.h"
 #include "tier0/scoped_breakpad_handler.h"
 
+#include <climits>
+#include <string>
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
+// dimhotepus: Breakpad has in-process clients only for Windows, Linux (incl.
+// Android) and macOS.  iOS (client/ios is a different API) and FreeBSD (no
+// client) used to hit #error; they now get a no-op handler.
 #if defined(_WIN32)
+#define SE_BREAKPAD_WINDOWS 1
 #include "client/windows/handler/exception_handler.h"
 #elif defined(_LINUX)
+#define SE_BREAKPAD_LINUX 1
 #include "client/linux/handler/exception_handler.h"
-#elif defined(OSX)
+#elif defined(OSX) && !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+#define SE_BREAKPAD_MAC 1
 #include "client/mac/handler/exception_handler.h"
 #else
-#error "Please define your target os."
+#define SE_BREAKPAD_NONE 1
 #endif
 
 #include "tier0/dbg.h"
@@ -23,9 +36,9 @@ class ScopedBreakpadHandler::Impl final {
  public:
   explicit Impl(std::string_view dump_path)
       :
-#if defined(_WIN32)
+#if defined(SE_BREAKPAD_WINDOWS)
         exception_handler_{
-            UTF8ToWide(std::string{dump_path}), nullptr, MinidumpCallback,
+            UTF8ToWide(dump_path), nullptr, MinidumpCallback,
             nullptr,
             // Exception, invalid parameter and pure call.
             google_breakpad::ExceptionHandler::HANDLER_ALL,
@@ -35,21 +48,30 @@ class ScopedBreakpadHandler::Impl final {
                 MiniDumpWithUnloadedModules |
                 MiniDumpWithIndirectlyReferencedMemory),
             L"", nullptr}
-#elif defined(_LINUX)
-        minidump_descriptor_{dump_path},
-        exception_handler_{descriptor, nullptr, MinidumpCallback,
+#elif defined(SE_BREAKPAD_LINUX)
+        // dimhotepus: MinidumpDescriptor's ctor is explicit and takes
+        // std::string (string_view doesn't convert), and the handler was
+        // built from an undeclared "descriptor": Linux didn't compile.
+        minidump_descriptor_{std::string{dump_path}},
+        exception_handler_{minidump_descriptor_, nullptr, MinidumpCallback,
                            nullptr,    true,    -1}
-#elif defined(OSX)
-        exception_handler_{dump_path, nullptr, MinidumpCallback,
+#elif defined(SE_BREAKPAD_MAC)
+        // dimhotepus: Breakpad takes const std::string&, no string_view.
+        exception_handler_{std::string{dump_path}, nullptr, MinidumpCallback,
                            nullptr,   true,    nullptr}
 #else
-#error "Please define your target os."
+        dump_path_{dump_path}
 #endif
   {
   }
 
   [[nodiscard]] bool WriteMinidump() {
+#if defined(SE_BREAKPAD_NONE)
+    // No breakpad client on this platform.
+    return false;
+#else
     return exception_handler_.WriteMinidump();
+#endif
   }
 
   Impl(const Impl&) = delete;
@@ -58,7 +80,7 @@ class ScopedBreakpadHandler::Impl final {
   Impl& operator=(Impl&&) = delete;
 
  private:
-#if defined(_WIN32)
+#if defined(SE_BREAKPAD_WINDOWS)
   google_breakpad::ExceptionHandler exception_handler_;
 
   static bool MinidumpCallback(const wchar_t* dump_path,
@@ -74,26 +96,26 @@ class ScopedBreakpadHandler::Impl final {
     return succeeded;
   }
 
-  [[nodiscard]] std::wstring UTF8ToWide(const std::string& utf8) {
-    if (utf8.length() == 0) {
+  // dimhotepus: Convert straight into the result (no temporary heap buffer
+  // and extra copy), take string_view (no std::string temporary), static as
+  // it is called from the member initializer list before *this is built.
+  [[nodiscard]] static std::wstring UTF8ToWide(std::string_view utf8) {
+    if (utf8.empty() || utf8.size() > static_cast<size_t>(INT_MAX)) {
       return std::wstring();
     }
 
-    // compute the length of the buffer we'll need
-    int charcount =
-        MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, nullptr, 0);
-
-    if (charcount == 0) {
+    const int size = static_cast<int>(utf8.size());
+    const int charcount =
+        MultiByteToWideChar(CP_UTF8, 0, utf8.data(), size, nullptr, 0);
+    if (charcount <= 0) {
       return std::wstring();
     }
 
-    // convert
-    wchar_t* buf = new wchar_t[charcount];
-    RunCodeAtScopeExit(delete[] buf);
-    MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, buf, charcount);
-    return std::wstring{buf};
+    std::wstring wide(static_cast<size_t>(charcount), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, utf8.data(), size, wide.data(), charcount);
+    return wide;
   }
-#elif defined(_LINUX)
+#elif defined(SE_BREAKPAD_LINUX)
   google_breakpad::MinidumpDescriptor minidump_descriptor_;
   google_breakpad::ExceptionHandler exception_handler_;
 
@@ -108,7 +130,7 @@ class ScopedBreakpadHandler::Impl final {
 
     return succeeded;
   }
-#elif defined(OSX)
+#elif defined(SE_BREAKPAD_MAC)
   google_breakpad::ExceptionHandler exception_handler_;
 
   static bool MinidumpCallback(const char* dump_dir, const char* minidump_id,
@@ -122,7 +144,7 @@ class ScopedBreakpadHandler::Impl final {
     return succeeded;
   }
 #else
-#error "Please define your target os."
+  [[maybe_unused]] std::string dump_path_;
 #endif
 };
 
