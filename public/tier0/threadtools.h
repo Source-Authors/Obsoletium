@@ -1364,7 +1364,11 @@ public:
 	void UnlockWrite() const { const_cast<CThreadSpinRWLock *>(this)->UnlockWrite(); }
 
 private:
-	struct LockInfo_t
+	// dimhotepus: alignas(8).  With only 4-byte alignment clang + libstdc++
+	// can't prove the CAS target is 8-aligned and calls the generic
+	// __atomic_compare_exchange from libatomic, which tier0 doesn't link:
+	// undefined symbol on Linux.  Now it is a single inline 8-byte CAS.
+	struct alignas(8) LockInfo_t
 	{
 		uint32		m_writerId; // dimhotepus: Folded ThreadId_t, see ThreadIdToLockOwnerId.
 		int		m_nReaders;
