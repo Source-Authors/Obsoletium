@@ -1255,6 +1255,13 @@ void Mod_LoadOcclusion( void )
 			b->numoccluders = buf.GetInt();
 			if (b->numoccluders)
 			{
+				// dimhotepus: This version had none of the overflow checks of the other versions (CS:GO backport). On
+				// 32 bit the allocation size wrapped while the loop below still wrote numoccluders entries, and a huge
+				// count looped over (and allocated for) entries that are not in the lump. Require them to exist.
+				const int nOccluderBytes = ComputeBytesToRead( b->numoccluders, sizeof(doccluderdataV1_t), lh.GetLoadName(), "occluder data" );
+				if ( nOccluderBytes < 0 || nOccluderBytes > buf.GetBytesRemaining() )
+					Host_Error( "Map %s is corrupted and cannot be loaded: %d occluders do not fit the lump.", lh.GetMapName(), b->numoccluders );
+
 				b->occluders = Hunk_AllocName<doccluderdata_t>( b->numoccluders, "occluder data" );
 
 				doccluderdataV1_t temp;
