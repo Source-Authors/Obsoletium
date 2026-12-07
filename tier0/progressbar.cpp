@@ -4,7 +4,9 @@
 
 #include "tier0/progressbar.h"
 #include "tier0/platform.h"
-#include "vstdlib/pch_vstdlib.h"
+// dimhotepus: vstdlib/pch_vstdlib.h dropped.  Nothing from it is used, tier0
+// must not depend on tier1 / vstdlib (they link against tier0), and it pulled
+// <malloc.h> which doesn't exist on macOS / iOS.
 
 #include <atomic>
 

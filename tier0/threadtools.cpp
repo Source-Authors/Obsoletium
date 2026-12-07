@@ -4,7 +4,8 @@
 
 #include <thread>
 
-#include "tier1/strtools.h"
+// dimhotepus: tier1/strtools.h dropped: nothing from it is used here and
+// tier0 must not depend on tier1 (tier1 links against tier0).
 #include "tier0/dynfunction.h"
 #ifdef _WIN32
 	#include "winlite.h"

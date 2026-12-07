@@ -6,9 +6,21 @@
 //=============================================================================//
 
 #include "stdafx.h"
-#include "vstdlib/pch_vstdlib.h"
+// dimhotepus: vstdlib/pch_vstdlib.h dropped, tier0 must not depend on
+// tier1 / vstdlib (layering, and <malloc.h> breaks macOS / iOS).
 
 #ifdef DBGFLAG_VALIDATE
+
+// dimhotepus: Local replacement for tier1 Q_strncpy.  Always terminates,
+// works for both char and wchar_t tchar.
+template <size_t N>
+static void CopyValObjectString( tchar (&dst)[N], const tchar *src )
+{
+	size_t i = 0;
+	for ( ; i + 1 < N && src[i]; ++i )
+		dst[i] = src[i];
+	dst[i] = 0;
+}
 
 //-----------------------------------------------------------------------------
 // Purpose: Initializer
@@ -25,11 +37,13 @@ void CValObject::Init( tchar *pchType, void *pvObj, tchar *pchName,
 					   CValObject *pValObjectParent, CValObject *pValObjectPrev )
 {
 	m_nUser = 0;
+	// dimhotepus: Was left uninitialized (MSan: use of uninitialized value).
+	m_bNewSinceSnapshot = false;
 
 	// Initialize pchType:
 	if ( NULL != pchType )
 	{
-		Q_strncpy( m_rgchType, pchType, (int) ( sizeof(m_rgchType) / sizeof(*m_rgchType) ) );
+		CopyValObjectString( m_rgchType, pchType );
 	}
 	else
 	{
@@ -41,11 +55,12 @@ void CValObject::Init( tchar *pchType, void *pvObj, tchar *pchName,
 	// Initialize pchName: 
 	if ( NULL != pchName )
 	{
-		Q_strncpy( m_rgchName, pchName, sizeof(m_rgchName) / sizeof(*m_rgchName) );
+		CopyValObjectString( m_rgchName, pchName );
 	}
 	else
 	{
-		m_rgchName[0] = NULL;
+		// dimhotepus: '\0', NULL may be nullptr (not convertible to tchar).
+		m_rgchName[0] = '\0';
 	}
 
 	m_pValObjectParent = pValObjectParent;
