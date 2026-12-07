@@ -51,7 +51,8 @@ private:
 	// Frees the command line arguments
 	void CleanUpParms();
 	// Adds an argument..
-	void AddArgument( const char *pFirst, const char *pLast );
+	// dimhotepus: Returns false when the parameter table is full.
+	bool AddArgument( const char *pFirst, const char *pLast );
 
 private:
 	// Copy of actual command line
@@ -470,13 +471,18 @@ const char *CCommandLine::CheckParm( const char *psz, const char **ppszValue ) c
 //-----------------------------------------------------------------------------
 // Adds an argument..
 //-----------------------------------------------------------------------------
-void CCommandLine::AddArgument( const char *pFirst, const char *pLast )
+bool CCommandLine::AddArgument( const char *pFirst, const char *pLast )
 {
 	if ( pLast <= pFirst )
-		return;
+		return true;
 
+	// dimhotepus: Drop extra arguments with a warning instead of Error(),
+	// which terminated the process on a long (e.g. @response-file) command line.
 	if ( m_nParmCount >= MAX_PARAMETERS )
-		Error( "CCommandLine::AddArgument: exceeded %d parameters", MAX_PARAMETERS );
+	{
+		Warning( "CCommandLine::AddArgument: exceeded %d parameters, ignoring the rest.\n", MAX_PARAMETERS );
+		return false;
+	}
 
 	const size_t nLen = pLast - pFirst + 1;
 	m_ppParms[m_nParmCount] = new char[nLen];
@@ -484,6 +490,7 @@ void CCommandLine::AddArgument( const char *pFirst, const char *pLast )
 	m_ppParms[m_nParmCount][nLen - 1] = 0;
 
 	++m_nParmCount;
+	return true;
 }
 
 
@@ -511,7 +518,8 @@ void CCommandLine::ParseCommandLine()
 			if ( *pChar != '\"' )
 				continue;
 
-			AddArgument( pFirstLetter, pChar );
+			if ( !AddArgument( pFirstLetter, pChar ) )
+				return;
 			pFirstLetter = nullptr;
 			bInQuotes = false;
 			continue;
@@ -537,7 +545,8 @@ void CCommandLine::ParseCommandLine()
 		// Here, we're in the middle of a word. Look for the end of it.
 		if ( isspace( static_cast< unsigned char >( *pChar ) ) )
 		{
-			AddArgument( pFirstLetter, pChar );
+			if ( !AddArgument( pFirstLetter, pChar ) )
+				return;
 			pFirstLetter = nullptr;
 		}
 	}
