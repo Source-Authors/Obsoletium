@@ -20,6 +20,9 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
+#if defined( __APPLE__ ) || defined( __FreeBSD__ ) || defined( __ANDROID__ )
+#include <cstdlib>  // arc4random_buf
+#endif
 #endif
 
 #ifdef REQUIRE_HARDWARE_KEY
@@ -153,13 +156,28 @@ MUST_CHECK_RETURN bool Plat_GetSecureRandomBytes(
 
 	return true;
 #else
+	// dimhotepus: Same contract as the Windows branch: 0 bytes is a success,
+	// null buffer is a failure (was a null deref / read() into null).
+	if ( nBytes == 0 )
+		return true;
+	if ( pBuffer == nullptr )
+		return false;
+
+#if defined( __APPLE__ ) || defined( __FreeBSD__ ) || defined( __ANDROID__ )
+	// dimhotepus: arc4random_buf is the system CSPRNG on Apple / BSD / Bionic.
+	// It can't fail, needs no fd and works inside the iOS / macOS sandbox
+	// where /dev/urandom may be unavailable.
+	arc4random_buf( pBuffer, nBytes );
+	return true;
+#else
 	const int fd = open( "/dev/urandom", O_RDONLY | O_CLOEXEC );
 	if ( fd < 0 )
 		return false;
 
 	RunCodeAtScopeExit( close( fd ) );
 
-	byte  *pDest = pBuffer;
+	// dimhotepus: void* doesn't implicitly convert to byte* in C++ (didn't compile).
+	byte  *pDest = static_cast< byte * >( pBuffer );
 	size_t nLeft = nBytes;
 	while ( nLeft > 0 )
 	{
@@ -175,5 +193,6 @@ MUST_CHECK_RETURN bool Plat_GetSecureRandomBytes(
 	}
 
 	return true;
+#endif
 #endif
 }
