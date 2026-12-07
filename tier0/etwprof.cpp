@@ -9,6 +9,9 @@
 
 #ifdef	ETW_MARKS_ENABLED
 
+#include <atomic>
+#include <cstdarg>
+#include <cstdio>
 #include <memory>
 
 #include "winlite.h"
@@ -21,9 +24,16 @@
 
 // These are defined in evntrace.h but you need a Vista+ Windows
 // SDK to have them available, so I define them here.
+// dimhotepus: Guarded, current SDKs define them in evntrace.h (redefinition).
+#ifndef EVENT_CONTROL_CODE_DISABLE_PROVIDER
 #define EVENT_CONTROL_CODE_DISABLE_PROVIDER 0
+#endif
+#ifndef EVENT_CONTROL_CODE_ENABLE_PROVIDER
 #define EVENT_CONTROL_CODE_ENABLE_PROVIDER  1
+#endif
+#ifndef EVENT_CONTROL_CODE_CAPTURE_STATE
 #define EVENT_CONTROL_CODE_CAPTURE_STATE    2
+#endif
 
 // EVNTAPI is used in evntprov.h which is included by ValveETWProviderEvents.h
 // We define EVNTAPI without the DECLSPEC_IMPORT specifier so that
@@ -138,8 +148,9 @@ void ETWMarkPrintf( PRINTF_FORMAT_STRING const char *pMessage, ... ) FMTFUNCTION
 	char buffer[1000];
 	va_list args;
 	va_start( args, pMessage ); //-V2018 //-V2019
-	// dimhotepus: Prevent buffer overflow by ensuring vsprintf_s doesn't exceed buffer
-	int nWritten = vsprintf_s( buffer, sizeof(buffer), pMessage, args );
+	// dimhotepus: vsnprintf truncates.  vsprintf_s calls the invalid parameter
+	// handler (crash by default) when the text doesn't fit in 1000 chars.
+	const int nWritten = vsnprintf( buffer, sizeof(buffer), pMessage, args );
 	va_end( args );
 
 	// dimhotepus: Only emit event if formatting succeeded
@@ -309,11 +320,12 @@ int64 ETWEnd( const char *pMessage, int64 nStartTime )
 
 // Record server and client frame counts separately, in case they are
 // in the same process.
-static int s_nRenderFrameCount[2];
+// dimhotepus: Atomic, ETWGetRenderFrameNumber is read from other threads.
+static std::atomic<int> s_nRenderFrameCount[2];
 
 int ETWGetRenderFrameNumber()
 {
-	return s_nRenderFrameCount[0];
+	return s_nRenderFrameCount[0].load( std::memory_order_relaxed );
 }
 
 // Insert a render frame marker using the Valve-FrameRate provider. Automatically
@@ -327,21 +339,22 @@ void ETWRenderFrameMark( bool bIsServerProcess )
 
 	int64 nCurrentFrameTime = GetQPCTime();
 	float flElapsedFrameTime = 0.0f;
-	if ( s_nRenderFrameCount[bIsServerProcess] )
+	const int nFrame = s_nRenderFrameCount[bIsServerProcess].load( std::memory_order_relaxed );
+	if ( nFrame )
 	{
 		flElapsedFrameTime = QPCToMS( nCurrentFrameTime - s_lastFrameTime[bIsServerProcess] );
 	}
 
 	if ( bIsServerProcess )
 	{
-		EventWriteServerRenderFrameMark( s_nRenderFrameCount[bIsServerProcess], flElapsedFrameTime );
+		EventWriteServerRenderFrameMark( nFrame, flElapsedFrameTime );
 	}
 	else
 	{
-		EventWriteRenderFrameMark( s_nRenderFrameCount[bIsServerProcess], flElapsedFrameTime );
+		EventWriteRenderFrameMark( nFrame, flElapsedFrameTime );
 	}
 
-	++s_nRenderFrameCount[bIsServerProcess];
+	s_nRenderFrameCount[bIsServerProcess].store( nFrame + 1, std::memory_order_relaxed );
 	s_lastFrameTime[bIsServerProcess] = nCurrentFrameTime;
 }
 
@@ -426,10 +439,13 @@ void ETWSendPacket( const char *pTo, int nWireSize, int nOutSequenceNR, int nOut
 	{
 		return;
 	}
-	static int s_nCumulativeWireSize;
-	s_nCumulativeWireSize += nWireSize;
+	// dimhotepus: Atomic (network threads) and wrapping unsigned math, the
+	// signed int running total overflowed (UB) after 2 GiB.
+	static std::atomic<unsigned> s_nCumulativeWireSize;
+	const int nCumulative = static_cast<int>( s_nCumulativeWireSize.fetch_add(
+		static_cast<unsigned>( nWireSize ), std::memory_order_relaxed ) + static_cast<unsigned>( nWireSize ) );
 
-	EventWriteSendPacket( pTo, nWireSize, nOutSequenceNR, nOutSequenceNrAck, s_nCumulativeWireSize );
+	EventWriteSendPacket( pTo, nWireSize, nOutSequenceNR, nOutSequenceNrAck, nCumulative );
 }
 
 void ETWThrottled()
@@ -444,10 +460,13 @@ void ETWReadPacket( const char *pFrom, int nWireSize, int nInSequenceNR, int nOu
 	{
 		return;
 	}
-	static int s_nCumulativeWireSize;
-	s_nCumulativeWireSize += nWireSize;
+	// dimhotepus: Atomic (network threads) and wrapping unsigned math, the
+	// signed int running total overflowed (UB) after 2 GiB.
+	static std::atomic<unsigned> s_nCumulativeWireSize;
+	const int nCumulative = static_cast<int>( s_nCumulativeWireSize.fetch_add(
+		static_cast<unsigned>( nWireSize ), std::memory_order_relaxed ) + static_cast<unsigned>( nWireSize ) );
 
-	EventWriteReadPacket( pFrom, nWireSize, nInSequenceNR, nOutSequenceNRAck, s_nCumulativeWireSize );
+	EventWriteReadPacket( pFrom, nWireSize, nInSequenceNR, nOutSequenceNRAck, nCumulative );
 }
 
 #endif // ETW_MARKS_ENABLED
