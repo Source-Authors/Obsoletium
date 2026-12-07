@@ -13,7 +13,9 @@
 namespace s1::win
 {
 
-[[nodiscard]] std::error_code GetSystemError( int errc ) noexcept
+// dimhotepus: inline, a non-inline function defined in a header is a
+// multiple-definition link error once two .cpp files include it.
+[[nodiscard]] inline std::error_code GetSystemError( int errc ) noexcept
 {
 	return std::error_code{ errc, std::system_category() };
 }

@@ -45,7 +45,9 @@ int hook_code, uintptr_t wide_param, LONG_PTR low_param )
 	case WM_KEYDOWN:
 	case WM_KEYUP:
 		{
-			should_skip_key = ( !should_enable_windows_shortcut_keys_fn_() &&
+			// dimhotepus: Pass keys through if no callback (was a null call).
+			should_skip_key = ( should_enable_windows_shortcut_keys_fn_ &&
+			                    !should_enable_windows_shortcut_keys_fn_() &&
 			                    ( ( keyboard_dll_hooks->vkCode == VK_LWIN ) ||
 			                      ( keyboard_dll_hooks->vkCode == VK_RWIN ) ) );
 			break;

@@ -29,7 +29,9 @@ public:
 		const unsigned current_mode{ ::GetErrorMode() };
 
 		// Nobody changed mode between, reset.
-		if ( current_mode == new_mode_ )
+		// dimhotepus: The ctor set old | new, so compare with that.  Comparing
+		// with new_mode_ alone never matched when old had bits: never restored.
+		if ( current_mode == ( old_mode_ | new_mode_ ) )
 			::SetErrorMode( old_mode_ );
 	}
 

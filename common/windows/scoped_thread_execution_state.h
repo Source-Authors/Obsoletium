@@ -88,16 +88,17 @@ public:
 	{
 		if ( old_state_ != ThreadExecutionState::Error )
 		{
-#ifndef NDEBUG
-			const auto expected_old_state =
+			// dimhotepus: Restore in every build.  The restore call itself was
+			// inside #ifndef NDEBUG, so release builds kept e.g. the display /
+			// system required forever.
+			[[maybe_unused]] const auto expected_old_state =
 				to_underlying( ThreadExecutionState::Continuous | new_state_ );
-			const auto actual_old_state = ::SetThreadExecutionState(
+			[[maybe_unused]] const auto actual_old_state = ::SetThreadExecutionState(
 				to_underlying( ThreadExecutionState::Continuous | old_state_ ) );
 			AssertMsg( actual_old_state == expected_old_state,
 			           "Unbalanced SetThreadExecutionState, smth changed it from "
-			           "expected 0x%lu to actual 0x%lu.",
+			           "expected 0x%lx to actual 0x%lx.",
 			           expected_old_state, actual_old_state );
-#endif
 		}
 	}
 

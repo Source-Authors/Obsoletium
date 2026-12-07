@@ -31,8 +31,12 @@ class ScopedComInitializer
 public:
 	explicit ScopedComInitializer( COINIT com_type ) noexcept
 		:
+		hr_{ CoInitializeEx( nullptr, to_underlying( com_type ) ) },
+		// dimhotepus: S_FALSE (COM already initialized on this thread) is a
+		// success that still needs a matching CoUninitialize.  It was reported
+		// as an error and the uninitialize skipped (leaked COM init count).
 		error_code_{
-			static_cast< int >( CoInitializeEx( nullptr, to_underlying( com_type ) ) ),
+			hr_ >= 0 ? 0 : static_cast< int >( hr_ ),
 			s1::win::com::com_error_category()
 		}
 	{
@@ -50,11 +54,12 @@ public:
 
 	~ScopedComInitializer() noexcept
 	{
-		if ( !error_code_ )
+		if ( hr_ >= 0 )
 			CoUninitialize();
 	}
 
 private:
+	const HRESULT hr_;
 	const std::error_code error_code_;
 };
 

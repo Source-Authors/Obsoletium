@@ -52,16 +52,38 @@ HFONT ScaleFontByDpi( HFONT old_font, unsigned previousDpiY, unsigned newDpiY )
 	return nullptr;
 }
 
-// Get the font for the window, then delete it.
-BOOL DeleteWindowFont( HWND window )
+// dimhotepus: Window property holding the font *we* created for a window.
+// The old code deleted whatever font the window had: in dialogs all controls
+// share the dialog font (owned by the dialog manager / MFC), so the first child
+// deleted the shared font under every other control (and the dialog deleted it
+// again on destroy).  Only fonts recorded here are ever deleted.
+constexpr wchar_t kS1OwnedFontProp[]{ L"S1.DpiOwnedFont" };
+
+// Delete the font we created for this window, if any.
+BOOL DeleteOwnedWindowFont( HWND window )
 {
-	// Get a handle to the font.
-	HFONT font{ GetWindowFont( window ) };
-	if ( !font )
+	const auto owned = static_cast< HFONT >( ::RemovePropW( window, kS1OwnedFontProp ) );
+	if ( !owned )
 		return FALSE;
 
-	SetWindowFont( window, nullptr, FALSE );
-	return ::DeleteObject( font );
+	if ( GetWindowFont( window ) == owned )
+		SetWindowFont( window, nullptr, FALSE );
+	return ::DeleteObject( owned );
+}
+
+// Get the fonts we created for the window and its children, then delete them.
+BOOL DeleteWindowFont( HWND window )
+{
+	// dimhotepus: Children got their own scaled fonts too, which leaked.
+	(void)::EnumChildWindows(
+		window,
+		[]( HWND child, LPARAM ) -> BOOL
+		{
+			DeleteOwnedWindowFont( child );
+			return TRUE;
+		},
+		0 );
+	return DeleteOwnedWindowFont( window );
 }
 
 BOOL ApplyDpiToWindowFont( HWND window, unsigned previousDpiY,
@@ -76,7 +98,10 @@ BOOL ApplyDpiToWindowFont( HWND window, unsigned previousDpiY,
 		::SendMessage( window, WM_SETFONT, reinterpret_cast< WPARAM >( new_font ),
 		               MAKELPARAM( TRUE, 0 ) );
 
-		return old_font ? ::DeleteObject( old_font ) : TRUE;
+		// dimhotepus: Remember ownership, free only our previous font.
+		const auto previous_owned = static_cast< HFONT >( ::RemovePropW( window, kS1OwnedFontProp ) );
+		(void)::SetPropW( window, kS1OwnedFontProp, new_font );
+		return previous_owned ? ::DeleteObject( previous_owned ) : TRUE;
 	}
 
 	return FALSE;
@@ -142,8 +167,10 @@ void ApplyDpiToWindow( HWND parentWnd, unsigned previousDpiX,
 		::SetWindowPos( child_window, nullptr, scaled_x, scaled_y, scaled_width,
 		                scaled_height, SWP_NOZORDER | SWP_NOACTIVATE );
 
-		// Apply DPI scaling for font in all child controls.
-		ApplyDpiToWindow( child_window, old_dpi_y, new_y_dpi );
+		// dimhotepus: Scale only this child's font.  EnumChildWindows already
+		// visits every descendant, so recursing into ApplyDpiToWindow (with
+		// x/y DPI arguments swapped) moved and resized grandchildren twice.
+		ApplyDpiToWindowFont( child_window, old_dpi_y, new_y_dpi );
 
 		return 1;
 	},
@@ -193,6 +220,11 @@ void CDpiWindowBehavior::OnDestroyWindow()
 	Assert( !m_is_destroyed );
 	Assert( m_window_handle );
 
+	// dimhotepus: Never created (e.g. control not subclassed): nothing to free,
+	// and EnumChildWindows( nullptr ) would walk every top-level window.
+	if ( !m_window_handle )
+		return;
+
 	DeleteWindowFont( m_window_handle );
 	m_window_handle = nullptr;
 #ifndef NDEBUG
@@ -207,7 +239,8 @@ void CDpiWindowBehavior::OnDestroyWindow()
 
 [[nodiscard]] int CDpiWindowBehavior::ScaleOnY( int value ) const
 {
-	return ScaleByDpi( m_previous_dpi_x, value, m_current_dpi_x );
+	// dimhotepus: Y uses Y DPI (copy-pasted X before).
+	return ScaleByDpi( m_previous_dpi_y, value, m_current_dpi_y );
 }
 
 LRESULT CDpiWindowBehavior::OnWindowDpiChanged( WPARAM wParam, LPARAM lParam )
@@ -224,7 +257,10 @@ LRESULT CDpiWindowBehavior::OnWindowDpiChanged( WPARAM wParam, LPARAM lParam )
 	                SWP_NOZORDER | SWP_NOACTIVATE );
 
 	// Apply font scaling and notify children.
-	::ApplyDpiToWindow( m_window_handle, m_previous_dpi_x, m_previous_dpi_y );
+	// dimhotepus: Scale from the DPI the window has *now* (m_current_*), not
+	// from the one before it: after the second DPI change sizes were scaled
+	// from a stale DPI.
+	::ApplyDpiToWindow( m_window_handle, m_current_dpi_x, m_current_dpi_y );
 
 	m_previous_dpi_x = std::exchange( m_current_dpi_x, LOWORD( wParam ) );
 	m_previous_dpi_y = std::exchange( m_current_dpi_y, HIWORD( wParam ) );
@@ -271,7 +307,10 @@ BOOL CDpiWindowBehavior::ApplyDpiToWindow( bool recompute_window_size )
 int CDpiWindowBehavior::ScaleByDpi( unsigned oldDpi, int value,
                                     unsigned newDpi )
 {
-	return ::MulDiv( value, newDpi, oldDpi );
+	// dimhotepus: MulDiv returns -1 for a zero divisor; keep the value.
+	if ( oldDpi == 0 )
+		return value;
+	return ::MulDiv( value, static_cast< int >( newDpi ), static_cast< int >( oldDpi ) );
 }
 
 } // namespace s1::win::ui

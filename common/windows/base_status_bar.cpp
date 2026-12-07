@@ -81,10 +81,11 @@ void CBaseStatusBar::ScaleHeight( int currentHeight )
 		int      width;
 
 		// Scale panels.
+		// dimhotepus: Pane i, not 0: only the first pane was scaled (N times).
 		for ( int i = 0; i < m_indicator_count; ++i )
 		{
-			GetPaneInfo( 0, id, style, width );
-			SetPaneInfo( 0, id, style, m_dpi_behavior.ScaleOnX( width ) );
+			GetPaneInfo( i, id, style, width );
+			SetPaneInfo( i, id, style, m_dpi_behavior.ScaleOnX( width ) );
 		}
 	}
 }

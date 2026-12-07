@@ -133,8 +133,10 @@ BOOL CBaseToolBar::LoadBitmapForDpi( LPCTSTR lpszResourceName,
 
 	{
 		// load the colored bitmap
+		// dimhotepus: Load from the module the resource was found in
+		// (resource DLLs), not always the app instance.
 		HBITMAP hbmImageWell{ ( HBITMAP )::LoadImage(
-		::AfxGetInstanceHandle(), lpszResourceName, IMAGE_BITMAP, 0, 0,
+		hInstImageWell, lpszResourceName, IMAGE_BITMAP, 0, 0,
 		LR_CREATEDIBSECTION | ( isTransparent ? LR_LOADTRANSPARENT : 0 ) ) };
 		if ( hbmImageWell == nullptr )
 			return FALSE;

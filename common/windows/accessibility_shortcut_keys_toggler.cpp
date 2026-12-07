@@ -24,8 +24,9 @@ std::enable_if_t< std::disjunction_v< std::is_same< TSystemKey, STICKYKEYS >,
                                       std::is_same< TSystemKey, FILTERKEYS > >,
                   TResult >;
 
+// dimhotepus: Returns success, so failed reads are never written back.
 template< typename TSystemKey >
-is_system_key_t< TSystemKey, void > SystemKeysInfo(
+is_system_key_t< TSystemKey, bool > SystemKeysInfo(
 _In_ UINT action, _In_ TSystemKey &key ) noexcept
 {
 	const BOOL is_succeeded{
@@ -41,6 +42,8 @@ _In_ UINT action, _In_ TSystemKey &key ) noexcept
 		"in the game: %s\n",
 		lastErrorText.c_str() );
 	}
+
+	return is_succeeded != FALSE;
 }
 
 } // namespace
@@ -65,9 +68,12 @@ public:
 	{
 		// Save the current sticky/toggle/filter key settings so they can be
 		// restored them later.
-		SystemKeysInfo( SPI_GETSTICKYKEYS, startup_sticky_keys_ );
-		SystemKeysInfo( SPI_GETTOGGLEKEYS, startup_toggle_keys_ );
-		SystemKeysInfo( SPI_GETFILTERKEYS, startup_filter_keys_ );
+		// dimhotepus: Remember which reads succeeded.  On failure the struct
+		// stayed zeroed and Toggle( true ) "restored" all-zero settings,
+		// turning off the user's accessibility features.
+		has_sticky_keys_ = SystemKeysInfo( SPI_GETSTICKYKEYS, startup_sticky_keys_ );
+		has_toggle_keys_ = SystemKeysInfo( SPI_GETTOGGLEKEYS, startup_toggle_keys_ );
+		has_filter_keys_ = SystemKeysInfo( SPI_GETFILTERKEYS, startup_filter_keys_ );
 	}
 
 	Impl( const Impl & ) = delete;
@@ -90,6 +96,10 @@ private:
 	STICKYKEYS startup_sticky_keys_;
 	TOGGLEKEYS startup_toggle_keys_;
 	FILTERKEYS startup_filter_keys_;
+
+	bool has_sticky_keys_{ false };
+	bool has_toggle_keys_{ false };
+	bool has_filter_keys_{ false };
 };
 
 void AccessibilityShortcutKeysToggler::Impl::Toggle( bool toggle ) noexcept
@@ -100,9 +110,9 @@ void AccessibilityShortcutKeysToggler::Impl::Toggle( bool toggle ) noexcept
 	if ( toggle )
 	{
 		// Restore StickyKeys/etc to original state and enable Windows key.
-		SystemKeysInfo( SPI_SETSTICKYKEYS, startup_sticky_keys_ );
-		SystemKeysInfo( SPI_SETTOGGLEKEYS, startup_toggle_keys_ );
-		SystemKeysInfo( SPI_SETFILTERKEYS, startup_filter_keys_ );
+		if ( has_sticky_keys_ ) SystemKeysInfo( SPI_SETSTICKYKEYS, startup_sticky_keys_ );
+		if ( has_toggle_keys_ ) SystemKeysInfo( SPI_SETTOGGLEKEYS, startup_toggle_keys_ );
+		if ( has_filter_keys_ ) SystemKeysInfo( SPI_SETFILTERKEYS, startup_filter_keys_ );
 	}
 	else
 	{
@@ -110,7 +120,7 @@ void AccessibilityShortcutKeysToggler::Impl::Toggle( bool toggle ) noexcept
 		// on, then leave the settings alone as its probably being usefully used.
 
 		STICKYKEYS sticky_keys_off = startup_sticky_keys_;
-		if ( ( sticky_keys_off.dwFlags & SKF_STICKYKEYSON ) == 0 )
+		if ( has_sticky_keys_ && ( sticky_keys_off.dwFlags & SKF_STICKYKEYSON ) == 0 )
 		{
 			// Disable the hotkey and the confirmation.
 			sticky_keys_off.dwFlags &= ~SKF_HOTKEYACTIVE;
@@ -120,7 +130,7 @@ void AccessibilityShortcutKeysToggler::Impl::Toggle( bool toggle ) noexcept
 		}
 
 		TOGGLEKEYS toggle_keys_off = startup_toggle_keys_;
-		if ( ( toggle_keys_off.dwFlags & TKF_TOGGLEKEYSON ) == 0 )
+		if ( has_toggle_keys_ && ( toggle_keys_off.dwFlags & TKF_TOGGLEKEYSON ) == 0 )
 		{
 			// Disable the hotkey and the confirmation.
 			toggle_keys_off.dwFlags &= ~TKF_HOTKEYACTIVE;
@@ -130,7 +140,7 @@ void AccessibilityShortcutKeysToggler::Impl::Toggle( bool toggle ) noexcept
 		}
 
 		FILTERKEYS filter_keys_off = startup_filter_keys_;
-		if ( ( filter_keys_off.dwFlags & FKF_FILTERKEYSON ) == 0 )
+		if ( has_filter_keys_ && ( filter_keys_off.dwFlags & FKF_FILTERKEYSON ) == 0 )
 		{
 			// Disable the hotkey and the confirmation.
 			filter_keys_off.dwFlags &= ~FKF_HOTKEYACTIVE;

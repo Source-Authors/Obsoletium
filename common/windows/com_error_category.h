@@ -25,7 +25,10 @@ namespace s1::win::com
  * @param hr HRESULT.
  * @return const char* with error description or nullptr if no found.
  */
-const char *GetD3DErrorDescription( HRESULT hr );
+// dimhotepus: inline on the first declaration too.  It is called below
+// before the inline definition; declaring it inline only after that use is
+// ill-formed (and a duplicate-symbol risk across TUs).
+inline const char *GetD3DErrorDescription( HRESULT hr );
 #endif
 
 /**

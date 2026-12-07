@@ -35,7 +35,13 @@ HBITMAP ScaleBitmapForDpi( HBITMAP sourceBmp, unsigned oldDpiX, unsigned oldDpiY
 	Assert( newDpiY > 0 );
 
 	BITMAP bm = {};
-	::GetObject( sourceBmp, sizeof( BITMAP ), &bm );
+	// dimhotepus: Bail out on an invalid bitmap / zero DPI instead of creating
+	// a 0x0 bitmap and dividing by zero in MulDiv (returns -1).
+	if ( !sourceBmp || !oldDpiX || !oldDpiY || !newDpiX || !newDpiY ||
+	     ::GetObject( sourceBmp, sizeof( BITMAP ), &bm ) == 0 )
+	{
+		return nullptr;
+	}
 
 	const CSize sourceSize{ bm.bmWidth, bm.bmHeight };
 	const CSize scaledSize{ ::MulDiv( sourceSize.cx, newDpiX, oldDpiX ),
