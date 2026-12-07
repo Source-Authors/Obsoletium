@@ -60,42 +60,24 @@ bool SetupWin32ConsoleIO()
 			AllocConsole();
 		}
 
-		// Setup stdout
-		int stdoutHandle = _open_osfhandle( reinterpret_cast< intptr_t >( GetStdHandle( STD_OUTPUT_HANDLE ) ), _O_TEXT );
-		if ( stdoutHandle != -1 )
-		{
-			FILE *stdoutFile = _fdopen( stdoutHandle, "w" );
-			if ( stdoutFile )
-			{
-				*stdout = *stdoutFile;
-				setvbuf( stdout, nullptr, _IONBF, 0 );
-			}
-		}
+		// dimhotepus: Reopen the CRT streams on the console devices.  The old
+		// "*stdout = *_fdopen( _open_osfhandle( ... ) )" copied FILE objects,
+		// which is undefined with the Universal CRT (FILE is an opaque handle
+		// there): output went nowhere or corrupted the stream state, and the
+		// duplicated fds / FILEs leaked.
+		FILE *reopened = nullptr;
+		if ( freopen_s( &reopened, "CONOUT$", "w", stdout ) == 0 )
+			setvbuf( stdout, nullptr, _IONBF, 0 );
+		if ( freopen_s( &reopened, "CONIN$", "r", stdin ) == 0 )
+			setvbuf( stdin, nullptr, _IONBF, 0 );
+		if ( freopen_s( &reopened, "CONOUT$", "w", stderr ) == 0 )
+			setvbuf( stderr, nullptr, _IONBF, 0 );
 
-		// Setup stdin
-		int stdinHandle = _open_osfhandle( reinterpret_cast< intptr_t >( GetStdHandle( STD_INPUT_HANDLE ) ), _O_TEXT );
-		if ( stdinHandle != -1 )
-		{
-			FILE *stdinFile = _fdopen( stdinHandle, "r" );
-			if ( stdinFile )
-			{
-				*stdin = *stdinFile;
-				setvbuf( stdin, nullptr, _IONBF, 0 );
-			}
-		}
-
-		// Setup stderr
-		int stderrHandle = _open_osfhandle( reinterpret_cast< intptr_t >( GetStdHandle( STD_ERROR_HANDLE ) ), _O_TEXT );
-		if ( stderrHandle != -1 )
-		{
-			FILE *stderrFile = _fdopen( stderrHandle, "w" );
-			if ( stderrFile )
-			{
-				*stderr = *stderrFile;
-				// dimhotepus: stdout -> stderr. Original Source 1 bug.
-				setvbuf( stderr, nullptr, _IONBF, 0 );
-			}
-		}
+		// dimhotepus: Also refresh the iostreams error state, they may have
+		// failed while the streams were not connected.
+		std::cout.clear();
+		std::cin.clear();
+		std::cerr.clear();
 
 		std::ios_base::sync_with_stdio();
 	}
