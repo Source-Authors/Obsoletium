@@ -424,14 +424,14 @@ DEFINE_FIXEDSIZE_ALLOCATOR( CMaterial, 256, true );
 IMaterialInternal* IMaterialInternal::CreateMaterial( char const* pMaterialName, const char *pTextureGroupName, KeyValues *pVMTKeyValues )
 {
 	MaterialLock_t hMaterialLock = MaterialSystem()->Lock();
-	IMaterialInternal *pResult = new CMaterial( pMaterialName, pTextureGroupName, pVMTKeyValues );
-	MaterialSystem()->Unlock( hMaterialLock );
-	return pResult;
+	RunCodeAtScopeExit( MaterialSystem()->Unlock( hMaterialLock ) );
+	return new CMaterial( pMaterialName, pTextureGroupName, pVMTKeyValues );
 }
 
 void IMaterialInternal::DestroyMaterial( IMaterialInternal* pMaterial )
 {
 	MaterialLock_t hMaterialLock = MaterialSystem()->Lock();
+	RunCodeAtScopeExit( MaterialSystem()->Unlock( hMaterialLock ) );
 	if (pMaterial)
 	{
 		Assert( pMaterial->IsRealTimeVersion() );
@@ -443,7 +443,6 @@ void IMaterialInternal::DestroyMaterial( IMaterialInternal* pMaterial )
 			delete pMatImp;
 		}
 	}
-	MaterialSystem()->Unlock( hMaterialLock );
 }
 
 //-----------------------------------------------------------------------------
@@ -1442,6 +1441,7 @@ inline const char *MissingShaderName()
 KeyValues* CMaterial::InitializeShader( KeyValues &keyValues, KeyValues &patchKeyValues, int nFindContext )
 {
 	MaterialLock_t hMaterialLock = MaterialSystem()->Lock();
+	RunCodeAtScopeExit( MaterialSystem()->Unlock( hMaterialLock ) );
 
 	KeyValues* pCurrentFallback = &keyValues;
 	KeyValues* pFallbackSection = 0;
@@ -1503,7 +1503,6 @@ KeyValues* CMaterial::InitializeShader( KeyValues &keyValues, KeyValues &patchKe
 				Error( "Shader '%s' for material '%s' not found.\n",
 					   pCurrentFallback->GetName() ? pCurrentFallback->GetName() : pShaderName, GetName() );
 #endif
-	 			MaterialSystem()->Unlock( hMaterialLock );
 	 			return NULL;
 	 		}
 #endif
@@ -1629,7 +1628,6 @@ KeyValues* CMaterial::InitializeShader( KeyValues &keyValues, KeyValues &patchKe
 	}
 #endif
 
-	MaterialSystem()->Unlock( hMaterialLock );
 	return pCurrentFallback;
 }
 
@@ -2215,6 +2213,7 @@ bool CMaterial::PrecacheVars( KeyValues *pVMTKeyValues, KeyValues *pPatchKeyValu
 		m_VMTIncludes.Purge();
 
 	MaterialLock_t hMaterialLock = MaterialSystem()->Lock();
+	RunCodeAtScopeExit( MaterialSystem()->Unlock( hMaterialLock ) );
 
 	bool bOk = false;
 	bool bError = false;
@@ -2274,8 +2273,6 @@ bool CMaterial::PrecacheVars( KeyValues *pVMTKeyValues, KeyValues *pPatchKeyValu
 		patchKeyValues->deleteThis();
 	}
 
-	MaterialSystem()->Unlock( hMaterialLock );
-
 	return bOk;
 }
 
@@ -2294,6 +2291,7 @@ void CMaterial::Precache()
 		return;
 
 	MaterialLock_t hMaterialLock = MaterialSystem()->Lock();
+	RunCodeAtScopeExit( MaterialSystem()->Unlock( hMaterialLock ) );
 
 	m_Flags |= MATERIAL_IS_PRECACHED;
 
@@ -2315,8 +2313,6 @@ void CMaterial::Precache()
 
 	if( m_pShaderParams )
 		m_QueueFriendlyVersion.UpdateToRealTime();
-
-	MaterialSystem()->Unlock( hMaterialLock );
 }
 
 
@@ -2325,33 +2321,34 @@ void CMaterial::Precache()
 //-----------------------------------------------------------------------------
 void CMaterial::Uncache( bool bPreserveVars )
 {
-	MaterialLock_t hMaterialLock = MaterialSystem()->Lock();
-
-	// Don't bother if we're not cached
-	if ( IsPrecached() )
 	{
-		// Clean up the state snapshots
-		CleanUpStateSnapshots();
-		m_Flags &= ~MATERIAL_VALID_RENDERSTATE;
-		m_Flags &= ~MATERIAL_IS_PRECACHED;
-	}
+		MaterialLock_t hMaterialLock = MaterialSystem()->Lock();
+		RunCodeAtScopeExit( MaterialSystem()->Unlock( hMaterialLock ) );
 
-	if ( !bPreserveVars )
-	{
-		if ( IsPrecachedVars() )
+		// Don't bother if we're not cached
+		if ( IsPrecached() )
 		{
-			// Clean up the shader + params
-			CleanUpShaderParams();
-			m_pShader = 0;
+			// Clean up the state snapshots
+			CleanUpStateSnapshots();
+			m_Flags &= ~MATERIAL_VALID_RENDERSTATE;
+			m_Flags &= ~MATERIAL_IS_PRECACHED;
+		}
 
-			// Clean up the material proxy
-			CleanUpMaterialProxy();
+		if ( !bPreserveVars )
+		{
+			if ( IsPrecachedVars() )
+			{
+				// Clean up the shader + params
+				CleanUpShaderParams();
+				m_pShader = 0;
 
-			m_Flags &= ~MATERIAL_VARS_IS_PRECACHED;
+				// Clean up the material proxy
+				CleanUpMaterialProxy();
+
+				m_Flags &= ~MATERIAL_VARS_IS_PRECACHED;
+			}
 		}
 	}
-
-	MaterialSystem()->Unlock( hMaterialLock );
 
 	// Whether we just now did it, or we were already unloaded,
 	// notify the pure system that the material is unloaded,

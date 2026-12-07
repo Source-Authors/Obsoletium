@@ -2270,9 +2270,9 @@ void CTexture::Download( Rect_t *pRect, int nAdditionalCreationFlags /* = 0 */ )
 	if ( g_pShaderAPI->CanDownloadTextures() )
 	{
 		MaterialLock_t hLock = MaterialSystem()->Lock();
+		RunCodeAtScopeExit( MaterialSystem()->Unlock( hLock ) );
 		m_nFlags |= nAdditionalCreationFlags; // Path to let stdshaders drive settings like sRGB-ness at creation time
 		DownloadTexture( pRect );
-		MaterialSystem()->Unlock( hLock );
 	}
 }
 

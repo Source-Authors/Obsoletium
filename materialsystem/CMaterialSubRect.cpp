@@ -805,6 +805,7 @@ void CMaterialSubRect::SetEnumerationID( int id )
 void CMaterialSubRect::Uncache( bool bPreserveVars )
 {
 	MaterialLock_t hMaterialLock = MaterialSystem()->Lock();
+	RunCodeAtScopeExit( MaterialSystem()->Unlock( hMaterialLock ) );
 
 	// Don't bother if we're not cached
 	if ( IsPrecached() )
@@ -825,8 +826,6 @@ void CMaterialSubRect::Uncache( bool bPreserveVars )
 			m_fLocal &= ~MATERIALSUBRECT_VARS_IS_PRECACHED;
 		}
 	}
-
-	MaterialSystem()->Unlock( hMaterialLock );
 }
 
 //-----------------------------------------------------------------------------
