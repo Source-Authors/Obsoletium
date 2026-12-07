@@ -66,7 +66,9 @@
 // dimhotepus: Explicit include for CThreadFastMutex / AUTO_LOCK used by the
 // memory logging code (previously relied on transitively).
 #include "tier0/threadtools.h"
-#include "tier1/utlintrusivelist.h"
+// dimhotepus: tier1/utlintrusivelist.h dropped.  tier0 must not depend on
+// tier1, and it pulled tier1/utlmemory.h -> mathlib -> DirectXMath into the
+// lowest layer.  Two tiny local lists below do the same job.
 #endif
 
 #include "tier0/memdbgon.h"
@@ -1359,7 +1361,50 @@ struct CLinuxMallocContext
 };
 
 
-static CUtlIntrusiveList<CLinuxMallocContext> s_ContextHash[MEMALLOC_HASHSIZE];
+// dimhotepus: Minimal intrusive lists for memory logging (replace tier1 ones).
+namespace {
+
+template <class T>
+struct MemLogList
+{
+	T *m_pHead{ nullptr };
+
+	void AddToHead( T *node )
+	{
+		node->m_pNext = m_pHead;
+		m_pHead = node;
+	}
+};
+
+template <class T>
+struct MemLogDList
+{
+	T *m_pHead{ nullptr };
+
+	void AddToHead( T *node )
+	{
+		node->m_pPrev = nullptr;
+		node->m_pNext = m_pHead;
+		if ( m_pHead )
+			m_pHead->m_pPrev = node;
+		m_pHead = node;
+	}
+
+	void RemoveNode( T *node )
+	{
+		if ( node->m_pPrev )
+			node->m_pPrev->m_pNext = node->m_pNext;
+		else
+			m_pHead = node->m_pNext;
+		if ( node->m_pNext )
+			node->m_pNext->m_pPrev = node->m_pPrev;
+		node->m_pNext = node->m_pPrev = nullptr;
+	}
+};
+
+}  // namespace
+
+static MemLogList<CLinuxMallocContext> s_ContextHash[MEMALLOC_HASHSIZE];
 
 CLinuxMemStats g_LinuxMemStats;
 
@@ -1388,7 +1433,7 @@ static inline int AddressHash( ptrint_t nAdr )
 	return static_cast<int>( nAdr % MEMALLOC_HASHSIZE );
 }
 
-static CUtlIntrusiveDList<RememberedAlloc_t> s_AddressData[MEMALLOC_HASHSIZE];
+static MemLogDList<RememberedAlloc_t> s_AddressData[MEMALLOC_HASHSIZE];
 
 // dimhotepus: Takes the address as an integer.  The hooks compute it before
 // calling realloc / free, so a freed pointer value is never used afterwards

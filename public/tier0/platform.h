@@ -755,10 +755,17 @@ typedef void *HANDLE;
 [[nodiscard]] FORCEINLINE uint64 Plat_ByteSwap64( uint64 v ) { return __builtin_bswap64( v ); }
 #endif
 
-// Keep the bswap_* names available for existing callers.  Where the system
-// provides <byteswap.h> use it, so a later include of it can't clash.
-#if !defined( _WIN32 ) && __has_include( <byteswap.h> )
-#include <byteswap.h>
+// Keep the bswap_* names available for existing callers.
+// dimhotepus: Don't #include <byteswap.h>.  The build puts public/tier1 on the
+// include path, so <byteswap.h> resolved to Valve's tier1/byteswap.h, which
+// dragged datamap.h, mathlib and DirectXMath into every TU via platform.h.
+// On glibc define the macros with glibc's exact token sequence, so a later
+// #include <byteswap.h> is a benign identical redefinition.
+#if defined( __GLIBC__ ) && !defined( bswap_16 )
+#include <endian.h>  // __bswap_16 / __bswap_32 / __bswap_64
+#define bswap_16(x) __bswap_16 (x)
+#define bswap_32(x) __bswap_32 (x)
+#define bswap_64(x) __bswap_64 (x)
 #else
 #ifndef bswap_16
 #define bswap_16(x) Plat_ByteSwap16(x)
