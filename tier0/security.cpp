@@ -12,8 +12,10 @@
 #include "tier0/memalloc.h"
 
 #ifdef _WIN32
-// dimhotepus: RtlGenRandom, the CSPRNG exported by advapi32 (no extra headers or import libraries needed).
-extern "C" unsigned char __stdcall SystemFunction036( void *RandomBuffer, unsigned long RandomBufferLength );
+#include "winlite.h"
+#include <bcrypt.h>
+
+#pragma comment(lib, "Bcrypt.lib")
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -124,7 +126,32 @@ MUST_CHECK_RETURN bool Plat_GetSecureRandomBytes(
 	void* pBuffer, std::size_t nBytes)
 {
 #ifdef _WIN32
-	return SystemFunction036( pBuffer, static_cast< unsigned long >( nBytes ) ) != 0;
+	if ( nBytes == 0 )
+		return true;
+	if ( pBuffer == nullptr )
+		return false;
+
+	auto *bytes = static_cast< unsigned char * >( pBuffer );
+
+	while ( nBytes != 0 )
+	{
+		const auto chunk = static_cast< ULONG >(
+			nBytes > ULONG_MAX ? ULONG_MAX : nBytes );
+
+		const NTSTATUS status{ BCryptGenRandom(
+			nullptr,
+			bytes,
+			chunk,
+			BCRYPT_USE_SYSTEM_PREFERRED_RNG ) };
+
+		if ( !BCRYPT_SUCCESS( status ) )
+			return false;
+
+		bytes += chunk;
+		nBytes -= chunk;
+	}
+
+	return true;
 #else
 	const int fd = open( "/dev/urandom", O_RDONLY | O_CLOEXEC );
 	if ( fd < 0 )
