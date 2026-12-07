@@ -391,14 +391,10 @@ void CCommandLine::AppendParm( const char *pszParm, const char *pszValues )
 	if ( !m_pszCmdLine )
 	{
 		m_pszCmdLine = new char[nNewLength];
-		// dimhotepus: Use safer string operations
-		strncpy( m_pszCmdLine, pszParm, nNewLength - 1 );
-		m_pszCmdLine[nNewLength - 1] = '\0';
-		if ( pszValues )
-		{
-			strncat( m_pszCmdLine, " ", nNewLength - strlen( m_pszCmdLine ) - 1 );
-			strncat( m_pszCmdLine, pszValues, nNewLength - strlen( m_pszCmdLine ) - 1 );
-		}
+		// dimhotepus: One bounded format instead of strncpy + 2x strncat
+		// (each rescanning the string; strncpy truncation warning).
+		snprintf( m_pszCmdLine, nNewLength, "%s%s%s",
+			pszParm, pszValues ? " " : "", pszValues ? pszValues : "" );
 		ParseCommandLine();
 		return;
 	}
@@ -407,21 +403,12 @@ void CCommandLine::AppendParm( const char *pszParm, const char *pszValues )
 	RemoveParm( pszParm );
 	nNewLength += strlen( m_pszCmdLine ) + 1 + 1;
 	char *pCmdString = new char[nNewLength];
-	memset( pCmdString, 0, nNewLength );
-	// dimhotepus: Replaced unsafe strcpy/strcat with bounded versions
-	strncpy( pCmdString, m_pszCmdLine, nNewLength - 1 );
-	strncat( pCmdString, " ", nNewLength - strlen( pCmdString ) - 1 );
-	strncat( pCmdString, pszParm, nNewLength - strlen( pCmdString ) - 1 );
-	if ( pszValues )
-	{
-		strncat( pCmdString, " ", nNewLength - strlen( pCmdString ) - 1 );
-		strncat( pCmdString, pszValues, nNewLength - strlen( pCmdString ) - 1 );
-	}
+	// dimhotepus: One bounded format instead of memset + strncpy + 4x strncat.
+	snprintf( pCmdString, nNewLength, "%s %s%s%s", m_pszCmdLine, pszParm,
+		pszValues ? " " : "", pszValues ? pszValues : "" );
 
 	// Kill off the old one
 	delete[] m_pszCmdLine;
-
-	pCmdString[nNewLength - 1] = '\0';
 	// Point at the new command line.
 	m_pszCmdLine = pCmdString;
 
