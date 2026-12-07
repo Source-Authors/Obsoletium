@@ -71,7 +71,11 @@ static void VCR_Read(void *pDest, int size)
 		return;
 	}
 
-	fread(pDest, 1, size, g_pVCRFile);
+	// dimhotepus: Zero what a short read / truncated file didn't fill instead
+	// of handing back uninitialized bytes.
+	const size_t got = fread(pDest, 1, size, g_pVCRFile);
+	if ( got < static_cast<size_t>( size ) )
+		memset( static_cast<char *>( pDest ) + got, 0, static_cast<size_t>( size ) - got );
 	
 	g_CurFilePos += size;
 	
@@ -91,6 +95,11 @@ static void VCR_ReadVal(T &val)
 
 static void VCR_Write(void const *pSrc, int size)
 {
+	// dimhotepus: No VCR file open (fwrite(NULL stream) is UB), and callers
+	// may pass a null buffer with size 0.
+	if ( !g_pVCRFile || !pSrc || size <= 0 )
+		return;
+
 	fwrite(pSrc, 1, size, g_pVCRFile);
 	fflush(g_pVCRFile);
 }
@@ -118,7 +127,14 @@ void OutputDebugStringFormat( const char *pMsg, ... )
 		char tempData[4096];
 		int tempLen;
 		VCR_ReadVal( tempLen );
-		VCR_RuntimeAssert( tempLen <= sizeof( tempData ) );
+		// dimhotepus: Length comes from the file.  tempLen == 4096 wrote
+		// tempData[4096] (one past the end), a negative one was passed to
+		// fread / memset as a huge size_t.  Clamp to the buffer.
+		VCR_RuntimeAssert( tempLen >= 0 && tempLen < static_cast<int>( sizeof( tempData ) ) );
+		if ( tempLen < 0 )
+			tempLen = 0;
+		if ( tempLen >= static_cast<int>( sizeof( tempData ) ) )
+			tempLen = static_cast<int>( sizeof( tempData ) ) - 1;
 		VCR_Read( tempData, tempLen );
 		tempData[tempLen] = 0;
 		fprintf( stderr, "FILE: " );
