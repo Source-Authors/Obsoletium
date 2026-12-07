@@ -1301,12 +1301,28 @@ bool ThreadInterlockedAssignIf128( volatile int128 *pDest, const int128 &value, 
 #else
 	// No native cmpxchg16b (build without -mcx16) and we do not want to require libatomic.
 	// Serialize through spinlock: atomic only against other callers of this function.
+	// dimhotepus: Read / write the two 64-bit halves with atomic accesses.  CTSQueue
+	// and CTSList read head / tail halves with lock-free atomic loads while this
+	// writes, so the old plain *pDest read / write was a data race (UB, TSan
+	// report on every x86-64 build without -mcx16 and on RISC-V).
+	using Half = uint64 __attribute__(( may_alias ));
+	auto *halves = reinterpret_cast< volatile Half * >( pDest );
+	Half expected[2], desired[2];
+	static_assert( sizeof( expected ) == sizeof( int128 ) );
+	memcpy( expected, &comperand, sizeof( expected ) );
+	memcpy( desired, &value, sizeof( desired ) );
+
 	static std::atomic_flag s_lock = ATOMIC_FLAG_INIT;
 	while ( s_lock.test_and_set( std::memory_order_acquire ) )
 		ThreadPause();
-	const bool bSuccess = ( *pDest == comperand );
+	const bool bSuccess =
+		__atomic_load_n( &halves[0], __ATOMIC_ACQUIRE ) == expected[0] &&
+		__atomic_load_n( &halves[1], __ATOMIC_ACQUIRE ) == expected[1];
 	if ( bSuccess )
-		*pDest = value;
+	{
+		__atomic_store_n( &halves[0], desired[0], __ATOMIC_RELEASE );
+		__atomic_store_n( &halves[1], desired[1], __ATOMIC_RELEASE );
+	}
 	s_lock.clear( std::memory_order_release );
 	return bSuccess;
 #endif
