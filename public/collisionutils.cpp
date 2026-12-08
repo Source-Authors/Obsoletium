@@ -542,22 +542,36 @@ bool IntersectInfiniteRayWithSphere( const Vector &vecRayOrigin, const Vector &v
 	float a = DotProduct( vecRayDelta, vecRayDelta );
 
 	// This would occur in the case of a zero-length ray
-	if ( a == 0.0f )
+	// dimhotepus: Also for a denormal |delta|^2 (|delta| < ~1e-19), where 1 / a overflows.
+	if ( a < FLT_MIN )
 	{
 		*pT1 = *pT2 = 0.0f;
 		return vecSphereToRay.LengthSqr() <= flRadius * flRadius;
 	}
 
-	float b = 2 * DotProduct( vecSphereToRay, vecRayDelta );
-	float c = DotProduct( vecSphereToRay, vecSphereToRay ) - flRadius * flRadius;
-	float flDiscrim = b * b - 4 * a * c;
+	// dimhotepus: Numerically stable roots. b^2 - 4ac cancels catastrophically when the sphere is
+	// far away relative to its radius (b^2 and 4ac are both ~ distance^4 * |delta|^4; at distance
+	// 1e4 and radius 1 the discriminant was pure rounding), and (-b +- sqrt(D)) / 2a cancels for
+	// one root. Use the half coefficient h = b / 2, the discriminant from the distance of the
+	// center to the line, h^2 - a c = a (r^2 - |f - d h / a|^2), and q = -(h + sign(h) sqrt(D)):
+	// roots q / a and c / q (Ray Tracing Gems ch. 7).
+	const float h = DotProduct( vecSphereToRay, vecRayDelta );
+	const Vector vecPerp = vecSphereToRay - vecRayDelta * ( h / a );
+	const float flDiscrim = a * ( flRadius * flRadius - vecPerp.LengthSqr() );
 	if ( flDiscrim < 0.0f )
 		return false;
 
-	flDiscrim = sqrtf( flDiscrim );
-	float oo2a = 0.5f / a;
-	*pT1 = ( - b - flDiscrim ) * oo2a;
-	*pT2 = ( - b + flDiscrim ) * oo2a;
+	const float q = -( h + copysignf( sqrtf( flDiscrim ), h ) );
+	if ( q == 0.0f )
+	{
+		// h == 0 and tangent: double root at t = 0.
+		*pT1 = *pT2 = 0.0f;
+		return true;
+	}
+	const float c = DotProduct( vecSphereToRay, vecSphereToRay ) - flRadius * flRadius;
+	const float t0 = q / a, t1 = c / q;
+	*pT1 = Min( t0, t1 );
+	*pT2 = Max( t0, t1 );
 	return true;
 }
 
