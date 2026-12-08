@@ -1680,6 +1680,14 @@ QuadBarycentricRetval_t QuadWithParallelEdges( const Vector &vecOrigin,
 	const Vector &vecU, float lengthU, const Vector &vecV, float lengthV,
 	const Vector &pt, Vector2D &vecUV )
 {
+	// dimhotepus: Degenerate quad (zero length edge): t / 0 gave inf or NaN uv, and NaN passes the
+	// "outside" checks below, so the point was reported inside.
+	if ( !( lengthU > 0.0f ) || !( lengthV > 0.0f ) )
+	{
+		vecUV[0] = vecUV[1] = static_cast<float>( UNINIT );
+		return BARY_QUADRATIC_FALSE;
+	}
+
 	Ray_t rayAxis = {};
 	Ray_t rayPt = {};
 
@@ -2426,7 +2434,9 @@ bool IsRayIntersectingOBB( const Ray_t &ray, const Vector& org, const QAngle& an
 		matrix3x4_t worldToBox;
 		AngleIMatrix( angles, org, worldToBox );
 
-		Ray_t rotatedRay;
+		// dimhotepus: Value-initialize: IsBoxIntersectingRay loads all 4 lanes (XMLoadFloat4A) and the
+		// VectorAligned w padding was left uninitialized (garbage / NaN lanes, MSan reports).
+		Ray_t rotatedRay{};
 		VectorTransform( ray.m_Start, worldToBox, rotatedRay.m_Start );
 		VectorRotate( ray.m_Delta, worldToBox, rotatedRay.m_Delta );
 		rotatedRay.m_StartOffset = vec3_origin;
@@ -3037,29 +3047,41 @@ bool RayHasFullyContainedIntersectionWithQuad( const Ray_t &ray,
 			float fDists[2];
 			for( int i = 0; i < 2; ++i )
 				fDists[i] = vQuadNormal.Dot( ptEndPoints[i] ) - fQuadPlaneDist;
-			int i;
-			for( i = 0; i < 2; ++i )
+			// dimhotepus: A ray lying in the plane (both distances 0) took 1 / (0 - 0): inf * 0 = NaN
+			// points, whose extent checks are all false, so it was always reported as contained.
+			// The intersection is the segment itself: test both end points.
+			if( fDists[0] == 0.0f && fDists[1] == 0.0f )
 			{
-				if( fDists[i] <= 0.0f )
-				{
-					int j = 1-i;
-					if( fDists[j] >= 0.0f )
-					{
-						float fInvTotalDist = 1.0f / (fDists[j] - fDists[i]); //fDists[i] <= 0, ray is swept so no chance that the denom was 0
-						ptPlaneIntersections[0] = (ptEndPoints[i] * (fDists[j] * fInvTotalDist)) - (ptEndPoints[j] * (fDists[i] * fInvTotalDist)); //fDists[i] <= 0 
-						Assert( fabs( ptPlaneIntersections[iPlaneIntersectionsCount].Dot( vQuadNormal ) - fQuadPlaneDist ) < 0.1f ); //intersection point is on plane
-						iPlaneIntersectionsCount = 1;
-					}
-					else 
-					{
-						return false;
-					}
-					break;
-				}
+				ptPlaneIntersections[0] = ptEndPoints[0];
+				ptPlaneIntersections[1] = ptEndPoints[1];
+				iPlaneIntersectionsCount = 2;
 			}
+			else
+			{
+				int i;
+				for( i = 0; i < 2; ++i )
+				{
+					if( fDists[i] <= 0.0f )
+					{
+						int j = 1-i;
+						if( fDists[j] >= 0.0f )
+						{
+							float fInvTotalDist = 1.0f / (fDists[j] - fDists[i]); //fDists[i] <= 0, ray is swept so no chance that the denom was 0
+							ptPlaneIntersections[0] = (ptEndPoints[i] * (fDists[j] * fInvTotalDist)) - (ptEndPoints[j] * (fDists[i] * fInvTotalDist)); //fDists[i] <= 0
+							Assert( fabs( ptPlaneIntersections[iPlaneIntersectionsCount].Dot( vQuadNormal ) - fQuadPlaneDist ) < 0.1f ); //intersection point is on plane
+							iPlaneIntersectionsCount = 1;
+						}
+						else
+						{
+							return false;
+						}
+						break;
+					}
+				}
 
-			if( i == 2 )
-				return false;
+				if( i == 2 )
+					return false;
+			}
 		}
 		else //not swept, so this is actually a point on quad question
 		{
