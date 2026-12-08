@@ -1230,9 +1230,10 @@ bool IntersectRayWithOBB( const Vector &vecRayStart, const Vector &vecRayDelta,
 {
 	Collision_ClearTrace( vecRayStart, vecRayDelta, pTrace );
 
-	// FIXME: Make it work with tolerance
-	Assert( flTolerance == 0.0f );
-
+	// dimhotepus: Tolerance supported (was "FIXME: Make it work with tolerance" + assert, while
+	// release builds silently passed it on): IntersectRayWithBox moves entry / exit by the
+	// tolerance per face, so its hits lie within the box grown by max(tolerance, 0); grow the
+	// separating axis pre-check by that, so it never rejects what the box trace would hit.
 	// OPTIMIZE: Store this in the box instead of computing it here
 	// compute center in local space
 	Vector vecBoxExtents = (vecOBBMins + vecOBBMaxs) * 0.5; 
@@ -1243,6 +1244,10 @@ bool IntersectRayWithOBB( const Vector &vecRayStart, const Vector &vecRayDelta,
 
 	// calc extents from local center
 	vecBoxExtents = vecOBBMaxs - vecBoxExtents;
+	if ( flTolerance > 0.0f )
+	{
+		vecBoxExtents += Vector( flTolerance, flTolerance, flTolerance );
+	}
 
 	// OPTIMIZE: This is optimized for world space.  If the transform is fast enough, it may make more
 	// sense to just xform and call UTIL_ClipToBox() instead.  MEASURE THIS.
