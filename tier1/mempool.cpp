@@ -277,6 +277,23 @@ void *CUtlMemoryPool::AllocZero( size_t amount )
 }
 
 //-----------------------------------------------------------------------------
+// Purpose: Is memory block inside one of the pool blobs.
+//-----------------------------------------------------------------------------
+bool CUtlMemoryPool::IsAllocationWithinPool( const void *pMem ) const
+{
+	// dimhotepus: Compare as integers, relational comparison of pointers into
+	// different objects is unspecified.
+	const auto p = reinterpret_cast<uintptr_t>( pMem );
+	for ( const CBlob *pCur = m_BlobHead.m_pNext; pCur != &m_BlobHead; pCur = pCur->m_pNext )
+	{
+		const auto begin = reinterpret_cast<uintptr_t>( pCur->m_Data );
+		if ( p >= begin && p < begin + static_cast<uintptr_t>( pCur->m_NumBytes ) )
+			return true;
+	}
+	return false;
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: Frees a block of memory
 // Input  : *memBlock - the memory to free
 //-----------------------------------------------------------------------------
@@ -287,15 +304,7 @@ void CUtlMemoryPool::Free( void *memBlock )
 
 #ifndef NDEBUG
 	// check to see if the memory is from the allocated range
-	bool bOK = false;
-	for( CBlob *pCur=m_BlobHead.m_pNext; pCur != &m_BlobHead; pCur=pCur->m_pNext )
-	{
-		if (memBlock >= pCur->m_Data && (char*)memBlock < (pCur->m_Data + pCur->m_NumBytes))
-		{
-			bOK = true;
-		}
-	}
-	Assert (bOK);
+	Assert( IsAllocationWithinPool( memBlock ) );
 #endif  // !NDEBUG
 
 #ifndef NDEBUG	

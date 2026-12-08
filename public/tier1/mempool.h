@@ -65,6 +65,11 @@ public:
 	[[nodiscard]] intp Count() const { return m_BlocksAllocated; }
 	[[nodiscard]] intp PeakCount() const { return m_PeakAlloc; }
 
+	// dimhotepus: Is pMem inside one of this pool's blobs? utltshash.h asserts
+	// with it, but it did not exist, so debug builds using CUtlTSHash (e.g.
+	// CUtlSymbolTableLarge) failed to compile.
+	[[nodiscard]] bool IsAllocationWithinPool( const void *pMem ) const;
+
 protected:
 	class CBlob
 	{
@@ -120,8 +125,10 @@ public:
 
 	// Frees everything
 	void		Clear() { AUTO_LOCK( m_mutex ); return CUtlMemoryPool::Clear(); }
+
+	[[nodiscard]] bool IsAllocationWithinPool( const void *pMem ) const { AUTO_LOCK( m_mutex ); return CUtlMemoryPool::IsAllocationWithinPool( pMem ); }
 private:
-	CThreadFastMutex m_mutex; // @TODO: Rework to use tslist (toml 7/6/2007)
+	mutable CThreadFastMutex m_mutex; // @TODO: Rework to use tslist (toml 7/6/2007)
 };
 
 
