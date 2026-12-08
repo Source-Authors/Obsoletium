@@ -258,6 +258,21 @@ inline unsigned ThreadWaitForObject( HANDLE handle, bool bWaitAll = true, unsign
     "Every platform needs to define ThreadMemoryBarrier to at least prevent compiler reordering"
 #endif
 
+// dimhotepus: 64-bit type of the "long long" ThreadInterlocked* overloads.
+// __int64 is MSVC-only (and a reserved name, so no #define __int64 on POSIX).
+// It must stay distinct from long, which has its own overloads and is 64-bit
+// on LP64 POSIX.
+#if defined( _WIN32 )
+using thread_int64 = __int64;
+using thread_uint64 = unsigned __int64;
+#elif defined( POSIX )
+using thread_int64 = long long;
+using thread_uint64 = unsigned long long;
+#else
+#error "Please define thread_int64 / thread_uint64 on your platform."
+#endif
+static_assert( sizeof( thread_int64 ) == 8 && sizeof( thread_uint64 ) == 8 );
+
 #if defined(_WIN32) && !defined(_X360)
 	#if ( _MSC_VER >= 1310 )
 		#define USE_INTRINSIC_INTERLOCKED
@@ -304,12 +319,12 @@ inline long ThreadInterlockedCompareExchange( long volatile *p, long value, long
 inline bool ThreadInterlockedAssignIf( long volatile *p, long value, long comperand )			{ Assert( reinterpret_cast<size_t>(p) % 4 == 0 ); return _InterlockedCompareExchange( p, value, comperand ) == comperand; } //-V112
 
 #ifdef PLATFORM_64BITS
-inline __int64 ThreadInterlockedIncrement( __int64 volatile *p )											{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedIncrement64( p ); } //-V112
-inline __int64 ThreadInterlockedDecrement( __int64 volatile *p )											{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedDecrement64( p ); } //-V112
-inline __int64 ThreadInterlockedExchange( __int64 volatile *p, __int64 value )								{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedExchange64( p, value ); } //-V112
-inline __int64 ThreadInterlockedExchangeAdd( __int64 volatile *p, __int64 value )							{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedExchangeAdd64( p, value ); } //-V112
-inline __int64 ThreadInterlockedCompareExchange( __int64 volatile *p, __int64 value, __int64 comperand )	{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedCompareExchange64( p, value, comperand ); } //-V112
-inline bool ThreadInterlockedAssignIf( __int64 volatile *p, __int64 value, __int64 comperand )				{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedCompareExchange64( p, value, comperand ) == comperand; } //-V112
+inline thread_int64 ThreadInterlockedIncrement( thread_int64 volatile *p )											{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedIncrement64( p ); } //-V112
+inline thread_int64 ThreadInterlockedDecrement( thread_int64 volatile *p )											{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedDecrement64( p ); } //-V112
+inline thread_int64 ThreadInterlockedExchange( thread_int64 volatile *p, thread_int64 value )								{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedExchange64( p, value ); } //-V112
+inline thread_int64 ThreadInterlockedExchangeAdd( thread_int64 volatile *p, thread_int64 value )							{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedExchangeAdd64( p, value ); } //-V112
+inline thread_int64 ThreadInterlockedCompareExchange( thread_int64 volatile *p, thread_int64 value, thread_int64 comperand )	{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedCompareExchange64( p, value, comperand ); } //-V112
+inline bool ThreadInterlockedAssignIf( thread_int64 volatile *p, thread_int64 value, thread_int64 comperand )				{ Assert( reinterpret_cast<size_t>(p) % 8 == 0 ); return _InterlockedCompareExchange64( p, value, comperand ) == comperand; } //-V112
 #endif
 
 #else
@@ -360,22 +375,22 @@ PLATFORM_INTERFACE bool ThreadInterlockedAssignIf64(volatile int64 *pDest, int64
 
 #if !defined(USE_INTRINSIC_INTERLOCKED) && defined(PLATFORM_64BITS)
 #if defined(__GNUC__)
-// dimhotepus: On LP64 POSIX int64 is long, while __int64 is long long, so
-// forwarding __int64* to the int64* functions didn't compile.  Use the atomic
+// dimhotepus: On LP64 POSIX int64 is long, while thread_int64 is long long, so
+// forwarding thread_int64* to the int64* functions didn't compile.  Use the atomic
 // builtins on the real type instead (no aliasing casts, also inlined now).
-inline __int64 ThreadInterlockedIncrement( __int64 volatile *p )                                          { return __atomic_add_fetch( p, 1, __ATOMIC_SEQ_CST ); }
-inline __int64 ThreadInterlockedDecrement( __int64 volatile *p )                                          { return __atomic_sub_fetch( p, 1, __ATOMIC_SEQ_CST ); }
-inline __int64 ThreadInterlockedExchange( __int64 volatile *p, __int64 value )                            { return __atomic_exchange_n( p, value, __ATOMIC_SEQ_CST ); }
-inline __int64 ThreadInterlockedExchangeAdd( __int64 volatile *p, __int64 value )                         { return __atomic_fetch_add( p, value, __ATOMIC_SEQ_CST ); }
-inline __int64 ThreadInterlockedCompareExchange( __int64 volatile *p, __int64 value, __int64 comperand )  { __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); return comperand; }
-inline bool ThreadInterlockedAssignIf( __int64 volatile *p, __int64 value, __int64 comperand )            { return __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); }
+inline thread_int64 ThreadInterlockedIncrement( thread_int64 volatile *p )                                          { return __atomic_add_fetch( p, 1, __ATOMIC_SEQ_CST ); }
+inline thread_int64 ThreadInterlockedDecrement( thread_int64 volatile *p )                                          { return __atomic_sub_fetch( p, 1, __ATOMIC_SEQ_CST ); }
+inline thread_int64 ThreadInterlockedExchange( thread_int64 volatile *p, thread_int64 value )                            { return __atomic_exchange_n( p, value, __ATOMIC_SEQ_CST ); }
+inline thread_int64 ThreadInterlockedExchangeAdd( thread_int64 volatile *p, thread_int64 value )                         { return __atomic_fetch_add( p, value, __ATOMIC_SEQ_CST ); }
+inline thread_int64 ThreadInterlockedCompareExchange( thread_int64 volatile *p, thread_int64 value, thread_int64 comperand )  { __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); return comperand; }
+inline bool ThreadInterlockedAssignIf( thread_int64 volatile *p, thread_int64 value, thread_int64 comperand )            { return __atomic_compare_exchange_n( p, &comperand, value, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ); }
 #else
-inline __int64 ThreadInterlockedIncrement( __int64 volatile *p )                                          { return ThreadInterlockedIncrement64(p); }
-inline __int64 ThreadInterlockedDecrement( __int64 volatile *p )                                          { return ThreadInterlockedDecrement64(p); }
-inline __int64 ThreadInterlockedExchange( __int64 volatile *p, __int64 value )                            { return ThreadInterlockedExchange64(p, value); }
-inline __int64 ThreadInterlockedExchangeAdd( __int64 volatile *p, __int64 value )                         { return ThreadInterlockedExchangeAdd64(p, value); }
-inline __int64 ThreadInterlockedCompareExchange( __int64 volatile *p, __int64 value, __int64 comperand )  { return ThreadInterlockedCompareExchange64(p, value, comperand); }
-inline bool ThreadInterlockedAssignIf( __int64 volatile *p, __int64 value, __int64 comperand )            { return ThreadInterlockedAssignIf64(p, value, comperand); }
+inline thread_int64 ThreadInterlockedIncrement( thread_int64 volatile *p )                                          { return ThreadInterlockedIncrement64(p); }
+inline thread_int64 ThreadInterlockedDecrement( thread_int64 volatile *p )                                          { return ThreadInterlockedDecrement64(p); }
+inline thread_int64 ThreadInterlockedExchange( thread_int64 volatile *p, thread_int64 value )                            { return ThreadInterlockedExchange64(p, value); }
+inline thread_int64 ThreadInterlockedExchangeAdd( thread_int64 volatile *p, thread_int64 value )                         { return ThreadInterlockedExchangeAdd64(p, value); }
+inline thread_int64 ThreadInterlockedCompareExchange( thread_int64 volatile *p, thread_int64 value, thread_int64 comperand )  { return ThreadInterlockedCompareExchange64(p, value, comperand); }
+inline bool ThreadInterlockedAssignIf( thread_int64 volatile *p, thread_int64 value, thread_int64 comperand )            { return ThreadInterlockedAssignIf64(p, value, comperand); }
 #endif
 #endif
 
@@ -399,12 +414,12 @@ inline bool ThreadInterlockedAssignIf( unsigned volatile *p, unsigned value, uns
 #endif
 
 #ifdef PLATFORM_64BITS
-inline unsigned __int64 ThreadInterlockedIncrement( unsigned __int64 volatile *p )	{ return ThreadInterlockedIncrement( reinterpret_cast<__int64 volatile *>(p) ); }
-inline unsigned __int64 ThreadInterlockedDecrement( unsigned __int64 volatile *p )	{ return ThreadInterlockedDecrement( reinterpret_cast<__int64 volatile *>(p) ); }
-inline unsigned __int64 ThreadInterlockedExchange( unsigned __int64 volatile *p, unsigned __int64 value )	{ return ThreadInterlockedExchange( reinterpret_cast<__int64 volatile *>(p), value ); }
-inline unsigned __int64 ThreadInterlockedExchangeAdd( unsigned __int64 volatile *p, unsigned __int64 value )	{ return ThreadInterlockedExchangeAdd( reinterpret_cast<__int64 volatile *>(p), value ); }
-inline unsigned __int64 ThreadInterlockedCompareExchange( unsigned __int64 volatile *p, unsigned __int64 value, unsigned __int64 comperand )	{ return ThreadInterlockedCompareExchange( reinterpret_cast<__int64 volatile *>(p), value, comperand ); }
-inline bool ThreadInterlockedAssignIf( unsigned __int64 volatile *p, unsigned __int64 value, unsigned __int64 comperand )	{ return ThreadInterlockedAssignIf( reinterpret_cast<__int64 volatile *>(p), value, comperand ); }
+inline thread_uint64 ThreadInterlockedIncrement( thread_uint64 volatile *p )	{ return ThreadInterlockedIncrement( reinterpret_cast<thread_int64 volatile *>(p) ); }
+inline thread_uint64 ThreadInterlockedDecrement( thread_uint64 volatile *p )	{ return ThreadInterlockedDecrement( reinterpret_cast<thread_int64 volatile *>(p) ); }
+inline thread_uint64 ThreadInterlockedExchange( thread_uint64 volatile *p, thread_uint64 value )	{ return ThreadInterlockedExchange( reinterpret_cast<thread_int64 volatile *>(p), value ); }
+inline thread_uint64 ThreadInterlockedExchangeAdd( thread_uint64 volatile *p, thread_uint64 value )	{ return ThreadInterlockedExchangeAdd( reinterpret_cast<thread_int64 volatile *>(p), value ); }
+inline thread_uint64 ThreadInterlockedCompareExchange( thread_uint64 volatile *p, thread_uint64 value, thread_uint64 comperand )	{ return ThreadInterlockedCompareExchange( reinterpret_cast<thread_int64 volatile *>(p), value, comperand ); }
+inline bool ThreadInterlockedAssignIf( thread_uint64 volatile *p, thread_uint64 value, thread_uint64 comperand )	{ return ThreadInterlockedAssignIf( reinterpret_cast<thread_int64 volatile *>(p), value, comperand ); }
 #endif
 
 #if defined(__GNUC__)

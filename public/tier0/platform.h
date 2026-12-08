@@ -646,15 +646,6 @@ template <typename R, typename T>
 // dimhotepus: dlopen() returns void*; uint32 truncated it on 64-bit.
 typedef void *HMODULE;
 typedef void *HANDLE;
-
-// dimhotepus: __int64 is MSVC-only and was never defined here, so threadtools.h
-// (and every TU including it) failed to compile unless the build passed
-// -D__int64=... .  Must be a macro, not a typedef, because "unsigned __int64" is
-// used.  long long like MSVC: it must stay distinct from long, which
-// threadtools.h overloads separately (long is 64-bit on LP64 POSIX).
-#ifndef __int64
-#define __int64 long long
-#endif
 #endif
 
 //-----------------------------------------------------------------------------
