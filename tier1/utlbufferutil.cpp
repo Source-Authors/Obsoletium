@@ -20,6 +20,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <climits>
+#include <cinttypes>
 
 #include "tier1/utlbinaryblock.h"
 #include "tier1/utlstring.h"
@@ -142,7 +143,8 @@ bool Serialize( CUtlBuffer &buf, const int64 &src )
 {
 	if ( buf.IsText() )
 	{
-		buf.Printf( "%lld", src );
+		// dimhotepus: int64 is "long" on LP64, "%lld" is UB there. Use PRId64.
+		buf.Printf( "%" PRId64, src );
 	}
 	else
 	{
@@ -155,7 +157,7 @@ bool Unserialize( CUtlBuffer &buf, int64 &dest )
 {
 	if ( buf.IsText() )
 	{
-		intp nRetVal = buf.Scanf( "%lld", &dest );
+		intp nRetVal = buf.Scanf( "%" SCNd64, &dest );
 		return (nRetVal == 1) && buf.IsValid();
 	}
 

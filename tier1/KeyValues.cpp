@@ -10,6 +10,8 @@
 
 #include <cstdlib>
 #include <cinttypes>
+#include <cerrno>
+#include <climits>
 
 #include "filesystem.h"
 #include "Color.h"
@@ -1586,7 +1588,8 @@ const wchar_t *KeyValues::GetWString( const char *keyName, const wchar_t *defaul
 			SetWString( keyName, wbuf);
 			break;
 		case TYPE_PTR:
-			swprintf( wbuf, std::size(wbuf), L"%lld", (int64)dat->m_pValue );
+			// dimhotepus: %lld needs long long; int64 is long on LP64.
+			swprintf( wbuf, std::size(wbuf), L"%lld", static_cast<long long>( reinterpret_cast<intp>( dat->m_pValue ) ) );
 			SetWString( keyName, wbuf );
 			break;
 		case TYPE_INT:
@@ -1598,7 +1601,7 @@ const wchar_t *KeyValues::GetWString( const char *keyName, const wchar_t *defaul
 				// dimhotepus: Use memcpy as type punning is UB.
 				uint64 value;
 				V_memcpy( &value, dat->m_sValue, sizeof(uint64) );
-				swprintf( wbuf, std::size(wbuf), L"%llu", value );
+				swprintf( wbuf, std::size(wbuf), L"%llu", static_cast<unsigned long long>( value ) );
 				SetWString( keyName, wbuf );
 			}
 			break;
@@ -2659,10 +2662,16 @@ void KeyValues::RecursiveLoadFromBuffer( char const *resourceName, CUtlBuffer &b
 			char* pFEnd;	// pos where float scan ended
 			const char* pSEnd = value + len ; // pos where token ends
 
-			int ival = strtol( value, &pIEnd, 10 );
+			// dimhotepus: Value was stored to int first and then compared with
+			// LONG_MAX / LONG_MIN, which never matches on LP64 (long is 64-bit),
+			// so out-of-int-range numbers were silently truncated to TYPE_INT.
+			// errno was also never reset, so stale ERANGE could leak in.
+			errno = 0;
+			const long lval = strtol( value, &pIEnd, 10 );
+			const bool bOverflow = errno == ERANGE || lval > INT_MAX || lval < INT_MIN;
+			const int ival = static_cast<int>( lval );
 			// dimhotepus: strtod -> strtof.
 			float fval = strtof( value, &pFEnd );
-			bool bOverflow = ( ival == LONG_MAX || ival == LONG_MIN ) && errno == ERANGE;
 #ifdef POSIX
 			// strtod supports hex representation in strings under posix but we DON'T
 			// want that support in keyvalues, so undo it here if needed

@@ -14,6 +14,7 @@
 #include "byteswap.h"
 
 #include <cstdarg>
+#include <cinttypes>
 
 
 //-----------------------------------------------------------------------------
@@ -761,7 +762,8 @@ inline int CUtlBuffer::GetInt( )
 inline int64 CUtlBuffer::GetInt64( )
 {
 	int64 i;
-	GetType( i, "%lld" );
+	// dimhotepus: %lld expects long long*, int64 is long on LP64. Use SCNd64.
+	GetType( i, "%" SCNd64 );
 	return i;
 }
 
@@ -782,7 +784,7 @@ inline unsigned int CUtlBuffer::GetUnsignedInt( )
 inline uint64 CUtlBuffer::GetUint64( )
 {
 	uint64 u;
-	GetType( u, "%llu" );
+	GetType( u, "%" SCNu64 );
 	return u;
 }
 
@@ -991,7 +993,7 @@ inline void CUtlBuffer::PutUnsignedChar( unsigned char c )
 
 inline void CUtlBuffer::PutUint64( uint64 ub )
 {
-	PutType( ub, "%llu" );
+	PutType( ub, "%" PRIu64 );
 }
 
 inline void CUtlBuffer::PutInt16( int16 s16 )
@@ -1016,7 +1018,9 @@ inline void CUtlBuffer::PutInt( int i )
 
 inline void CUtlBuffer::PutInt64( int64 i )
 {
-	PutType( i, "%llu" );
+	// dimhotepus: Was "%llu": negative values were written as huge unsigned
+	// numbers in text mode and did not round-trip through GetInt64.
+	PutType( i, "%" PRId64 );
 }
 
 inline void CUtlBuffer::PutUnsignedInt( unsigned int u )

@@ -64,7 +64,7 @@ inline void CReliableTimer::End()
 	{
 #ifdef _SERVER
 		if ( m_nPerformanceCounterEnd+10000 < m_nPerformanceCounterStart )
-			AssertMsgOnce( false, CDbgFmtMsg( "CReliableTimer went backwards - start:%lld end:%lld", m_nPerformanceCounterStart, m_nPerformanceCounterEnd ).ToString() );
+			AssertMsgOnce( false, CDbgFmtMsg( "CReliableTimer went backwards - start:%lld end:%lld", static_cast<long long>( m_nPerformanceCounterStart ), static_cast<long long>( m_nPerformanceCounterEnd ) ).ToString() );
 #endif
 		m_nPerformanceCounterEnd = m_nPerformanceCounterStart + 1;
 	}
@@ -120,7 +120,7 @@ inline bool CReliableTimer::BLimitReached()
 	{
 #ifdef _SERVER
 		if ( nPerformanceCountNow+10000 < m_nPerformanceCounterStart )
-			AssertMsgOnce( false, CDbgFmtMsg( "CReliableTimer went backwards - start:%lld end:%lld", m_nPerformanceCounterStart, m_nPerformanceCounterEnd ).ToString() );
+			AssertMsgOnce( false, CDbgFmtMsg( "CReliableTimer went backwards - start:%lld end:%lld", static_cast<long long>( m_nPerformanceCounterStart ), static_cast<long long>( m_nPerformanceCounterEnd ) ).ToString() );
 #endif
 		// reset the limit to be lower, to match our new clock
 		m_nPerformanceCounterLimit = nPerformanceCountNow + (m_nPerformanceCounterLimit - m_nPerformanceCounterStart);
@@ -140,7 +140,7 @@ inline int64 CReliableTimer::CMicroSecOverage()
 	int64 nPerformanceCountNow = GetPerformanceCountNow();
 #ifdef _SERVER
 	if ( nPerformanceCountNow+10000 < m_nPerformanceCounterStart )
-		AssertMsgOnce( nPerformanceCountNow >= m_nPerformanceCounterStart, CDbgFmtMsg( "CReliableTimer went backwards - start:%lld end:%lld", m_nPerformanceCounterStart, m_nPerformanceCounterEnd ).ToString() );
+		AssertMsgOnce( nPerformanceCountNow >= m_nPerformanceCounterStart, CDbgFmtMsg( "CReliableTimer went backwards - start:%lld end:%lld", static_cast<long long>( m_nPerformanceCounterStart ), static_cast<long long>( m_nPerformanceCounterEnd ) ).ToString() );
 #endif
 	int64 nPerformanceCountOver = ( nPerformanceCountNow > m_nPerformanceCounterLimit ? 
 		nPerformanceCountNow - m_nPerformanceCounterLimit : 0 );
@@ -160,7 +160,7 @@ inline int64 CReliableTimer::CMicroSecLeft()
 	int64 nPerformanceCountNow = GetPerformanceCountNow();
 #ifdef _SERVER
 	if ( nPerformanceCountNow+10000 < m_nPerformanceCounterStart )
-		AssertMsgOnce( nPerformanceCountNow >= m_nPerformanceCounterStart, CDbgFmtMsg( "CReliableTimer went backwards - start:%lld end:%lld", m_nPerformanceCounterStart, m_nPerformanceCounterEnd ).ToString() );
+		AssertMsgOnce( nPerformanceCountNow >= m_nPerformanceCounterStart, CDbgFmtMsg( "CReliableTimer went backwards - start:%lld end:%lld", static_cast<long long>( m_nPerformanceCounterStart ), static_cast<long long>( m_nPerformanceCounterEnd ) ).ToString() );
 #endif
 	int64 nPerformanceCountLeft = ( nPerformanceCountNow < m_nPerformanceCounterLimit ? 
 		m_nPerformanceCounterLimit - nPerformanceCountNow : 0 );
