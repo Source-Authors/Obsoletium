@@ -83,14 +83,15 @@ private:
 		CLocationLess( int ) {}
 		bool operator!() { return false; }
 
+		// dimhotepus: Strict weak ordering (file, then line). Old "line < line, else file < file" said
+		// both a < b and b < a for some pairs, which corrupts RB tree ordering.
 		bool operator()(  const Location_t &lhs, const Location_t &rhs ) const
 		{
-			if ( lhs.line < rhs.line )
-			{
+			if ( CaselessStringLessThan( lhs.pszFile, rhs.pszFile ) )
 				return true;
-			}
-
-			return CaselessStringLessThan( lhs.pszFile, rhs.pszFile );
+			if ( CaselessStringLessThan( rhs.pszFile, lhs.pszFile ) )
+				return false;
+			return lhs.line < rhs.line;
 		}
 	};
 
@@ -107,7 +108,7 @@ VSTDLIB_INTERFACE CVCoverage g_VCoverage;
 #define VCOVER() \
 	do \
 	{ \
-		static token; \
+		static unsigned token = 0; /* dimhotepus: was implicit int, does not compile */ \
 		if ( g_VCoverage.ShouldCover( token ) ) \
 		{ \
 			token = g_VCoverage.Cover(  __FILE__, __LINE__ ); \

@@ -19,7 +19,8 @@
 #include <sys/sysctl.h>
 #endif
 
-#if defined(LINUX)
+// dimhotepus: All POSIX, GetOSDetailString uses uname() on macOS / FreeBSD too (was Linux only, build error).
+#if defined(POSIX) || defined(__unix__) || defined(__APPLE__)
 #include <sys/utsname.h>
 #endif
 
@@ -79,12 +80,11 @@ DWORD GetWindowsBuildNumber()
 #endif
 }
 
-EOSType GetOSType()
+// dimhotepus: Detection is done once in a thread-safe static initializer. Lazy "static cachedType" was
+// written by every first caller concurrently (data race).
+static EOSType DetectOSType()
 {
-	static EOSType cachedType = k_eOSUnknown;
-
-	if (cachedType != k_eOSUnknown)
-		return cachedType;
+	EOSType cachedType = k_eOSUnknown;
 
 #if defined(_WIN32)
 	cachedType = k_eWinUnknown;
@@ -111,6 +111,7 @@ EOSType GetOSType()
 
 	if (!GetMacOSVersion(major, minor, patch))
 		return k_eMacOSUnknown;
+
 
 	if (major == 10)
 	{
@@ -171,6 +172,12 @@ EOSType GetOSType()
 #endif
 
 	return cachedType;
+}
+
+EOSType GetOSType()
+{
+	static const EOSType s_type = DetectOSType();
+	return s_type;
 }
 
 const char *GetOSDetailString(char *outBuf, int outBufSize)
