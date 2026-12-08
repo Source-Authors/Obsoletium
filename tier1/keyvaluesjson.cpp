@@ -567,6 +567,10 @@ void KeyValuesJSONParser::ParseStringToken()
 		if ( m_cur >= m_end )
 			continue;
 
+		// dimhotepus: Read the escaped char. Was switch on '\\' itself, so every escape (\n, \u...) was copied
+		// verbatim and malformed escapes were accepted.
+		c = *(m_cur++);
+
 		// Check table of allowed escape characters
 		switch (c)
 		{
@@ -582,29 +586,60 @@ void KeyValuesJSONParser::ParseStringToken()
 
 			case 'u':
 			{
+				// dimhotepus: Parses exactly 4 hex digits. Was 'a'..'a' / 'A'..'A' ranges, so b-f were rejected.
+				const auto ParseHex4 = [this]( uchar32 &nOut ) -> bool
+				{
+					if ( m_end - m_cur < 4 )
+						return false;
+
+					uchar32 n = 0;
+					for ( int i = 0; i < 4; ++i )
+					{
+						const char chHex = m_cur[i];
+						n <<= 4;
+						if ( chHex >= '0' && chHex <= '9' )
+							n += static_cast<uchar32>( chHex - '0' );
+						else if ( chHex >= 'a' && chHex <= 'f' )
+							n += static_cast<uchar32>( chHex - 'a' + 0x0a );
+						else if ( chHex >= 'A' && chHex <= 'F' )
+							n += static_cast<uchar32>( chHex - 'A' + 0x0a );
+						else
+							return false;
+					}
+
+					m_cur += 4;
+					nOut = n;
+					return true;
+				};
 
 				// Make sure are followed by exactly 4 hex digits
-				if ( m_cur + 4 > m_end || !V_isxdigit( m_cur[0] ) || !V_isxdigit( m_cur[1] ) || !V_isxdigit( m_cur[2] ) || !V_isxdigit( m_cur[3] ) )
+				uchar32 nCodePoint = 0;
+				if ( !ParseHex4( nCodePoint ) )
 				{
 					V_sprintf_safe( m_szErrMsg, "\\u must be followed by exactly 4 hex digits" );
 					m_eToken = kToken_Err;
 					return;
 				}
 
-				// Parse the codepoint
-				uchar32 nCodePoint = 0;
-				for ( int n = 0 ; n < 4 ; ++n )
+				// dimhotepus: Combine UTF-16 surrogate pairs (JSON encodes non-BMP chars this way), reject lone ones.
+				if ( nCodePoint >= 0xD800 && nCodePoint <= 0xDBFF )
 				{
-					nCodePoint <<= 4;
-					char chHex = *(m_cur++);
-					if ( chHex >= '0' && chHex <= '9' )
-						nCodePoint += chHex - '0';
-					else if ( chHex >= 'a' && chHex <= 'a' )
-						nCodePoint += chHex + 0x0a - 'a';
-					else if ( chHex >= 'A' && chHex <= 'A' )
-						nCodePoint += chHex + 0x0a - 'A';
-					else
-						Assert( false ); // inconceivable, due to above
+					uchar32 nLow = 0;
+					if ( m_end - m_cur < 2 || m_cur[0] != '\\' || m_cur[1] != 'u' ||
+						 ( m_cur += 2, !ParseHex4( nLow ) ) || nLow < 0xDC00 || nLow > 0xDFFF )
+					{
+						V_sprintf_safe( m_szErrMsg, "Invalid UTF-16 surrogate pair after \\u%04x", nCodePoint );
+						m_eToken = kToken_Err;
+						return;
+					}
+
+					nCodePoint = 0x10000 + ( ( nCodePoint - 0xD800 ) << 10 ) + ( nLow - 0xDC00 );
+				}
+				else if ( nCodePoint >= 0xDC00 && nCodePoint <= 0xDFFF )
+				{
+					V_sprintf_safe( m_szErrMsg, "Unpaired UTF-16 low surrogate \\u%04x", nCodePoint );
+					m_eToken = kToken_Err;
+					return;
 				}
 
 				// Encode it in UTF-8
