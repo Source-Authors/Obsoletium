@@ -47,7 +47,7 @@ void LightDesc_t::RecalculateDerivedValues(void)
 }
 
 void LightDesc_t::ComputeLightAtPointsForDirectional(
-	const FourVectors &pos, const FourVectors &normal,
+	[[maybe_unused]] const FourVectors &pos, const FourVectors &normal,
 	FourVectors &color, bool DoHalfLambert ) const
 {
 	FourVectors delta;
@@ -87,7 +87,9 @@ void LightDesc_t::ComputeLightAtPoints( const FourVectors &pos, const FourVector
 			return;
 
 		case MATERIAL_LIGHT_DISABLE:
-			break;
+			// dimhotepus: Disabled light adds nothing. Was break, then used uninitialized delta
+			// and accumulated garbage (possibly NaN) into color.
+			return;
 	}
 
 	fltx4 dist2 = delta*delta;
@@ -191,7 +193,9 @@ void LightDesc_t::ComputeNonincidenceLightAtPoints( const FourVectors &pos, Four
 			return;
 
 		case MATERIAL_LIGHT_DISABLE:
-			break;
+			// dimhotepus: Disabled light adds nothing. Was break, then used uninitialized delta
+			// and accumulated garbage (possibly NaN) into color.
+			return;
 	}
 
 	fltx4 dist2 = delta*delta;

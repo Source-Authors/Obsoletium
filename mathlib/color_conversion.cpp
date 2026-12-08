@@ -433,7 +433,11 @@ inline static int XM_CALLCONV VectorToColorRGBExp32_CalcExponent( float pin )
 
 	signed int expComponent = ( fbits & 0x7F800000 ) >> 23;
 	expComponent -= biasedSeven; // now the difference from seven (positive if was less than, etc)
-	return expComponent;
+	// dimhotepus: Inputs below 2^-120 (incl. denormals) gave expComponent < -127, so the
+	// caller built scalar bits (127 - e) << 23 >= 255 << 23 == +inf (or overflowed int),
+	// then converted inf/NaN to int (UB) and truncated e into signed char. Clamp so the
+	// scalar stays finite; such tiny colors quantize to 0 anyway.
+	return expComponent < -127 ? -127 : expComponent;
 }
 
 

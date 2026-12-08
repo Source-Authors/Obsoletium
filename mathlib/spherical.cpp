@@ -92,7 +92,7 @@ static float SHNormalizationFactor( int nL, int nM )
 
 #define SQRT_2_F 1.414213562373095F
 
-FORCEINLINE float SphericalHarmonic( int nL, int nM, float flTheta, float flPhi, float flCosTheta )
+FORCEINLINE float SphericalHarmonic( int nL, int nM, [[maybe_unused]] float flTheta, float flPhi, float flCosTheta )
 {
 	if ( nM == 0 )
 		return SHNormalizationFactor( nL, 0 ) * AssociatedLegendrePolynomial( nL, nM, flCosTheta );
