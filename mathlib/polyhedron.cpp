@@ -72,7 +72,10 @@ void CreateDumpDirectory( const char *szDirectoryName )
 
 void CPolyhedron_AllocByNew::Release( )
 {
-	delete this;
+	// dimhotepus: Object is placement-new'ed into new unsigned char[] block (see Allocate), so destroy it and
+	// free the block with delete[]. 'delete this' was a new[] / delete mismatch (UB).
+	this->~CPolyhedron_AllocByNew();
+	delete[] reinterpret_cast<unsigned char *>( this );
 }
 
 CPolyhedron_AllocByNew *CPolyhedron_AllocByNew::Allocate( unsigned short iVertices, unsigned short iLines, unsigned short iIndices, unsigned short iPolygons ) //creates the polyhedron along with enough memory to hold all it's data in a single allocation
@@ -787,7 +790,8 @@ CPolyhedron *ConvertLinkedGeometryToPolyhedron( GeneratePolyhedronFromPlanes_Uno
 
 #ifndef NDEBUG
 
-void DumpPointListToGLView( GeneratePolyhedronFromPlanes_UnorderedPointLL *pHead, PolyhedronPointPlanarity planarity, const Vector &vColor, const char *szDumpFile, const VMatrix *pTransform )
+// dimhotepus: Debug dump helpers compile to no-ops unless dumping is enabled; mark params maybe_unused.
+void DumpPointListToGLView( [[maybe_unused]] GeneratePolyhedronFromPlanes_UnorderedPointLL *pHead, [[maybe_unused]] PolyhedronPointPlanarity planarity, [[maybe_unused]] const Vector &vColor, [[maybe_unused]] const char *szDumpFile, [[maybe_unused]] const VMatrix *pTransform )
 {
 #ifdef ENABLE_DEBUG_POLYHEDRON_DUMPS
 	if( pTransform == NULL )
@@ -812,7 +816,7 @@ void DumpPointListToGLView( GeneratePolyhedronFromPlanes_UnorderedPointLL *pHead
 #endif
 }
 
-const char * DumpPolyhedronCutHistory( const CUtlVector<CPolyhedron *> &DumpedHistory, const CUtlVector<const float *> &CutHistory, const VMatrix *pTransform )
+const char * DumpPolyhedronCutHistory( [[maybe_unused]] const CUtlVector<CPolyhedron *> &DumpedHistory, [[maybe_unused]] const CUtlVector<const float *> &CutHistory, [[maybe_unused]] const VMatrix *pTransform )
 {
 #ifdef ENABLE_DEBUG_POLYHEDRON_DUMPS
 	if( pTransform == NULL )
@@ -871,8 +875,9 @@ const char * DumpPolyhedronCutHistory( const CUtlVector<CPolyhedron *> &DumpedHi
 
 #else
 
-#define AssertMsg_DumpPolyhedron(condition, message) NULL;
-#define Assert_DumpPolyhedron(condition) NULL;
+// dimhotepus: Was NULL; -> "statement has no effect" warnings; use a true no-op statement.
+#define AssertMsg_DumpPolyhedron(condition, message) ((void)0)
+#define Assert_DumpPolyhedron(condition) ((void)0)
 
 #endif
 
@@ -1996,7 +2001,7 @@ CPolyhedron *GeneratePolyhedronFromPlanes( const float *pOutwardFacingPlanes, in
 }
 
 #ifndef NDEBUG
-void DumpAABBToGLView( const Vector &vCenter, const Vector &vExtents, const Vector &vColor, s1::posix::posix_file_stream &file )
+void DumpAABBToGLView( [[maybe_unused]] const Vector &vCenter, [[maybe_unused]] const Vector &vExtents, [[maybe_unused]] const Vector &vColor, [[maybe_unused]] s1::posix::posix_file_stream &file )
 {
 #ifdef ENABLE_DEBUG_POLYHEDRON_DUMPS
 	Vector vMins = vCenter - vExtents;
@@ -2088,7 +2093,7 @@ void DumpAABBToGLView( const Vector &vCenter, const Vector &vExtents, const Vect
 #endif
 }
 
-void DumpLineToGLView( const Vector &vPoint1, const Vector &vColor1, const Vector &vPoint2, const Vector &vColor2, float fThickness, s1::posix::posix_file_stream &file )
+void DumpLineToGLView( [[maybe_unused]] const Vector &vPoint1, [[maybe_unused]] const Vector &vColor1, [[maybe_unused]] const Vector &vPoint2, [[maybe_unused]] const Vector &vColor2, [[maybe_unused]] float fThickness, [[maybe_unused]] s1::posix::posix_file_stream &file )
 {
 #ifdef ENABLE_DEBUG_POLYHEDRON_DUMPS
 	Vector vDirection = vPoint2 - vPoint1;
@@ -2149,7 +2154,7 @@ void DumpLineToGLView( const Vector &vPoint1, const Vector &vColor1, const Vecto
 #endif
 }
 
-void DumpPolyhedronToGLView( const CPolyhedron *pPolyhedron, const char *pFilename, const VMatrix *pTransform )
+void DumpPolyhedronToGLView( [[maybe_unused]] const CPolyhedron *pPolyhedron, [[maybe_unused]] const char *pFilename, [[maybe_unused]] const VMatrix *pTransform )
 {
 #ifdef ENABLE_DEBUG_POLYHEDRON_DUMPS
 	if ( (pPolyhedron == NULL) || (pPolyhedron->iVertexCount == 0) )
@@ -2212,7 +2217,7 @@ void DumpPolyhedronToGLView( const CPolyhedron *pPolyhedron, const char *pFilena
 }
 
 
-void DumpPlaneToGlView( const float *pPlane, float fGrayScale, const char *pszFileName, const VMatrix *pTransform )
+void DumpPlaneToGlView( [[maybe_unused]] const float *pPlane, [[maybe_unused]] float fGrayScale, [[maybe_unused]] const char *pszFileName, [[maybe_unused]] const VMatrix *pTransform )
 {
 #ifdef ENABLE_DEBUG_POLYHEDRON_DUMPS
 	if( pTransform == NULL )
