@@ -248,7 +248,12 @@ private:
 FORCEINLINE void XM_CALLCONV NetworkVarConstruct( Vector &v ) { v.Zero(); }
 
 
-#define USE_M64S ( ( !defined( _X360 ) ) )
+// dimhotepus: Was "( ( !defined( _X360 ) ) )": "defined" produced by macro
+// expansion in #if is UB, and it was only tested with #ifdef, so it was always
+// on. __m64 (MMX) exists only on x86 / x64, so arm64 / RISC-V did not compile.
+#if defined( PLATFORM_INTEL ) && !defined( _X360 )
+#define USE_M64S 1
+#endif
 
 
 

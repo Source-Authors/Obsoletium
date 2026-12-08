@@ -9,6 +9,7 @@
 
 #include <DirectXMath.h>
 #include <cmath>
+#include <cstring>
 
 #include "minmax.h"
 #include "tier0/basetypes.h"
@@ -1284,92 +1285,52 @@ void XM_CALLCONV VectorYawRotate( const Vector& in, float flYaw, Vector &out);
 	return C + (D - C) * SimpleSpline( cVal );
 }
 
+// dimhotepus: NEON paths were pasted from sse2neon without its helpers
+// (vreinterpretq_*_m128, _MM_GET_ROUNDING_MODE, undeclared "a"), so arm64 did
+// not compile, and other CPUs (RISC-V, ...) hit #error. lrintf rounds with the
+// current FP rounding mode (round-to-nearest-even by default), same as SSE
+// cvtss2si / x87 fistp, and maps to fcvtns (arm64) / fcvt.w.s (RISC-V).
 [[nodiscard]] FORCEINLINE int XM_CALLCONV RoundFloatToInt(float f)
 {
 #if defined(_XM_SSE_INTRINSICS_)
 	return _mm_cvtss_si32(_mm_load_ss(&f));
-#elif defined(_XM_ARM_NEON_INTRINSICS_)
-// sse2neon is freely redistributable under the MIT License.
-//
-// Copyright (c) 2015-2024 SSE2NEON Contributors.
-#if (defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)) || \
-    defined(__ARM_FEATURE_DIRECTED_ROUNDING)
-  return vgetq_lane_s32(vcvtnq_s32_f32(vrndiq_f32(vreinterpretq_f32_m128(a))),
-                        0);
 #else
-  float32_t data = vgetq_lane_f32(
-      vreinterpretq_f32_m128(_mm_round_ps(a, _MM_FROUND_CUR_DIRECTION)), 0);
-  return (int32_t)data;
-#endif
-#else
-#error "Please implement RoundFloatToInt in your hardware."
+	return static_cast<int>( std::lrintf( f ) );
 #endif
 }
 
-[[nodiscard]] FORCEINLINE
+// Per-lane round to nearest int. Result type is the natural int vector of the
+// target: __m128i (SSE), int32x4_t (NEON), XMVECTOR with int lanes (scalar).
 #if defined(_XM_SSE_INTRINSICS_)
-__m128i
+using RoundedInt4 = __m128i;
 #elif defined(_XM_ARM_NEON_INTRINSICS_)
-int32x4_t
+using RoundedInt4 = int32x4_t;
+#else
+using RoundedInt4 = DirectX::XMVECTOR;
 #endif
-    XM_CALLCONV RoundFloatToInt(DirectX::XMVECTOR f) {
+
+[[nodiscard]] FORCEINLINE RoundedInt4 XM_CALLCONV RoundFloatToInt(DirectX::FXMVECTOR f)
+{
 #if defined(_XM_SSE_INTRINSICS_)
-  return _mm_cvtps_epi32(f);
-#elif defined(_XM_ARM_NEON_INTRINSICS_)
-// sse2neon is freely redistributable under the MIT License.
-//
-// Copyright (c) 2015-2024 SSE2NEON Contributors.
-//
-// *NOTE*. The default rounding mode on SSE is 'round to even', which ARMv7-A
-// does not support! It is supported on ARMv8-A however.
-#if defined(__ARM_FEATURE_FRINT)
-  return vreinterpretq_m128i_s32(vcvtq_s32_f32(vrnd32xq_f32(a)));
-#elif (defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)) || \
-    defined(__ARM_FEATURE_DIRECTED_ROUNDING)
-  switch (_MM_GET_ROUNDING_MODE()) {
-    case _MM_ROUND_NEAREST:
-      return vreinterpretq_m128i_s32(vcvtnq_s32_f32(a));
-    case _MM_ROUND_DOWN:
-      return vreinterpretq_m128i_s32(vcvtmq_s32_f32(a));
-    case _MM_ROUND_UP:
-      return vreinterpretq_m128i_s32(vcvtpq_s32_f32(a));
-    default:  // _MM_ROUND_TOWARD_ZERO
-      return vreinterpretq_m128i_s32(vcvtq_s32_f32(a));
-  }
+	return _mm_cvtps_epi32(f);
+#elif defined(_XM_ARM_NEON_INTRINSICS_) && ( defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC) )
+	// Round to nearest, ties to even (matches SSE default MXCSR mode).
+	return vcvtnq_s32_f32(f);
 #else
-  float *f = (float *)&a;
-  switch (_MM_GET_ROUNDING_MODE()) {
-    case _MM_ROUND_NEAREST: {
-      uint32x4_t signmask = vdupq_n_u32(0x80000000);
-      float32x4_t half = vbslq_f32(signmask, vreinterpretq_f32_m128(a),
-                                   vdupq_n_f32(0.5f)); /* +/- 0.5 */
-      int32x4_t r_normal = vcvtq_s32_f32(vaddq_f32(
-          vreinterpretq_f32_m128(a), half)); /* round to integer: [a + 0.5]*/
-      int32x4_t r_trunc = vcvtq_s32_f32(
-          vreinterpretq_f32_m128(a)); /* truncate to integer: [a] */
-      int32x4_t plusone = vreinterpretq_s32_u32(vshrq_n_u32(
-          vreinterpretq_u32_s32(vnegq_s32(r_trunc)), 31)); /* 1 or 0 */
-      int32x4_t r_even = vbicq_s32(vaddq_s32(r_trunc, plusone),
-                                   vdupq_n_s32(1)); /* ([a] + {0,1}) & ~1 */
-      float32x4_t delta = vsubq_f32(
-          vreinterpretq_f32_m128(a),
-          vcvtq_f32_s32(r_trunc)); /* compute delta: delta = (a - [a]) */
-      uint32x4_t is_delta_half = vceqq_f32(delta, half); /* delta == +/- 0.5 */
-      return vreinterpretq_m128i_s32(
-          vbslq_s32(is_delta_half, r_even, r_normal));
-    }
-    case _MM_ROUND_DOWN:
-      return _mm_set_epi32(floorf(f[3]), floorf(f[2]), floorf(f[1]),
-                           floorf(f[0]));
-    case _MM_ROUND_UP:
-      return _mm_set_epi32(ceilf(f[3]), ceilf(f[2]), ceilf(f[1]), ceilf(f[0]));
-    default:  // _MM_ROUND_TOWARD_ZERO
-      return _mm_set_epi32((int32_t)f[3], (int32_t)f[2], (int32_t)f[1],
-                           (int32_t)f[0]);
-  }
+	DirectX::XMFLOAT4A in;
+	DirectX::XMStoreFloat4A( &in, f );
+	alignas(16) const int32 out[4]
+	{
+		static_cast<int32>( std::lrintf( in.x ) ),
+		static_cast<int32>( std::lrintf( in.y ) ),
+		static_cast<int32>( std::lrintf( in.z ) ),
+		static_cast<int32>( std::lrintf( in.w ) )
+	};
+#if defined(_XM_ARM_NEON_INTRINSICS_)
+	return vld1q_s32( out );
+#else
+	return DirectX::XMLoadInt4A( reinterpret_cast<const uint32_t *>( out ) );
 #endif
-#else
-#error "Please implement RoundFloatToInt in your hardware."
 #endif
 }
 
@@ -1383,42 +1344,13 @@ int32x4_t
 }
 
 // dimhotepus: unsigned long -> unsigned.
+// dimhotepus: Was x87 inline asm (fistp) on 32-bit Windows and on every POSIX
+// target, which does not exist on arm64 / RISC-V, and a hand-rolled
+// round-half-even on Win64. llrintf does the same round-to-nearest-even in
+// 64-bit, then truncates to unsigned like the fistp qword path did.
 [[nodiscard]] FORCEINLINE unsigned XM_CALLCONV RoundFloatToUnsignedLong(float f)
 {
-#if defined( PLATFORM_WINDOWS_PC64 )
-	uint nRet = static_cast<uint>(f);
-	if ( nRet & 1 )
-	{
-		if ( ( f - floor( f ) >= 0.5f ) )
-		{
-			nRet++;
-		}
-	}
-	else
-	{
-		if ( ( f - floor( f ) > 0.5f ) )
-		{
-			nRet++;
-		}
-	}
-	return nRet;
-#else // PLATFORM_WINDOWS_PC64
-	alignas(unsigned) unsigned char nResult[8];
-
-	#if defined( _WIN32 )
-		__asm
-		{
-			fld f
-			fistp       qword ptr nResult
-		}
-	#elif POSIX
-		__asm __volatile__ (
-			"fistpl %0;": "=m" (nResult): "t" (f) : "st"
-		);
-	#endif
-
-	return *((unsigned*)nResult);
-#endif // PLATFORM_WINDOWS_PC64
+	return static_cast<unsigned>( std::llrintf( f ) );
 }
 
 [[nodiscard]] FORCEINLINE bool XM_CALLCONV IsIntegralValue( float flValue, float flTolerance = 0.001f )
@@ -1458,8 +1390,11 @@ int32x4_t
 {
 #if defined( PLATFORM_X86_32 )  // dimhotepus: was __i386__ (faked on MSVC x86)
 	// IEEE float bit manipulation works for values between [0, 1<<23)
-	union { float f; int i; } convert = { c*255.0f + (float)(1<<23) };
-	return convert.i & 255;
+	// dimhotepus: Union type punning is UB in C++, copy bits instead.
+	const float f{ c*255.0f + (float)(1<<23) };
+	int i;
+	std::memcpy( &i, &f, sizeof(i) );
+	return static_cast<unsigned char>( i & 255 );
 #else
 	// consoles CPUs suffer from load-hit-store penalty
 	return static_cast<unsigned char>(Float2Int( c * 255.0f ));
@@ -1473,8 +1408,11 @@ int32x4_t
 {
 #if defined( PLATFORM_X86_32 )  // dimhotepus: was __i386__ (faked on MSVC x86)
 	// IEEE float bit manipulation works for values between [-1<<22, 1<<22)
-	union { float f; int i; } convert = { c + (float)(3<<22) };
-	return (convert.i & ((1<<23)-1)) - (1<<22);
+	// dimhotepus: Union type punning is UB in C++, copy bits instead.
+	const float f{ c + (float)(3<<22) };
+	int i;
+	std::memcpy( &i, &f, sizeof(i) );
+	return (i & ((1<<23)-1)) - (1<<22);
 #else
 	// consoles CPUs suffer from load-hit-store penalty
 	return Float2Int( c );
