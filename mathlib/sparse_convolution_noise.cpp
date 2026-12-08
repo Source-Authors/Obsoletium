@@ -109,8 +109,9 @@ float XM_CALLCONV Turbulence( Vector const &pnt, int n_octaves)
 }
 
 #ifdef MEASURE_RANGE
-float fmin1=10000000.0;
-float fmax1=-1000000.0;
+// dimhotepus: thread_local for thread-safety.
+thread_local float fmin1=10000000.0;
+thread_local float fmax1 = -1000000.0;
 #endif
 
 float XM_CALLCONV SparseConvolutionNoise(Vector const &pnt, float (*pNoiseShapeFunction)(float) )
@@ -159,7 +160,7 @@ float XM_CALLCONV NoiseGradient(int hash, float x, float y, float z)
 int XM_CALLCONV NoiseHashIndex( int i )
 {
 	// dimhotepus: Read-only table, const.
-	static const int s_permutation[] =
+	static constexpr int s_permutation[] =
 	{
 		151,160,137,91,90,15,
 			131,13,201,95,96,53,194,233,7,225,140,36,103,30,69,142,8,99,37,240,21,10,23,
