@@ -30,12 +30,15 @@ enum {
 
 static inline int XM_CALLCONV LatticeCoord(float x)
 {
-	return ((int) floor(x)) & 0xff;
+	// dimhotepus: (int)floor(x) overflowed (UB) for |x| >= 2^31. Reduce modulo 256 in floating point first
+	// (exact), result in [-255, 255], masked below.
+	return static_cast<int>( std::fmod( std::floor( static_cast<double>( x ) ), 256.0 ) ) & 0xff;
 }
 
 static inline int XM_CALLCONV Hash4D(int ix, int iy, int iz, int idx)
 {
-	int ret=perm_a[ix];
+	// dimhotepus: Mask ix too. Callers pass LatticeCoord +- 1, so perm_a[-1] / perm_a[256] were read (OOB).
+	int ret=perm_a[ix & 0xff];
 	ret=perm_b[(ret+iy) & 0xff];
 	ret=perm_c[(ret+iz) & 0xff];
 	ret=perm_d[(ret+idx) & 0xff];
@@ -155,7 +158,8 @@ float XM_CALLCONV NoiseGradient(int hash, float x, float y, float z)
 
 int XM_CALLCONV NoiseHashIndex( int i )
 {
-	static int s_permutation[] = 
+	// dimhotepus: Read-only table, const.
+	static const int s_permutation[] =
 	{
 		151,160,137,91,90,15,
 			131,13,201,95,96,53,194,233,7,225,140,36,103,30,69,142,8,99,37,240,21,10,23,
@@ -181,9 +185,10 @@ float XM_CALLCONV ImprovedPerlinNoise( Vector const &pnt )
 	float fy = floor(pnt.y);
 	float fz = floor(pnt.z);
 
-	int X = (int)fx & 255;								// FIND UNIT CUBE THAT
-	int Y = (int)fy & 255;								// CONTAINS POINT.
-	int Z = (int)fz & 255;
+	// dimhotepus: Same as LatticeCoord, (int)fx overflowed (UB) for |x| >= 2^31.
+	int X = LatticeCoord( fx );							// FIND UNIT CUBE THAT
+	int Y = LatticeCoord( fy );							// CONTAINS POINT.
+	int Z = LatticeCoord( fz );
 
 	float x = pnt.x - fx;								// FIND RELATIVE X,Y,Z
 	float y = pnt.y - fy;								// OF POINT IN CUBE.
