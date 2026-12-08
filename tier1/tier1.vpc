@@ -42,6 +42,8 @@ $Project "tier1"
 		$File	"convar.cpp"
 		$File	"datamanager.cpp"
 		$File	"diff.cpp"
+		// dimhotepus: ApplyDiffs implementation (was a stale duplicate of diff.cpp one).
+		$File	"undiff.cpp"
 		$File	"generichash.cpp"
 		$File	"ilocalize.cpp"
 		$File	"interface.cpp"

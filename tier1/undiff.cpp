@@ -4,91 +4,142 @@
 //
 //=============================================================================//
 
+#include "tier1/diff.h"
+
+#include <cstring>
+
 #include "tier0/platform.h"
 #include "tier0/dbg.h"
-#include "tier1/diff.h"
-#include "mathlib/mathlib.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+// dimhotepus: This file had a stale copy of ApplyDiffs with old "int" sizes
+// (not matching diff.h) while diff.cpp had the real one. Single implementation
+// lives here now.
+//
+// dimhotepus: Previous implementation ignored OldSize and OutSize and trusted
+// every length / offset in the diff stream. A truncated or malicious diff
+// caused out-of-bounds reads of DiffList / OldBlock and writes past Output.
+// Every op is now validated; on malformed input decoding stops and
+// ResultListSize is set to -1.
 void ApplyDiffs(uint8 const *OldBlock, uint8 const *DiffList,
-                int OldSize, int DiffListSize, int &ResultListSize,uint8 *Output,uint32 OutSize)
+                intp OldSize, intp DiffListSize, intp &ResultListSize,uint8 *Output,uint32 OutSize)
 {
-  uint8 const *copy_src=OldBlock;
-  uint8 const *end_of_diff_list=DiffList+DiffListSize;
-  uint8 const *obuf=Output;
-  while(DiffList<end_of_diff_list)
+  ResultListSize = -1;
+
+  if ( OldSize < 0 || DiffListSize < 0 || ( !DiffList && DiffListSize ) )
   {
-    //  printf("dptr=%x ",DiffList-d);
-    uint8 op=*(DiffList++);
-    if (op==0)
+    AssertMsg( false, "ApplyDiffs: bad arguments.\n" );
+    return;
+  }
+
+  uint8 const *const end_of_diff_list = DiffList + DiffListSize;
+  uint8 *const obuf = Output;
+  uint8 *const out_end = Output + OutSize;
+  // Index into OldBlock where next copy starts (integer, so out-of-range
+  // offsets are checked without forming invalid pointers).
+  intp copy_pos = 0;
+
+  // Bytes available in diff stream after current position.
+  const auto diff_left = [&]() -> intp { return end_of_diff_list - DiffList; };
+
+  // Copy n bytes from old block at copy_pos + ofs, advance copy_pos.
+  const auto copy_old = [&]( intp ofs, intp n ) -> bool
+  {
+    const intp src = copy_pos + ofs;
+    if ( src < 0 || src > OldSize || n > OldSize - src || n > out_end - Output )
+      return false;
+    if ( n )
+      memcpy( Output, OldBlock + src, static_cast<size_t>( n ) );
+    Output += n;
+    copy_pos = src + n;
+    return true;
+  };
+
+  // Copy n raw bytes from diff stream.
+  const auto copy_raw = [&]( intp n ) -> bool
+  {
+    if ( n > diff_left() || n > out_end - Output )
+      return false;
+    if ( n )
+      memcpy( Output, DiffList, static_cast<size_t>( n ) );
+    Output += n;
+    DiffList += n;
+    return true;
+  };
+
+  while ( DiffList < end_of_diff_list )
+  {
+    const uint8 op = *(DiffList++);
+    bool ok;
+    if ( op == 0 )
     {
-      uint16 copy_sz=DiffList[0]+256*DiffList[1];
-      int copy_ofs=DiffList[2]+DiffList[3]*256;
-      if (copy_ofs>32767)
-        copy_ofs|=0xffff0000;
-    //    printf("long cp from %x to %x len=%d\n", copy_src+copy_ofs-OldBlock,Output-obuf,copy_sz);
-      
-      memcpy(Output,copy_src+copy_ofs,copy_sz);
-      Output+=copy_sz;
-      copy_src=copy_src+copy_ofs+copy_sz;
-      DiffList+=4;
-    }
-    else
-    {
-      if (op & 0x80)
+      // 00 NNNN ofs16: big copy from old.
+      ok = diff_left() >= 4;
+      if ( ok )
       {
-        int copy_sz=op & 0x7f;
-        int copy_ofs;
-        if (copy_sz==0)
+        const intp copy_sz = DiffList[0] + 256 * DiffList[1];
+        // dimhotepus: Sign extension via int16 instead of "|= 0xffff0000" on int (implementation-defined).
+        const intp copy_ofs = static_cast<int16>( static_cast<uint16>( DiffList[2] + DiffList[3] * 256 ) );
+        DiffList += 4;
+        ok = copy_old( copy_ofs, copy_sz );
+      }
+    }
+    else if ( op & 0x80 )
+    {
+      const intp short_sz = op & 0x7f;
+      if ( short_sz == 0 )
+      {
+        ok = diff_left() >= 1;
+        if ( ok && DiffList[0] == 0 )
         {
-          copy_sz=DiffList[0];
-          if (copy_sz==0)
+          // 80 00 NN NN NN: big raw copy.
+          ok = diff_left() >= 4;
+          if ( ok )
           {
-            // big raw copy
-            copy_sz=DiffList[1]+256*DiffList[2]+65536*DiffList[3];
-            memcpy(Output,DiffList+4,copy_sz);
-    //          printf("big rawcopy to %x len=%d\n", Output-obuf,copy_sz);
-            
-            DiffList+=copy_sz+4;
-            Output+=copy_sz;
-          }
-          else
-          {
-            copy_ofs=DiffList[1]+(DiffList[2]*256);
-            if (copy_ofs>32767)
-              copy_ofs|=0xffff0000;
-    //          printf("long ofs cp from %x to %x len=%d\n", copy_src+copy_ofs-OldBlock,Output-obuf,copy_sz);
-            
-            memcpy(Output,copy_src+copy_ofs,copy_sz);
-            Output+=copy_sz;
-            copy_src=copy_src+copy_ofs+copy_sz;
-            DiffList+=3;
+            const intp copy_sz = DiffList[1] + 256 * DiffList[2] + 65536 * DiffList[3];
+            DiffList += 4;
+            ok = copy_raw( copy_sz );
           }
         }
-        else
+        else if ( ok )
         {
-          copy_ofs=DiffList[0];
-          if (copy_ofs>127)
-            copy_ofs|=0xffffff80;
-    //        printf("cp from %x to %x len=%d\n", copy_src+copy_ofs-OldBlock,Output-obuf,copy_sz);
-          
-          memcpy(Output,copy_src+copy_ofs,copy_sz);
-          Output+=copy_sz;
-          copy_src=copy_src+copy_ofs+copy_sz;
-          DiffList++;
+          // 80 N ofs16: copy N from old with long delta.
+          ok = diff_left() >= 3;
+          if ( ok )
+          {
+            const intp copy_sz = DiffList[0];
+            const intp copy_ofs = static_cast<int16>( static_cast<uint16>( DiffList[1] + DiffList[2] * 256 ) );
+            DiffList += 3;
+            ok = copy_old( copy_ofs, copy_sz );
+          }
         }
       }
       else
       {
-    //      printf("raw copy %d to %x\n",op & 127,Output-obuf);
-        memcpy(Output,DiffList,op & 127);
-        Output+=op & 127;
-        DiffList+=(op & 127);
+        // 1NNNNNNN ofs8: copy N from old with short delta.
+        ok = diff_left() >= 1;
+        if ( ok )
+        {
+          const intp copy_ofs = static_cast<int8>( DiffList[0] );
+          DiffList++;
+          ok = copy_old( copy_ofs, short_sz );
+        }
       }
     }
+    else
+    {
+      // 0NNNNNNN: copy N literal bytes.
+      ok = copy_raw( op & 0x7f );
+    }
+
+    if ( !ok )
+    {
+      AssertMsg( false, "ApplyDiffs: malformed diff stream.\n" );
+      return;
+    }
   }
-  ResultListSize=Output-obuf;
-  
+
+  ResultListSize = Output - obuf;
 }
