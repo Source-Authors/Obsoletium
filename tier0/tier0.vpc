@@ -141,7 +141,9 @@ $Project "tier0"
 		$File	"vcrmode.cpp"		[$WINDOWS]
 		$File	"vcrmode_posix.cpp"	[$POSIX]
 		$File	"vprof.cpp"
-		$File	"win32consoleio.cpp"	[$WINDOWS]
+		// dimhotepus: All platforms.  SetupWin32ConsoleIO is declared everywhere
+		// (returns false off Windows); POSIX callers failed to link.
+		$File	"win32consoleio.cpp"
 		$File	"../tier1/pathmatch.cpp" [$LINUXALL]
 	}
 

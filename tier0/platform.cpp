@@ -659,7 +659,9 @@ bool Plat_ApplySystemTitleBarTheme([[maybe_unused]] void *window,
 
 void Plat_DebugString( const char * psz )
 {
-	::OutputDebugStringA( psz );
+	// dimhotepus: Null check, same as POSIX.
+	if ( psz )
+		::OutputDebugStringA( psz );
 }
 
 

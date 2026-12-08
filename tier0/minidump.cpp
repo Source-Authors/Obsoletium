@@ -286,6 +286,10 @@ FnMiniDump MinidumpSetUnhandledExceptionFunction2( FnMiniDump pfn )
 //-----------------------------------------------------------------------------
 void SetMinidumpFilenamePrefix( const char *pszPrefix )
 {
+	// dimhotepus: nullptr resets the prefix (strncpy / mbstowcs crashed).
+	if ( pszPrefix == nullptr )
+		pszPrefix = "";
+
 	#ifdef TCHAR_IS_WCHAR
 		mbstowcs( g_rgchMinidumpFilenamePrefix, pszPrefix, ssize(g_rgchMinidumpFilenamePrefix) );
 	#else
@@ -596,7 +600,18 @@ void EnableCrashingOnCrashes()
 #else // !_WIN32
 #include "tier0/minidump.h"
 
-PLATFORM_INTERFACE void WriteMiniDump( const char *pszFilenameSuffix )
+// dimhotepus: Declared for every platform in minidump.h but only defined on
+// Windows: callers on POSIX failed to link.  No minidump writer here (crash
+// reports come from breakpad), so they are no-ops.
+PLATFORM_INTERFACE void SetMinidumpFilenamePrefix( [[maybe_unused]] const char *pszPrefix )
+{
+}
+
+PLATFORM_INTERFACE void SetMinidumpComment( [[maybe_unused]] const char *pszComment )
+{
+}
+
+PLATFORM_INTERFACE void WriteMiniDump( [[maybe_unused]] const char *pszFilenameSuffix )
 {
 }
 
@@ -614,11 +629,16 @@ static char g_UserStreamInfoHeader[ 512 ];
 // Array of 32 round robin 128 byte strings set via MinidumpUserStreamInfoAppend.
 static char g_UserStreamInfo[ 64 ][ 128 ];
 static int g_UserStreamInfoIndex = 0;
+// dimhotepus: Guards the three globals above: Append from two threads raced on
+// g_UserStreamInfoIndex (lost / torn comments, index past the array end).
+static CThreadFastMutex g_UserStreamInfoMutex;
 
 // Set the single g_UserStreamInfoHeader string.
 void MinidumpUserStreamInfoSetHeader( PRINTF_FORMAT_STRING const char *pFormat, ... )
 {
 	va_list marker;
+
+	AUTO_LOCK( g_UserStreamInfoMutex );
 
 	va_start( marker, pFormat ); //-V2018 //-V2019
 	vsnprintf( g_UserStreamInfoHeader, std::size( g_UserStreamInfoHeader ), pFormat, marker );
@@ -629,6 +649,9 @@ void MinidumpUserStreamInfoSetHeader( PRINTF_FORMAT_STRING const char *pFormat, 
 void MinidumpUserStreamInfoAppend( PRINTF_FORMAT_STRING const char *pFormat, ... )
 {
 	va_list marker;
+
+	AUTO_LOCK( g_UserStreamInfoMutex );
+
 	char *pData = g_UserStreamInfo[ g_UserStreamInfoIndex ];
 	constexpr int DataSize = SE_ARRAYSIZE( g_UserStreamInfo[ g_UserStreamInfoIndex ] );
 
@@ -662,6 +685,8 @@ const char *MinidumpUserStreamInfoGet( intp Index )
 
 	if( Index == 0 )
 		return g_UserStreamInfoHeader;
+
+	AUTO_LOCK( g_UserStreamInfoMutex );
 
 	Index = ( (Index + (ssize( g_UserStreamInfo ) - 1)) + //subtract 1 in a way that circularly wraps. Since 0 maps to the header, the comment indices are 1 based
 		g_UserStreamInfoIndex ) //start with our oldest comment

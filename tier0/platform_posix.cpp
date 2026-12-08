@@ -1666,6 +1666,17 @@ static CThreadFastMutex s_MemoryMutex;
 	}
 }
      
+// dimhotepus: Declared in memalloc.h (POSIX, hooked malloc) but never defined:
+// callers failed to link.  The hook log keeps no message list, so the message
+// goes to the spew output, marking the point in the allocation log.
+void MemoryLogMessage( char const *s )
+{
+	if ( s )
+	{
+		Msg( "[memory log] %s\n", s );
+	}
+}
+
 void EnableMemoryLogging( bool bOnOff )
 {
 	if ( bOnOff )
