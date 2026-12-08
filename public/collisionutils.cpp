@@ -1253,15 +1253,21 @@ bool IntersectRayWithOBB( const Vector &vecRayStart, const Vector &vecRayDelta,
 	// sense to just xform and call UTIL_ClipToBox() instead.  MEASURE THIS.
 
 	// save the extents of the ray along 
+	// dimhotepus: The segment is [start, start + delta]: center start + delta / 2, half length
+	// delta / 2. Valve used center start + delta with half length delta, i.e. the segment
+	// [start, start + 2 delta], then traced 2 * delta and doubled the fraction, so boxes beyond
+	// the end of the ray were hit with fraction in (1, 2].
+	const Vector vecHalfDelta = vecRayDelta * 0.5f;
 	Vector extent, uextent;
-	Vector segmentCenter = vecRayStart + vecRayDelta - vecBoxCenter;
+	Vector segmentCenter = vecRayStart + vecHalfDelta - vecBoxCenter;
 
 	extent.Init();
 
 	// check box axes for separation
 	for ( int j = 0; j < 3; j++ )
 	{
-		extent[j] = vecRayDelta.x * matOBBToWorld[0][j] + vecRayDelta.y * matOBBToWorld[1][j] +	vecRayDelta.z * matOBBToWorld[2][j];
+		// extent = half delta in box space.
+		extent[j] = vecHalfDelta.x * matOBBToWorld[0][j] + vecHalfDelta.y * matOBBToWorld[1][j] + vecHalfDelta.z * matOBBToWorld[2][j];
 		uextent[j] = fabsf(extent[j]);
 		float coord = segmentCenter.x * matOBBToWorld[0][j] + segmentCenter.y * matOBBToWorld[1][j] +	segmentCenter.z * matOBBToWorld[2][j];
 		coord = fabsf(coord);
@@ -1272,7 +1278,7 @@ bool IntersectRayWithOBB( const Vector &vecRayStart, const Vector &vecRayDelta,
 
 	// now check cross axes for separation
 	float tmp, cextent;
-	Vector cross = vecRayDelta.Cross( segmentCenter );
+	Vector cross = vecHalfDelta.Cross( segmentCenter );
 	cextent = cross.x * matOBBToWorld[0][0] + cross.y * matOBBToWorld[1][0] + cross.z * matOBBToWorld[2][0];
 	cextent = fabsf(cextent);
 	tmp = vecBoxExtents[1]*uextent[2] + vecBoxExtents[2]*uextent[1];
@@ -1296,12 +1302,12 @@ bool IntersectRayWithOBB( const Vector &vecRayStart, const Vector &vecRayDelta,
 	Vector start;
 	VectorITransform( vecRayStart, matOBBToWorld, start );
 
-	// extent is ray.m_Delta in bone space, recompute delta in bone space
+	// extent is half of ray.m_Delta in bone space, recompute delta in bone space
 	extent *= 2.0f;
 
 	// delta was prescaled by the current t, so no need to see if this intersection
 	// is closer
-	trace_t boxTrace;
+	// dimhotepus: Dropped an unused trace_t local (constructed + cleared on every hit).
 	if ( !IntersectRayWithBox( start, extent, vecOBBMins, vecOBBMaxs, flTolerance, pTrace ) )
 		return false;
 
@@ -1311,7 +1317,7 @@ bool IntersectRayWithOBB( const Vector &vecRayStart, const Vector &vecRayDelta,
 	pTrace->endpos = vecTemp;
 
 	pTrace->startpos = vecRayStart;
-	pTrace->fraction *= 2.0f;
+	// dimhotepus: No "fraction *= 2": the box trace used the real delta now.
 
 	// Fix up the plane information
 	float flSign = pTrace->plane.normal[ pTrace->plane.type ];
