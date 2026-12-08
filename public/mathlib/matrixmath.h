@@ -10,6 +10,8 @@
 
 #include <cstdarg>
 #include "tier0/platform.h"
+// dimhotepus: Uses Assert, header did not compile on its own.
+#include "tier0/dbg.h"
 
 // The operations in this file can perform basic matrix operations on matrices represented
 // using any class that supports the necessary operations:
@@ -52,7 +54,7 @@ namespace MatrixMath
 	}
 
 	template<class MATRIXCLASS>
-	FORCEINLINE void FinishedAppending( MATRIXCLASS &matrix ) {} // default implementation
+	FORCEINLINE void FinishedAppending( [[maybe_unused]] MATRIXCLASS &matrix ) {} // default implementation
 
 	/// M += fl
 	template<class MATRIXCLASS>
@@ -170,7 +172,8 @@ namespace MatrixMath
 			m_nRow = nRow;
 		}
 
-		[[nodiscard]] FORCEINLINE float Element( int nRow, int nCol ) const
+		// dimhotepus: Params only used by Assert; [[maybe_unused]] keeps release/-Wextra clean.
+		[[nodiscard]] FORCEINLINE float Element( int nRow, [[maybe_unused]] int nCol ) const
 		{
 			Assert( nCol == 0 );
 			return m_pMatrix->Element( m_nRow, nRow );
@@ -193,7 +196,7 @@ namespace MatrixMath
 			m_nColumn = nColumn;
 		}
 
-		[[nodiscard]] FORCEINLINE float Element( int nRow, int nColumn ) const
+		[[nodiscard]] FORCEINLINE float Element( int nRow, [[maybe_unused]] int nColumn ) const
 		{
 			Assert( nColumn == 0 );
 			return m_pMatrix->Element( nRow, m_nColumn );
@@ -375,7 +378,7 @@ public:
 	[[nodiscard]] FORCEINLINE int Height( ) const { return NUMROWS; }
 	[[nodiscard]] FORCEINLINE float Element( int nRow, int nCol ) const { return m_flValues[nRow][nCol]; }
 	FORCEINLINE void SetElement( int nRow, int nCol, float flValue ) { m_flValues[nRow][nCol] = flValue; }
-	FORCEINLINE void SetDimensions( int nNumRows, int nNumCols ) { Assert( ( nNumRows == NUMROWS ) && ( nNumCols == NUMCOLS ) ); }
+	FORCEINLINE void SetDimensions( [[maybe_unused]] int nNumRows, [[maybe_unused]] int nNumCols ) { Assert( ( nNumRows == NUMROWS ) && ( nNumCols == NUMCOLS ) ); }
 
 private:
 	float m_flValues[NUMROWS][NUMCOLS];

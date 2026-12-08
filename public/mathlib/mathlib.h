@@ -1940,20 +1940,25 @@ inline void XM_CALLCONV MatrixITransformPlane( const matrix3x4_t &src, const cpl
 	outPlane.dist -= outPlane.normal.x * vecInvTranslation[0] + outPlane.normal.y * vecInvTranslation[1] + outPlane.normal.z * vecInvTranslation[2];
 }
 
+// dimhotepus: Saturate at 2^30. For in > 2^30 shifting reached the sign bit (signed overflow UB) and
+// then looped forever (negative retval is always < in).
 [[nodiscard]] constexpr inline int XM_CALLCONV CeilPow2( int in )
 {
 	int retval = 1;
-	while( retval < in )
+	while( retval < in && retval < ( 1 << 30 ) )
 		retval <<= 1;
 	return retval;
 }
 
+// NOTE: Returns largest power of two *strictly less* than in for powers of two (FloorPow2( 8 ) == 4),
+// kept as is for compatibility.
 [[nodiscard]] constexpr inline int XM_CALLCONV FloorPow2( int in )
 {
 	int retval = 1;
-	while( retval < in )
+	while( retval < in && retval < ( 1 << 30 ) )
 		retval <<= 1;
-	return retval >> 1;
+	// dimhotepus: Saturated (in > 2^30): 2^30 is already below in.
+	return retval < in ? retval : retval >> 1;
 }
 
 FORCEINLINE float * XM_CALLCONV UnpackNormal_HEND3N( const unsigned int *pPackedNormal, float *pNormal )
