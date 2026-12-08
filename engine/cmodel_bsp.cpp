@@ -1092,6 +1092,26 @@ void CollisionBSPData_LoadAreaPortals( CCollisionBSPData *pBSPData )
 				lh.GetLoadName(), i, static_cast<int>( area.firstareaportal ), static_cast<int>( area.numareaportals ), count );
 		}
 	}
+
+	// dimhotepus: Portals themselves are map data too. otherarea indexes map_areas when areas are flooded
+	// (CM_FloodArea) and planenum indexes map_planes (CM_GetAreaPortalPlane), both without checks.
+	const int nLumpPortals = lh.LumpSize() / sizeof( dareaportal_t );
+	for ( int i = 0; i < nLumpPortals; i++ )
+	{
+		const dareaportal_t &portal = pBSPData->map_areaportals[i];
+
+		if ( portal.otherarea >= pBSPData->numareas )
+		{
+			Sys_Error( "Map '%s' area portal %d looks into area %d. Allowed area range is [0...%d).",
+				lh.GetLoadName(), i, static_cast<int>( portal.otherarea ), pBSPData->numareas );
+		}
+
+		if ( portal.planenum < 0 || portal.planenum >= pBSPData->numplanes )
+		{
+			Sys_Error( "Map '%s' area portal %d plane %d is out of range. Allowed plane range is [0...%d).",
+				lh.GetLoadName(), i, portal.planenum, pBSPData->numplanes );
+		}
+	}
 }
 
 
