@@ -6,11 +6,19 @@
 
 #include "tier1/reliabletimer.h"
 
+#if defined(_WIN32) || defined(_PS3)
 int64 CReliableTimer::sm_nPerformanceFrequency = 0;
+#else
+// dimhotepus: Constant-initialized: CLOCK_MONOTONIC ticks are nanoseconds.
+// No write from constructors, so concurrent construction does not race.
+int64 CReliableTimer::sm_nPerformanceFrequency = 1'000'000'000;
+#endif
 bool CReliableTimer::sm_bUseQPC = false;
 
 #ifdef _WIN32
 #include "winlite.h"
+#elif defined(POSIX)
+#include <ctime>
 #endif
 
 //-----------------------------------------------------------------------------
@@ -50,11 +58,10 @@ CReliableTimer::CReliableTimer()
 	if ( sm_nPerformanceFrequency == 0 )
 		sm_nPerformanceFrequency = sys_time_get_timebase_frequency(); 
 #else
-	// calculate performance frequency the first time we use a timer
-	if ( 0 == sm_nPerformanceFrequency )
-	{
-		sm_nPerformanceFrequency = g_ClockSpeed;
-	}
+	// dimhotepus: Was g_ClockSpeed (nominal CPU clock), which is not the TSC
+	// rate on modern CPUs and meaningless on ARM / RISC-V. POSIX uses
+	// CLOCK_MONOTONIC nanoseconds (see sm_nPerformanceFrequency definition
+	// and GetPerformanceCountNow).
 #endif
 }
 
@@ -84,10 +91,12 @@ int64 CReliableTimer::GetPerformanceCountNow()
 	SYS_TIMEBASE_GET( ulNow );
 	return ulNow;
 #else
-	uint64 un64;
-	 __asm__ __volatile__ (
-                        "rdtsc\n\t"
-                        : "=A" (un64) );
-	return (int64)un64;
+	// dimhotepus: Was rdtsc with "=A" constraint, which is edx:eax only on
+	// 32-bit x86; on x86-64 it reads rax *or* rdx (half the TSC / garbage),
+	// and arm64 / RISC-V did not compile. CLOCK_MONOTONIC is steady, never
+	// goes backwards and is vDSO-fast on Linux / Android / FreeBSD / Apple.
+	timespec ts;
+	clock_gettime( CLOCK_MONOTONIC, &ts );
+	return static_cast<int64>( ts.tv_sec ) * 1'000'000'000 + ts.tv_nsec;
 #endif
 }
