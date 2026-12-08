@@ -52,10 +52,11 @@ public:
 // ------------------------------------------------------------------------------------ //
 
 // Visible areas from the client DLL + occluded areas using area portals.
-unsigned char g_RenderAreaBits[32];
+// dimhotepus: One bit per area, sized for MAX_MAP_AREAS (was 32 bytes = 256 areas, R_SetBit wrote past it).
+unsigned char g_RenderAreaBits[MAX_MAP_AREA_BYTES];
 
 // Used to prevent it from coming back into portals while flowing through them.
-static unsigned char g_AreaStack[32];
+static unsigned char g_AreaStack[MAX_MAP_AREA_BYTES];
 
 // Frustums for each area for the current frame. Used to cull out leaves.
 static CUtlVector<CAreaCullInfo> g_AreaCullInfo;
@@ -625,8 +626,8 @@ void R_SetupAreaBits( int iForceViewLeaf /* = -1 */, const VisOverrideData_t* pV
 	g_bViewerInSolidSpace = false;
 
 	// Clear the visible area bits.
-	memset( g_RenderAreaBits, 0, sizeof( g_RenderAreaBits ) );
-	memset( g_AreaStack, 0, sizeof( g_AreaStack ) );
+	BitwiseClear( g_RenderAreaBits );
+	BitwiseClear( g_AreaStack );
 
 	// Our initial clip rect is the whole screen.
 	CPortalRect rect;
@@ -646,7 +647,7 @@ void R_SetupAreaBits( int iForceViewLeaf /* = -1 */, const VisOverrideData_t* pV
 		if ( cl.m_bAreaBitsValid )
 		{
 			// Clear the visible area bits.
-			memset( g_RenderAreaBits, 0, sizeof( g_RenderAreaBits ) );
+			BitwiseClear( g_RenderAreaBits );
 			int area = host_state.worldbrush->leafs[leaf].area;
 			R_SetBit( g_RenderAreaBits, area );
 			

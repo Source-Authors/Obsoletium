@@ -4818,7 +4818,8 @@ void CSkyboxView::DrawInternal( view_id_t iSkyBoxViewID, bool bInvokePreAndPostR
 {
 	unsigned char **areabits = render->GetAreaBits();
 	unsigned char *savebits;
-	unsigned char tmpbits[ 32 ];
+	// dimhotepus: 32 -> MAX_AREA_STATE_BYTES.
+	unsigned char tmpbits[ MAX_AREA_STATE_BYTES ];
 	savebits = *areabits;
 	memset( tmpbits, 0, sizeof(tmpbits) );
 

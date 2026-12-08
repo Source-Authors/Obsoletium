@@ -88,7 +88,12 @@ extern CUtlVector<CPortalRect> g_PortalRects;
 
 inline unsigned char R_IsAreaVisible( int area )
 {
-	extern unsigned char g_RenderAreaBits[32];
+	extern unsigned char g_RenderAreaBits[MAX_MAP_AREA_BYTES];
+
+	// dimhotepus: Never read past the bit array for a bogus area.
+	if ( area < 0 || area >= MAX_MAP_AREAS )
+		return 0;
+
 	return g_RenderAreaBits[area>>3] & (1 << (area&7));
 }
 

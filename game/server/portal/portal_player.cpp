@@ -2018,8 +2018,10 @@ void CPortal_Player::UpdatePortalViewAreaBits( unsigned char *pvs, int pvssize )
 	int *portalArea = (int *)stackalloc( sizeof( int ) * iPortalCount );
 	bool *bUsePortalForVis = (bool *)stackalloc( sizeof( bool ) * iPortalCount );
 
-	unsigned char *portalTempBits = (unsigned char *)stackalloc( sizeof( unsigned char ) * 32 * iPortalCount );
-	COMPILE_TIME_ASSERT( (sizeof( unsigned char ) * 32) >= sizeof( ((CPlayerLocalData*)0)->m_chAreaBits ) );
+	// dimhotepus: 32 -> MAX_AREA_STATE_BYTES.
+	unsigned char *portalTempBits = (unsigned char *)stackalloc( sizeof( unsigned char ) * MAX_AREA_STATE_BYTES * iPortalCount );
+	// dimhotepus: 32 -> MAX_AREA_STATE_BYTES.
+	COMPILE_TIME_ASSERT( (sizeof( unsigned char ) * MAX_AREA_STATE_BYTES) >= sizeof( ((CPlayerLocalData*)0)->m_chAreaBits ) );
 
 	// setup area bits for these portals
 	for ( int i = 0; i < iPortalCount; ++i )
@@ -2041,7 +2043,8 @@ void CPortal_Player::UpdatePortalViewAreaBits( unsigned char *pvs, int pvssize )
 					bUsePortalForVis[ i ] = true;
 				}
 
-				engine->GetAreaBits( portalArea[ i ], &portalTempBits[ i * 32 ], sizeof( unsigned char ) * 32 );
+				// dimhotepus: 32 -> MAX_AREA_STATE_BYTES.
+				engine->GetAreaBits( portalArea[ i ], &portalTempBits[ i * MAX_AREA_STATE_BYTES ], sizeof( unsigned char ) * MAX_AREA_STATE_BYTES );
 			}
 		}
 	}

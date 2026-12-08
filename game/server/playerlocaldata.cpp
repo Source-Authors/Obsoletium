@@ -195,13 +195,13 @@ void CPlayerLocalData::UpdateAreaBits( CBasePlayer *pl, unsigned char chAreaPort
 {
 	Vector origin = pl->EyePosition();
 
-	unsigned char tempBits[32];
+	// dimhotepus: 32 -> MAX_AREA_STATE_BYTES.
+	unsigned char tempBits[MAX_AREA_STATE_BYTES];
 	COMPILE_TIME_ASSERT( sizeof( tempBits ) >= sizeof( ((CPlayerLocalData*)0)->m_chAreaBits ) );
 
-	int i;
 	int area = engine->GetArea( origin );
 	engine->GetAreaBits( area, tempBits, sizeof( tempBits ) );
-	for ( i=0; i < m_chAreaBits.Count(); i++ )
+	for ( int i=0; i < m_chAreaBits.Count(); i++ )
 	{
 		if ( tempBits[i] != m_chAreaBits[ i ] )
 		{
@@ -209,7 +209,7 @@ void CPlayerLocalData::UpdateAreaBits( CBasePlayer *pl, unsigned char chAreaPort
 		}
 	}
 
-	for ( i=0; i < MAX_AREA_PORTAL_STATE_BYTES; i++ )
+	for ( int i=0; i < MAX_AREA_PORTAL_STATE_BYTES; i++ )
 	{
 		if ( chAreaPortalBits[i] != m_chAreaPortalBits[i] )
 			m_chAreaPortalBits.Set( i, chAreaPortalBits[i] );
