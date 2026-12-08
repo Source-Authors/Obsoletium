@@ -1732,33 +1732,30 @@ QuadBarycentricRetval_t QuadWithParallelEdges( const Vector &vecOrigin,
 		return BARY_QUADRATIC_FALSE;
 	}
 
-	Ray_t rayAxis = {};
-	Ray_t rayPt = {};
+	// dimhotepus: Was two IntersectRayWithRay calls (U axis vs a line through pt along V, then
+	// the reverse) with their result ignored. Those closest approach parameters are the least
+	// squares coefficients of d = pt - origin in the (U, V) basis, solved here directly:
+	//     [U.U U.V] [a]   [U.d]
+	//     [U.V V.V] [b] = [V.d],   det = |U x V|^2
+	// For nearly parallel U and V IntersectRayWithRay hit its absolute parallel cut off and
+	// silently gave t = 0, i.e. uv (0, 0), inside the quad. Now a relative parallel test
+	// (sin^2 of the angle <= 1e-12) reports no hit with UNINIT uv, like a zero length edge.
+	const Vector d = pt - vecOrigin;
+	const float uu = DotProduct( vecU, vecU );
+	const float vv = DotProduct( vecV, vecV );
+	const float uv = DotProduct( vecU, vecV );
+	const float det = CrossProduct( vecU, vecV ).LengthSqr();
+	if ( !( det > 1e-12f * uu * vv ) )
+	{
+		vecUV[0] = vecUV[1] = static_cast<float>( UNINIT );
+		return BARY_QUADRATIC_FALSE;
+	}
 
-	//
-	// handle the u axis
-	//
-	rayAxis.m_Start = vecOrigin;
-	rayAxis.m_Delta = vecU;
-	rayAxis.m_IsRay = true;
-
-	rayPt.m_Start = pt;
-	rayPt.m_Delta = vecV * -( lengthV * 10.0f );
-	rayPt.m_IsRay = true;
-
-	float s, t;
-	IntersectRayWithRay( rayAxis, rayPt, t, s );
-	vecUV[0] = t / lengthU;
-
-	//
-	// handle the v axis
-	//
-	rayAxis.m_Delta = vecV;
-
-	rayPt.m_Delta = vecU * -( lengthU * 10.0f );
-
-	IntersectRayWithRay( rayAxis, rayPt, t, s );
-	vecUV[1] = t / lengthV;
+	const float ud = DotProduct( vecU, d );
+	const float vd = DotProduct( vecV, d );
+	const float invDet = 1.0f / det;
+	vecUV[0] = ( ( vv * ud - uv * vd ) * invDet ) / lengthU;
+	vecUV[1] = ( ( uu * vd - uv * ud ) * invDet ) / lengthV;
 
 	// inside of the quad??
 	if( ( vecUV[0] < 0.0f ) || ( vecUV[0] > 1.0f ) || 
