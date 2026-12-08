@@ -925,16 +925,15 @@ bool XM_CALLCONV IsBoxIntersectingRay(DirectX::FXMVECTOR boxMin, DirectX::FXMVEC
 		fltx4 rayMins = SubSIMD(rayStart, rayExtents);
 		fltx4 rayMaxs = AddSIMD(rayStart, rayExtents);
 		fltx4 vTolerance = ReplicateX4(flTolerance);
-		rayMins = AddSIMD(rayMins, vTolerance);
+		// dimhotepus: Was AddSIMD for the mins too, which shifted the ray box by +tolerance instead
+		// of growing it (Valve subtracts): misses on the min side, false hits on the max side.
+		rayMins = SubSIMD(rayMins, vTolerance);
 		rayMaxs = AddSIMD(rayMaxs, vTolerance);
 
-		VectorAligned vecBoxMin, vecBoxMax, vecRayMins, vecRayMaxs;
-		DirectX::XMStoreFloat4A( vecBoxMin.XmBase(), boxMin );
-		DirectX::XMStoreFloat4A( vecBoxMax.XmBase(), boxMax );
-		DirectX::XMStoreFloat4A( vecRayMins.XmBase(), rayMins );
-		DirectX::XMStoreFloat4A( vecRayMaxs.XmBase(), rayMaxs );
-
-		return IsBoxIntersectingBox( vecBoxMin, vecBoxMax, vecRayMins, vecRayMaxs );
+		// dimhotepus: Same test as IsBoxIntersectingBox (separated if min > other max or max < other
+		// min on any axis), in registers instead of 4 aligned stores + scalar reloads.
+		fltx4 separated = OrSIMD( CmpGtSIMD( boxMin, rayMaxs ), CmpLtSIMD( boxMax, rayMins ) );
+		return IsAllZeros( SetWToZeroSIMD( separated ) );
 	}
 
 	fltx4 rayDelta = DirectX::XMLoadFloat4A(ray.m_Delta.XmBase());
@@ -2130,6 +2129,11 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 	Vector tmp;
 	float boxProjectionSum;
 	float originProjection;
+
+	// dimhotepus: All separation tests below compare floats. They compared FloatBits() as unsigned
+	// ints (an x87-era trick), which is only right for non-negative values: a negative tolerance
+	// made originProjection look huge, so every box pair was reported separated. With SSE the
+	// float compare is also cheaper (no float -> int register moves).
 	
 	// NOTE: For these guys, we're taking advantage of the fact that the ith
 	// row of the box2ToBox1 is the direction of the box1 (x,y,z)-axis
@@ -2138,7 +2142,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 	// First side of box 1
 	boxProjectionSum = box1Size.x + MatrixRowDotProduct( absBox2ToBox1, 0, box2Size );
 	originProjection = FloatMakePositive( box2Origin.x ) + tolerance;
-	if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+	if ( originProjection > boxProjectionSum )
 	{
 		VectorCopy( worldToBox1[0], pPlane->normal.Base() );
 		return true;
@@ -2147,7 +2151,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 	// Second side of box 1
 	boxProjectionSum = box1Size.y + MatrixRowDotProduct( absBox2ToBox1, 1, box2Size );
 	originProjection = FloatMakePositive( box2Origin.y ) + tolerance;
-	if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+	if ( originProjection > boxProjectionSum )
 	{
 		VectorCopy( worldToBox1[1], pPlane->normal.Base() );
 		return true;
@@ -2156,7 +2160,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 	// Third side of box 1
 	boxProjectionSum = box1Size.z + MatrixRowDotProduct( absBox2ToBox1, 2, box2Size );
 	originProjection = FloatMakePositive( box2Origin.z ) + tolerance;
-	if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+	if ( originProjection > boxProjectionSum )
 	{
 		VectorCopy( worldToBox1[2], pPlane->normal.Base() );
 		return true;
@@ -2174,7 +2178,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 	// First side of box 2
 	boxProjectionSum = box2Size.x +	MatrixColumnDotProduct( absBox2ToBox1, 0, box1Size );
 	originProjection = FloatMakePositive( MatrixColumnDotProduct( box2ToBox1, 0, box2Origin ) ) + tolerance;
-	if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+	if ( originProjection > boxProjectionSum )
 	{
 		MatrixGetColumn( box2ToWorld, 0, pPlane->normal );	
 		return true;
@@ -2183,7 +2187,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 	// Second side of box 2
 	boxProjectionSum = box2Size.y +	MatrixColumnDotProduct( absBox2ToBox1, 1, box1Size );
 	originProjection = FloatMakePositive( MatrixColumnDotProduct( box2ToBox1, 1, box2Origin ) ) + tolerance;
-	if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+	if ( originProjection > boxProjectionSum )
 	{
 		MatrixGetColumn( box2ToWorld, 1, pPlane->normal );	
 		return true;
@@ -2192,7 +2196,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 	// Third side of box 2
 	boxProjectionSum = box2Size.z +	MatrixColumnDotProduct( absBox2ToBox1, 2, box1Size );
 	originProjection = FloatMakePositive( MatrixColumnDotProduct( box2ToBox1, 2, box2Origin ) ) + tolerance;
-	if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+	if ( originProjection > boxProjectionSum )
 	{
 		MatrixGetColumn( box2ToWorld, 2, pPlane->normal );	
 		return true;
@@ -2249,7 +2253,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 			box1Size.y * absBox2ToBox1[2][0] + box1Size.z * absBox2ToBox1[1][0] +
 			box2Size.y * absBox2ToBox1[0][2] + box2Size.z * absBox2ToBox1[0][1];
 		originProjection = FloatMakePositive( -box2Origin.y * box2ToBox1[2][0] + box2Origin.z * box2ToBox1[1][0] ) + tolerance;
-		if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+		if ( originProjection > boxProjectionSum )
 		{
 			MatrixGetColumn( box2ToWorld, 0, tmp );	
 			CrossProduct( worldToBox1.XmBase(), tmp, pPlane->normal ); 
@@ -2264,7 +2268,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 			box1Size.y * absBox2ToBox1[2][1] + box1Size.z * absBox2ToBox1[1][1] +
 			box2Size.x * absBox2ToBox1[0][2] + box2Size.z * absBox2ToBox1[0][0];
 		originProjection = FloatMakePositive( -box2Origin.y * box2ToBox1[2][1] + box2Origin.z * box2ToBox1[1][1] ) + tolerance;
-		if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+		if ( originProjection > boxProjectionSum )
 		{
 			MatrixGetColumn( box2ToWorld, 1, tmp );	
 			CrossProduct( worldToBox1.XmBase(), tmp, pPlane->normal ); 
@@ -2279,7 +2283,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 			box1Size.y * absBox2ToBox1[2][2] + box1Size.z * absBox2ToBox1[1][2] +
 			box2Size.x * absBox2ToBox1[0][1] + box2Size.y * absBox2ToBox1[0][0];
 		originProjection = FloatMakePositive( -box2Origin.y * box2ToBox1[2][2] + box2Origin.z * box2ToBox1[1][2] ) + tolerance;
-		if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+		if ( originProjection > boxProjectionSum )
 		{
 			MatrixGetColumn( box2ToWorld, 2, tmp );	
 			CrossProduct( worldToBox1.XmBase(), tmp, pPlane->normal ); 
@@ -2294,7 +2298,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 			box1Size.x * absBox2ToBox1[2][0] + box1Size.z * absBox2ToBox1[0][0] +
 			box2Size.y * absBox2ToBox1[1][2] + box2Size.z * absBox2ToBox1[1][1];
 		originProjection = FloatMakePositive( box2Origin.x * box2ToBox1[2][0] - box2Origin.z * box2ToBox1[0][0] ) + tolerance;
-		if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+		if ( originProjection > boxProjectionSum )
 		{
 			MatrixGetColumn( box2ToWorld, 0, tmp );	
 			CrossProduct( worldToBox1.XmBase() + 1, tmp, pPlane->normal ); 
@@ -2309,7 +2313,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 			box1Size.x * absBox2ToBox1[2][1] + box1Size.z * absBox2ToBox1[0][1] +
 			box2Size.x * absBox2ToBox1[1][2] + box2Size.z * absBox2ToBox1[1][0];
 		originProjection = FloatMakePositive( box2Origin.x * box2ToBox1[2][1] - box2Origin.z * box2ToBox1[0][1] ) + tolerance;
-		if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+		if ( originProjection > boxProjectionSum )
 		{
 			MatrixGetColumn( box2ToWorld, 1, tmp );	
 			CrossProduct( worldToBox1.XmBase() + 1, tmp, pPlane->normal ); 
@@ -2324,7 +2328,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 			box1Size.x * absBox2ToBox1[2][2] + box1Size.z * absBox2ToBox1[0][2] +
 			box2Size.x * absBox2ToBox1[1][1] + box2Size.y * absBox2ToBox1[1][0];
 		originProjection = FloatMakePositive( box2Origin.x * box2ToBox1[2][2] - box2Origin.z * box2ToBox1[0][2] ) + tolerance;
-		if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+		if ( originProjection > boxProjectionSum )
 		{
 			MatrixGetColumn( box2ToWorld, 2, tmp );	
 			CrossProduct( worldToBox1.XmBase() + 1, tmp, pPlane->normal ); 
@@ -2339,7 +2343,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 			box1Size.x * absBox2ToBox1[1][0] + box1Size.y * absBox2ToBox1[0][0] +
 			box2Size.y * absBox2ToBox1[2][2] + box2Size.z * absBox2ToBox1[2][1];
 		originProjection = FloatMakePositive( -box2Origin.x * box2ToBox1[1][0] + box2Origin.y * box2ToBox1[0][0] ) + tolerance;
-		if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+		if ( originProjection > boxProjectionSum )
 		{
 			MatrixGetColumn( box2ToWorld, 0, tmp );	
 			CrossProduct( worldToBox1.XmBase() + 2, tmp, pPlane->normal ); 
@@ -2354,7 +2358,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 			box1Size.x * absBox2ToBox1[1][1] + box1Size.y * absBox2ToBox1[0][1] +
 			box2Size.x * absBox2ToBox1[2][2] + box2Size.z * absBox2ToBox1[2][0];
 		originProjection = FloatMakePositive( -box2Origin.x * box2ToBox1[1][1] + box2Origin.y * box2ToBox1[0][1] ) + tolerance;
-		if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+		if ( originProjection > boxProjectionSum )
 		{
 			MatrixGetColumn( box2ToWorld, 1, tmp );	
 			CrossProduct( worldToBox1.XmBase() + 2, tmp, pPlane->normal ); 
@@ -2369,7 +2373,7 @@ static bool ComputeSeparatingPlane( const matrix3x4_t &worldToBox1, const matrix
 			box1Size.x * absBox2ToBox1[1][2] + box1Size.y * absBox2ToBox1[0][2] +
 			box2Size.x * absBox2ToBox1[2][1] + box2Size.y * absBox2ToBox1[2][0];
 		originProjection = FloatMakePositive( -box2Origin.x * box2ToBox1[1][2] + box2Origin.y * box2ToBox1[0][2] ) + tolerance;
-		if ( FloatBits(originProjection) > FloatBits(boxProjectionSum) )
+		if ( originProjection > boxProjectionSum )
 		{
 			MatrixGetColumn( box2ToWorld, 2, tmp );	
 			CrossProduct( worldToBox1.XmBase() + 2, tmp, pPlane->normal ); 
@@ -2515,7 +2519,7 @@ bool IsRayIntersectingOBB( const Ray_t &ray, const Vector& org, const QAngle& an
 	float flBoxProjectionSum = 
 		vecAbsRayDirBox2.z * box2Size.y + vecAbsRayDirBox2.y * box2Size.z +
 		DotProductAbs( vecPlaneNormal, ray.m_Extents );
-	if ( FloatBits(flCenterDeltaProjection) > FloatBits(flBoxProjectionSum) )
+	if ( flCenterDeltaProjection > flBoxProjectionSum )
 		return false;
 
 	// box y x ray delta
@@ -2524,7 +2528,7 @@ bool IsRayIntersectingOBB( const Ray_t &ray, const Vector& org, const QAngle& an
 	flBoxProjectionSum = 
 		vecAbsRayDirBox2.z * box2Size.x + vecAbsRayDirBox2.x * box2Size.z +
 		DotProductAbs( vecPlaneNormal, ray.m_Extents );
-	if ( FloatBits(flCenterDeltaProjection) > FloatBits(flBoxProjectionSum) )
+	if ( flCenterDeltaProjection > flBoxProjectionSum )
 		return false;
 
 	// box z x ray delta
@@ -2533,7 +2537,7 @@ bool IsRayIntersectingOBB( const Ray_t &ray, const Vector& org, const QAngle& an
 	flBoxProjectionSum = 
 		vecAbsRayDirBox2.y * box2Size.x + vecAbsRayDirBox2.x * box2Size.y +
 		DotProductAbs( vecPlaneNormal, ray.m_Extents );
-	if ( FloatBits(flCenterDeltaProjection) > FloatBits(flBoxProjectionSum) )
+	if ( flCenterDeltaProjection > flBoxProjectionSum )
 		return false;
 	
 	return true;
@@ -2790,46 +2794,64 @@ bool IsBoxIntersectingTriangle( const Vector &vecBoxCenter, const Vector &vecBox
 	// Test the 9 edge cases.
 	Vector vecEdge, vecAbsEdge;
 
+	// dimhotepus: The edge axes (axis x edge) are not normalized, so their distances are scaled by
+	// the axis length; the tolerance was added unscaled, i.e. a 10 unit edge got 1/10 of the
+	// tolerance the axial and face tests used. Scale it per axis (only when non-zero, so the
+	// common zero tolerance path is unchanged).
+	const auto EdgeTolerances = [flTolerance]( const Vector &edge )
+	{
+		if ( flTolerance == 0.0f )
+			return Vector( 0.0f, 0.0f, 0.0f );
+		return Vector(
+			flTolerance * sqrtf( edge.y * edge.y + edge.z * edge.z ),    // x axis cross edge
+			flTolerance * sqrtf( edge.x * edge.x + edge.z * edge.z ),    // y axis cross edge
+			flTolerance * sqrtf( edge.x * edge.x + edge.y * edge.y ) );  // z axis cross edge
+	};
+	Vector vecTol;
+
 	// edge 0 (cross x,y,z)
 	vecEdge = p2 - p1;
+	vecTol = EdgeTolerances( vecEdge );
 	vecAbsEdge.y = FloatMakePositive( vecEdge.y );
 	vecAbsEdge.z = FloatMakePositive( vecEdge.z );
-	if ( !AxisTestEdgeCrossX2( vecEdge.z, vecEdge.y, vecAbsEdge.z, vecAbsEdge.y, p1, p3, vecBoxExtents, flTolerance ) ) 
+	if ( !AxisTestEdgeCrossX2( vecEdge.z, vecEdge.y, vecAbsEdge.z, vecAbsEdge.y, p1, p3, vecBoxExtents, vecTol.x ) )
 		return false; 
 
 	vecAbsEdge.x = FloatMakePositive( vecEdge.x );
-	if ( !AxisTestEdgeCrossY2( vecEdge.z, vecEdge.x, vecAbsEdge.z, vecAbsEdge.x, p1, p3, vecBoxExtents, flTolerance ) ) 
+	if ( !AxisTestEdgeCrossY2( vecEdge.z, vecEdge.x, vecAbsEdge.z, vecAbsEdge.x, p1, p3, vecBoxExtents, vecTol.y ) )
 		return false; 
 
-	if ( !AxisTestEdgeCrossZ1( vecEdge.y, vecEdge.x, vecAbsEdge.y, vecAbsEdge.x, p2, p3, vecBoxExtents, flTolerance ) ) 
+	if ( !AxisTestEdgeCrossZ1( vecEdge.y, vecEdge.x, vecAbsEdge.y, vecAbsEdge.x, p2, p3, vecBoxExtents, vecTol.z ) )
 		return false; 
 
 	// edge 1 (cross x,y,z)
 	vecEdge = p3 - p2;
+	vecTol = EdgeTolerances( vecEdge );
 	vecAbsEdge.y = FloatMakePositive( vecEdge.y );
 	vecAbsEdge.z = FloatMakePositive( vecEdge.z );
-	if ( !AxisTestEdgeCrossX2( vecEdge.z, vecEdge.y, vecAbsEdge.z, vecAbsEdge.y, p1, p2, vecBoxExtents, flTolerance ) ) 
+	if ( !AxisTestEdgeCrossX2( vecEdge.z, vecEdge.y, vecAbsEdge.z, vecAbsEdge.y, p1, p2, vecBoxExtents, vecTol.x ) )
 		return false; 
 
 	vecAbsEdge.x = FloatMakePositive( vecEdge.x );
-	if ( !AxisTestEdgeCrossY2( vecEdge.z, vecEdge.x, vecAbsEdge.z, vecAbsEdge.x, p1, p2, vecBoxExtents, flTolerance ) ) 
+	if ( !AxisTestEdgeCrossY2( vecEdge.z, vecEdge.x, vecAbsEdge.z, vecAbsEdge.x, p1, p2, vecBoxExtents, vecTol.y ) )
 		return false; 
 
-	if ( !AxisTestEdgeCrossZ2( vecEdge.y, vecEdge.x, vecAbsEdge.y, vecAbsEdge.x, p1, p3, vecBoxExtents, flTolerance ) ) 
+	if ( !AxisTestEdgeCrossZ2( vecEdge.y, vecEdge.x, vecAbsEdge.y, vecAbsEdge.x, p1, p3, vecBoxExtents, vecTol.z ) )
 		return false; 
 
 	// edge 2 (cross x,y,z)
 	vecEdge = p1 - p3;
+	vecTol = EdgeTolerances( vecEdge );
 	vecAbsEdge.y = FloatMakePositive( vecEdge.y );
 	vecAbsEdge.z = FloatMakePositive( vecEdge.z );
-	if ( !AxisTestEdgeCrossX3( vecEdge.z, vecEdge.y, vecAbsEdge.z, vecAbsEdge.y, p1, p2, vecBoxExtents, flTolerance ) ) 
+	if ( !AxisTestEdgeCrossX3( vecEdge.z, vecEdge.y, vecAbsEdge.z, vecAbsEdge.y, p1, p2, vecBoxExtents, vecTol.x ) )
 		return false; 
 
 	vecAbsEdge.x = FloatMakePositive( vecEdge.x );
-	if ( !AxisTestEdgeCrossY3( vecEdge.z, vecEdge.x, vecAbsEdge.z, vecAbsEdge.x, p1, p2, vecBoxExtents, flTolerance ) ) 
+	if ( !AxisTestEdgeCrossY3( vecEdge.z, vecEdge.x, vecAbsEdge.z, vecAbsEdge.x, p1, p2, vecBoxExtents, vecTol.y ) )
 		return false; 
 
-	if ( !AxisTestEdgeCrossZ1( vecEdge.y, vecEdge.x, vecAbsEdge.y, vecAbsEdge.x, p2, p3, vecBoxExtents, flTolerance ) ) 
+	if ( !AxisTestEdgeCrossZ1( vecEdge.y, vecEdge.x, vecAbsEdge.y, vecAbsEdge.x, p2, p3, vecBoxExtents, vecTol.z ) )
 		return false; 
 
 	// Test against the triangle face plane.
