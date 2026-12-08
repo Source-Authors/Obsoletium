@@ -1570,14 +1570,10 @@ void XM_CALLCONV VectorYawRotate( const Vector &in, float flYaw, Vector &out)
 
 float XM_CALLCONV Bias( float x, float biasAmt )
 {
-	// WARNING: not thread safe
-	static float lastAmt = -1;
-	static float lastExponent = 0;
-	if( lastAmt != biasAmt )
-	{
-		lastExponent = log( biasAmt ) * -1.4427f; // (-1.4427 = 1 / log(0.5))
-	}
-	float fRet = pow( x, lastExponent );
+	// dimhotepus: Was "cached" in statics: lastAmt was never updated (cache never hit) and concurrent
+	// callers raced on lastExponent, so one could use another call's exponent. Compute locally.
+	const float exponent = logf( biasAmt ) * -1.4427f; // (-1.4427 = 1 / log(0.5))
+	float fRet = powf( x, exponent );
 	Assert ( !IS_NAN( fRet ) );
 	return fRet;
 }
@@ -1585,7 +1581,6 @@ float XM_CALLCONV Bias( float x, float biasAmt )
 
 float XM_CALLCONV Gain( float x, float biasAmt )
 {
-	// WARNING: not thread safe
 	if( x < 0.5 )
 		return 0.5f * Bias( 2*x, 1-biasAmt );
 	else
@@ -1689,7 +1684,8 @@ void XM_CALLCONV QuaternionIdentityBlend( const Quaternion &p, float t, Quaterni
 
 	fltx4 result = MulSIMD( psimd, sclp );
 
-	if (qt.w < 0.0f)
+	// dimhotepus: Sign comes from p. Was qt.w, the (uninitialized) output (Valve original bug too).
+	if (p.w < 0.0f)
 	{
 		t = -t;
 	}
@@ -1771,7 +1767,8 @@ float XM_CALLCONV QuaternionAngleDiff( const Quaternion &p, const Quaternion &q 
 
 void XM_CALLCONV QuaternionConjugate( const Quaternion &p, Quaternion &q )
 {
-	Assert( q.IsValid() );
+	// dimhotepus: Validate input p, not output q (q may be uninitialized here; valgrind/MSan flagged it).
+	Assert( p.IsValid() );
 
 	q.x = -p.x;
 	q.y = -p.y;
@@ -1781,7 +1778,8 @@ void XM_CALLCONV QuaternionConjugate( const Quaternion &p, Quaternion &q )
 
 void XM_CALLCONV QuaternionInvert( const Quaternion &p, Quaternion &q )
 {
-	Assert( q.IsValid() );
+	// dimhotepus: Validate input p, not output q (q may be uninitialized here; valgrind/MSan flagged it).
+	Assert( p.IsValid() );
 
 	QuaternionConjugate( p, q );
 

@@ -278,7 +278,8 @@ bool MatrixInverseGeneral(const VMatrix& src, VMatrix& dst)
 		// They're all too small.. sorry.
 		if(iLargest == -1)
 		{
-			Assert( dst.IsValid() );
+			// dimhotepus: dst is partially written here (singular matrix), validate src instead.
+			Assert( src.IsValid() );
 			return false;
 		}
 
