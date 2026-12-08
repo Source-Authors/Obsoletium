@@ -77,6 +77,16 @@ private:
 	// Shuts down the process handle
 	void ShutdownProcess( ProcessHandle_t hProcess );
 
+	// dimhotepus: Closes handle once and marks it invalid.
+	static void CloseValidHandle( HANDLE &h )
+	{
+		if ( h != INVALID_HANDLE_VALUE && h != nullptr )
+		{
+			CloseHandle( h );
+		}
+		h = INVALID_HANDLE_VALUE;
+	}
+
 	// Methods used to read	output back from a process
 	intp GetActualProcessOutputSize( ProcessHandle_t hProcess );
 	intp GetActualProcessOutput( ProcessHandle_t hProcess, char *pBuf, intp nBufLen );
@@ -122,7 +132,9 @@ void CProcessUtils::Shutdown()
 
 ProcessHandle_t CProcessUtils::CreateProcess( ProcessInfo_t &info, bool bConnectStdPipes )
 {
-	STARTUPINFO si = {sizeof(si), nullptr, nullptr, nullptr};
+	// dimhotepus: Value-initialize all fields (was partial aggregate init, -Wmissing-field-initializers).
+	STARTUPINFO si = {};
+	si.cb = sizeof(si);
 	if ( bConnectStdPipes )
 	{
 		si.dwFlags = STARTF_USESTDHANDLES | STARTF_UNTRUSTEDSOURCE;
@@ -181,36 +193,66 @@ ProcessHandle_t CProcessUtils::StartProcess( const char *pCommandLine, bool bCon
     saAttr.bInheritHandle = TRUE; 
     saAttr.lpSecurityDescriptor = nullptr; 
  
-    // Create a pipe for the child's STDOUT. 
-    if ( !CreatePipe( &info.m_hChildStdoutRd, &info.m_hChildStdoutWr, &saAttr, 0 ) )
+	// dimhotepus: Every pipe handle was closed by RunCodeAtScopeExit when StartProcess returned, including
+	// the parent ends kept in m_Processes: output was read from closed handles and ShutdownProcess closed
+	// them again (closing whatever reused those values). Now on failure all created handles are closed,
+	// on success only the child ends (the child has its own copies), parent ends live until ShutdownProcess.
+	const auto CloseAll = [&info]()
 	{
+		CloseValidHandle( info.m_hChildStdoutRd );
+		CloseValidHandle( info.m_hChildStdoutWr );
+		CloseValidHandle( info.m_hChildStdinRd );
+		CloseValidHandle( info.m_hChildStdinWr );
+		CloseValidHandle( info.m_hChildStderrWr );
+	};
+
+	info.m_hChildStderrWr = INVALID_HANDLE_VALUE;
+	info.m_hChildStdinRd = info.m_hChildStdinWr = INVALID_HANDLE_VALUE;
+	info.m_hChildStdoutRd = info.m_hChildStdoutWr = INVALID_HANDLE_VALUE;
+
+	// Create a pipe for the child's STDOUT.
+	if ( !CreatePipe( &info.m_hChildStdoutRd, &info.m_hChildStdoutWr, &saAttr, 0 ) )
+	{
+		info.m_hChildStdoutRd = info.m_hChildStdoutWr = INVALID_HANDLE_VALUE;
 		return PROCESS_HANDLE_INVALID;
 	}
 
-	RunCodeAtScopeExit(CloseHandle( info.m_hChildStdoutRd ));
-	RunCodeAtScopeExit(CloseHandle( info.m_hChildStdoutWr ));
-	
 	if ( !CreatePipe( &info.m_hChildStdinRd, &info.m_hChildStdinWr, &saAttr, 0 ) )
 	{
+		info.m_hChildStdinRd = info.m_hChildStdinWr = INVALID_HANDLE_VALUE;
+		CloseAll();
 		return PROCESS_HANDLE_INVALID;
 	}
-
-	RunCodeAtScopeExit(CloseHandle( info.m_hChildStdinRd ));
-	RunCodeAtScopeExit(CloseHandle( info.m_hChildStdinWr ));
 
 	if ( !DuplicateHandle( GetCurrentProcess(), info.m_hChildStdoutWr, GetCurrentProcess(), 
 		&info.m_hChildStderrWr, 0, TRUE, DUPLICATE_SAME_ACCESS ) )
 	{
+		info.m_hChildStderrWr = INVALID_HANDLE_VALUE;
+		CloseAll();
 		return PROCESS_HANDLE_INVALID;
 	}
 
-	RunCodeAtScopeExit(CloseHandle( info.m_hChildStderrWr ));
+	// dimhotepus: Parent ends must not be inherited, else the child keeps its own stdout read / stdin write
+	// ends open and never sees EOF on stdin.
+	SetHandleInformation( info.m_hChildStdoutRd, HANDLE_FLAG_INHERIT, 0 );
+	SetHandleInformation( info.m_hChildStdinWr, HANDLE_FLAG_INHERIT, 0 );
 
 //		_setmode( info.m_hChildStdoutRd, _O_TEXT );
 //		_setmode( info.m_hChildStdoutWr, _O_TEXT );
 //		_setmode( info.m_hChildStderrWr, _O_TEXT );
 
 	ProcessHandle_t hProcess = CreateProcess( info, true );
+	if ( hProcess == PROCESS_HANDLE_INVALID )
+	{
+		CloseAll();
+		return PROCESS_HANDLE_INVALID;
+	}
+
+	// Child ends are duplicated into the child now. Closing them here lets reads see EOF when it exits.
+	ProcessInfo_t &stored = m_Processes[hProcess];
+	CloseValidHandle( stored.m_hChildStdoutWr );
+	CloseValidHandle( stored.m_hChildStdinRd );
+	CloseValidHandle( stored.m_hChildStderrWr );
 	return hProcess;
 }
 
@@ -239,13 +281,20 @@ ProcessHandle_t CProcessUtils::StartProcess( int argc, const char **argv, bool b
 void CProcessUtils::ShutdownProcess( ProcessHandle_t hProcess )
 {
 	ProcessInfo_t& info = m_Processes[hProcess];
-	CloseHandle( info.m_hChildStderrWr );
-	CloseHandle( info.m_hChildStdinRd );
-	CloseHandle( info.m_hChildStdinWr );
-	CloseHandle( info.m_hChildStdoutRd );
-	CloseHandle( info.m_hChildStdoutWr );
-	CloseHandle( info.m_hProcess );
-	CloseHandle( info.m_hThread );
+	// dimhotepus: Skip already closed / never created handles.
+	CloseValidHandle( info.m_hChildStderrWr );
+	CloseValidHandle( info.m_hChildStdinRd );
+	CloseValidHandle( info.m_hChildStdinWr );
+	CloseValidHandle( info.m_hChildStdoutRd );
+	CloseValidHandle( info.m_hChildStdoutWr );
+	CloseValidHandle( info.m_hProcess );
+	CloseValidHandle( info.m_hThread );
+
+	// dimhotepus: Forget current process, else IsProcessComplete / Wait used removed slot.
+	if ( m_hCurrentProcess == hProcess )
+	{
+		m_hCurrentProcess = PROCESS_HANDLE_INVALID;
+	}
 
 	m_Processes.Remove( hProcess );
 }
@@ -330,7 +379,7 @@ intp CProcessUtils::GetActualProcessOutputSize( ProcessHandle_t hProcess )
 		return 0;
 
 	DWORD dwCount = 0;
-	if ( !PeekNamedPipe( info.m_hChildStdoutRd, nullptr, NULL, nullptr, &dwCount, nullptr ) )
+	if ( !PeekNamedPipe( info.m_hChildStdoutRd, nullptr, 0, nullptr, &dwCount, nullptr ) )
 	{
 		char buf[ 512 ];
 		// dimhotepus: Adjust error message to drop "Windows gave the error message"
@@ -352,9 +401,15 @@ intp CProcessUtils::GetActualProcessOutput( ProcessHandle_t hProcess, char *pBuf
 	DWORD dwCount = 0;
 	DWORD dwRead = 0;
 
+	// dimhotepus: Need room for at least one char and terminator. (DWORD)0 - 1 read ~4GB below.
+	if ( nBufLen <= 1 )
+		return 0;
+
 	// FIXME: Is there a way of making pipes be text mode so we don't get /n/rs back?
-	char *pTempBuf = stackallocT( char, nBufLen );
-	if ( !PeekNamedPipe( info.m_hChildStdoutRd, nullptr, NULL, nullptr, &dwCount, nullptr ) )
+	// dimhotepus: Read straight into pBuf and convert in place (output never overtakes input).
+	// Was stackalloc of caller-controlled nBufLen bytes (stack overflow for large buffers).
+	char *pTempBuf = pBuf;
+	if ( !PeekNamedPipe( info.m_hChildStdoutRd, nullptr, 0, nullptr, &dwCount, nullptr ) )
 	{
 		char buf[ 512 ];
 		// dimhotepus: Adjust error message to drop "Windows gave the error message"
@@ -363,7 +418,7 @@ intp CProcessUtils::GetActualProcessOutput( ProcessHandle_t hProcess, char *pBuf
 		return 0;
 	}
 
-	dwCount = min( dwCount, (DWORD)nBufLen - 1 );
+	dwCount = min( dwCount, static_cast<DWORD>( min( nBufLen - 1, static_cast<intp>( MAXDWORD ) ) ) );
 	if ( !::ReadFile( info.m_hChildStdoutRd, pTempBuf, dwCount, &dwRead, nullptr) )
 	{
 		char buf[ 512 ];
@@ -401,7 +456,7 @@ intp CProcessUtils::GetProcessOutputSize( ProcessHandle_t hProcess )
 	if ( hProcess == PROCESS_HANDLE_INVALID )
 		return 0;
 
-	return GetActualProcessOutputSize( hProcess ) + m_Processes[hProcess].m_ProcessOutput.TellPut();
+	return GetActualProcessOutputSize( hProcess ) + m_Processes[hProcess].m_ProcessOutput.GetBytesRemaining();
 }
 
 
@@ -413,7 +468,8 @@ intp CProcessUtils::GetProcessOutput( ProcessHandle_t hProcess, char *pBuf, intp
 		return 0;
 
 	ProcessInfo_t &info = m_Processes[hProcess];
-	intp nCachedBytes = info.m_ProcessOutput.TellPut();
+	// dimhotepus: Bytes not yet returned. TellPut() counted already consumed ones again after a partial read.
+	intp nCachedBytes = info.m_ProcessOutput.GetBytesRemaining();
 	intp nBytesRead = 0;
 	if ( nCachedBytes )
 	{
