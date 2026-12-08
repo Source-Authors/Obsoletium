@@ -396,6 +396,8 @@ public:
 //-----------------------------------------------------------------------------
 
 #if (!defined(NDEBUG) || defined(USE_MEM_DEBUG))
+// dimhotepus: std::mutex, not CThreadFastMutex: threadtools.h includes this
+// header, so the tracking macros below can't rely on tier0's lock types.
 #include <mutex>
 
 struct MemAllocFileLine_t

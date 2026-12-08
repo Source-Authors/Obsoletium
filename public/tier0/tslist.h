@@ -12,7 +12,6 @@
 #include <cstddef>      // offsetof
 #include <cstdint>      // uintptr_t
 #ifndef NDEBUG
-#include <mutex>          // debug misuse checks (live-list registry)
 #include <unordered_set>
 #endif
 #include <new>          // placement new
@@ -173,7 +172,8 @@ namespace tslist_detail
 	// never wrong. Intentionally leaked: it must outlive static lists at exit.
 	struct CDebugListRegistry
 	{
-		std::mutex mutex;
+		// dimhotepus: tier0's CThreadFastMutex instead of std::mutex.
+		CThreadFastMutex mutex;
 		std::unordered_set<const void *> alive;
 	};
 
@@ -596,7 +596,7 @@ public:
 	{
 #ifndef NDEBUG
 		auto &registry = tslist_detail::DebugListRegistry();
-		std::lock_guard<std::mutex> lock( registry.mutex );
+		AUTO_LOCK( registry.mutex );
 		registry.alive.insert( this );
 #endif
 	}
@@ -610,7 +610,7 @@ public:
 
 #ifndef NDEBUG
 		auto &registry = tslist_detail::DebugListRegistry();
-		std::lock_guard<std::mutex> lock( registry.mutex );
+		AUTO_LOCK( registry.mutex );
 		registry.alive.erase( this );
 #endif
 	}
@@ -738,7 +738,7 @@ private:
 		// this node is deleted, which is legal). Holding the registry lock also keeps it
 		// alive during the check: ~CTSList unregisters under the same lock.
 		auto &registry = tslist_detail::DebugListRegistry();
-		std::lock_guard<std::mutex> lock( registry.mutex );
+		AUTO_LOCK( registry.mutex );
 		if ( registry.alive.count( pOwner ) &&
 			 pOwner->m_nDebugActivePops.load( std::memory_order_acquire ) > 0 )
 		{
@@ -900,7 +900,10 @@ public:
 		T elem;
 
 		// dimhotepus: Relaxed atomic access; Next is read by other threads while pushes link it.
-		[[nodiscard]] Node_t *GetNextNode() { return static_cast<Node_t*>( tslist_detail::LoadRelaxed( &Next ) ); }
+		// dimhotepus: Acquire, not relaxed: Pop() reads pNext->elem right after, and
+		// only an acquire pairs with the pushing thread's CAS that published the node
+		// (on ARM64 / RISC-V a relaxed load could see the node before its element).
+		[[nodiscard]] Node_t *GetNextNode() { return static_cast<Node_t*>( tslist_detail::LoadAcquire( &Next ) ); }
 		[[nodiscard]] Node_t **GetNextNodePtr() { return reinterpret_cast<Node_t**>(&Next); }
 		void SetNextNode(Node_t* next) { tslist_detail::StoreRelaxed( &Next, static_cast<TSLNodeBase_t *>( next ) ); }
 	};

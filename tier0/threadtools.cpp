@@ -2,7 +2,6 @@
 
 #include "stdafx.h"
 
-#include <thread>
 
 // dimhotepus: tier1/strtools.h dropped: nothing from it is used here and
 // tier0 must not depend on tier1 (tier1 links against tier0).

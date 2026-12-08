@@ -24,7 +24,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
-#include <mutex>
 #include <string>
 #include <vector>
 
@@ -692,8 +691,8 @@ namespace {
 
 // dimhotepus: Command line state behind a mutex.  Lazy loading in
 // Plat_GetCommandLine and Plat_SetCommandLine both wrote g_CmdLine
-// unsynchronized.
-std::mutex g_CmdLineMutex;
+// unsynchronized.  tier0's CThreadFastMutex rather than std::mutex.
+CThreadFastMutex g_CmdLineMutex;
 bool g_bCmdLineLoaded{ false };
 char g_CmdLine[ 2048 ];
 #ifdef TCHAR_IS_WCHAR
@@ -836,14 +835,14 @@ void LoadCommandLine()
 PLATFORM_INTERFACE void Plat_SetCommandLine( const char *cmdLine )
 {
 	// dimhotepus: Locked, null-safe, truncates at a UTF-8 boundary.
-	std::scoped_lock lock( g_CmdLineMutex );
+	AUTO_LOCK( g_CmdLineMutex );
 	StoreCommandLine( cmdLine );
 }
 
 PLATFORM_INTERFACE MUST_CHECK_RETURN const tchar *Plat_GetCommandLine()
 {
 	// dimhotepus: Thread-safe lazy load, on every POSIX platform.
-	std::scoped_lock lock( g_CmdLineMutex );
+	AUTO_LOCK( g_CmdLineMutex );
 	if ( !g_bCmdLineLoaded )
 	{
 		LoadCommandLine();
@@ -860,7 +859,7 @@ PLATFORM_INTERFACE MUST_CHECK_RETURN const char *Plat_GetCommandLineA()
 {
 	// dimhotepus: Return the narrow buffer directly.  Plat_GetCommandLine()
 	// returns const wchar_t * when tchar is wide.
-	std::scoped_lock lock( g_CmdLineMutex );
+	AUTO_LOCK( g_CmdLineMutex );
 	if ( !g_bCmdLineLoaded )
 	{
 		LoadCommandLine();
@@ -1196,7 +1195,8 @@ static_assert( std::atomic<int>::is_always_lock_free );
 
 // dimhotepus: The previous SIGALRM action, restored by Plat_EndWatchdogTimer
 // instead of forcing SIG_DFL (which clobbered handlers installed by others).
-std::mutex s_WatchdogMutex;
+// dimhotepus: tier0's CThreadFastMutex rather than std::mutex.
+CThreadFastMutex s_WatchdogMutex;
 struct sigaction s_PreviousAlarmAction;
 bool s_bAlarmHandlerInstalled{ false };
 
@@ -1267,7 +1267,7 @@ PLATFORM_INTERFACE void Plat_BeginWatchdogTimer( int nSecs )
 	const int secs{ static_cast<int>( std::min<long long>(
 		static_cast<long long>( nSecs ) * scale, 5 * 60 ) ) };
 
-	std::scoped_lock lock( s_WatchdogMutex );
+	AUTO_LOCK( s_WatchdogMutex );
 	// dimhotepus: signal() -> sigaction(), installed once, previous action saved.
 	if ( !s_bAlarmHandlerInstalled )
 	{
@@ -1289,7 +1289,7 @@ PLATFORM_INTERFACE void Plat_BeginWatchdogTimer( int nSecs )
 
 PLATFORM_INTERFACE void Plat_EndWatchdogTimer( void )
 {
-	std::scoped_lock lock( s_WatchdogMutex );
+	AUTO_LOCK( s_WatchdogMutex );
 	// dimhotepus: Only touch SIGALRM if the watchdog owns it, and restore the
 	// previous action instead of SIG_DFL.
 	if ( s_bAlarmHandlerInstalled )
