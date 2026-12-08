@@ -55,7 +55,8 @@ $Configuration "Debug"
 	$Compiler
 	{
 		// General
-		$AdditionalIncludeDirectories		"$SRCDIR\common;$SRCDIR\public;$SRCDIR\public\tier0;$SRCDIR\public\tier1"
+		// dimhotepus: DirectXMath from thirdparty (same version as POSIX) instead of the Windows SDK copy.
+		$AdditionalIncludeDirectories		"$SRCDIR\common;$SRCDIR\public;$SRCDIR\public\tier0;$SRCDIR\public\tier1;$SRCDIR\thirdparty\DirectXMath\Inc"
 		$Resolve#UsingReferences
 		// dimhotepus: Use compatible with SAFE_SEH debug info format.
 		$DebugInformationFormat				"Program Database (/Zi)"
