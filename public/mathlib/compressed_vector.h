@@ -28,7 +28,8 @@ class Vector32
 {
 public:
 	// Construction/destruction:
-	Vector32(); 
+	// dimhotepus: Was declared, never defined: default construction did not link.
+	Vector32() = default;
 	Vector32(vec_t X, vec_t Y, vec_t Z)
 	{
 		*this = Vector{X, Y, Z};
@@ -89,7 +90,8 @@ class Normal32
 {
 public:
 	// Construction/destruction:
-	Normal32(); 
+	// dimhotepus: Was declared, never defined: default construction did not link.
+	Normal32() = default;
 	Normal32(vec_t X, vec_t Y, vec_t Z)
 	{
 		*this = Vector{X, Y, Z};
@@ -126,7 +128,8 @@ inline Normal32::operator Vector ()
 
 	tmp.x = ((int)x - 16384) * (1 / 16384.0F);
 	tmp.y = ((int)y - 16384) * (1 / 16384.0F);
-	tmp.z = sqrtf( 1 - tmp.x * tmp.x - tmp.y * tmp.y );
+	// dimhotepus: Clamp, non unit input vector made 1 - x^2 - y^2 negative and z NaN.
+	tmp.z = sqrtf( max( 0.0f, 1 - tmp.x * tmp.x - tmp.y * tmp.y ) );
 	if (zneg)
 		tmp.z = -tmp.z;
 	return tmp; 
@@ -138,7 +141,8 @@ class Quaternion64
 {
 public:
 	// Construction/destruction:
-	Quaternion64(); 
+	// dimhotepus: Was declared, never defined: default construction did not link.
+	Quaternion64() = default;
 	Quaternion64(vec_t X, vec_t Y, vec_t Z)
 	{
 		*this = Quaternion(X, Y, Z, 1);
@@ -186,7 +190,8 @@ class Quaternion48
 {
 public:
 	// Construction/destruction:
-	Quaternion48(); 
+	// dimhotepus: Was declared, never defined: default construction did not link.
+	Quaternion48() = default;
 	Quaternion48(vec_t X, vec_t Y, vec_t Z);
 
 	// assignment
@@ -230,7 +235,8 @@ class Quaternion32
 {
 public:
 	// Construction/destruction:
-	Quaternion32(); 
+	// dimhotepus: Was declared, never defined: default construction did not link.
+	Quaternion32() = default;
 	Quaternion32(vec_t X, vec_t Y, vec_t Z);
 
 	// assignment
