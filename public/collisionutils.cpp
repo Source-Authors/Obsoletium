@@ -643,6 +643,10 @@ bool IsSphereIntersectingCone( const Vector &sphereCenter, float sphereRadius, c
 	// (the angle of (a + r / sin, p) from the axis is <= the half angle), so no division by
 	// coneSine: a zero angle cone (a half line) no longer divides by zero and gives the correct
 	// limit (|p| <= r, plus the apex test below). One sqrt fewer, too.
+	// dimhotepus: The test assumes a unit axis and sin / cos of one half angle in [0, 180].
+	Assert( fabsf( coneNormal.LengthSqr() - 1.0f ) < 1e-3f );
+	Assert( coneSine >= 0.0f && fabsf( coneSine * coneSine + coneCosine * coneCosine - 1.0f ) < 1e-3f );
+
 	Vector delta = sphereCenter - coneOrigin;
 	const float axial = DotProduct( coneNormal, delta );
 	const float radial = ( delta - coneNormal * axial ).Length();
@@ -682,12 +686,19 @@ bool IsPointInBox( const Vector& pt, const Vector& boxMin, const Vector& boxMax 
 
 bool IsPointInCone( const Vector &pt, const Vector &origin, const Vector &axis, float cosAngle, float length )
 {
-	Vector delta = pt - origin;
-	float dist = VectorNormalize( delta );
-	float dot = DotProduct( delta, axis );
-	if ( dot < cosAngle )
+	// dimhotepus: Axis must be unit: the axial distance below is measured along it.
+	Assert( fabsf( axis.LengthSqr() - 1.0f ) < 1e-3f );
+
+	// dimhotepus: Was normalize delta, then cos(angle to axis) >= cosAngle and
+	// |delta| * cos <= length. At the apex VectorNormalize left a zero delta, dot = 0 < cosAngle
+	// and the tip of the cone was reported outside. Same tests without normalizing:
+	//     axial >= cosAngle * |delta|   and   axial <= length
+	// so the apex (axial = |delta| = 0) is inside, and no division.
+	const Vector delta = pt - origin;
+	const float axial = DotProduct( delta, axis );
+	if ( axial < cosAngle * delta.Length() )
 		return false;
-	if ( dist * dot > length )
+	if ( axial > length )
 		return false;
 
 	return true;
