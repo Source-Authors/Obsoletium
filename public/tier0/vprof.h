@@ -640,7 +640,9 @@ inline void CVProfile::PushGroup( int nGroupID )
 		VTuneGroupEnabled() &&
 		nGroupID == VTuneGroupID() )
 	{
-		vtune( true );
+		// dimhotepus: vtune is MUST_CHECK_RETURN and GCC ignores (void) casts
+		// for warn_unused_result; failure to toggle VTune is not actionable.
+		[[maybe_unused]] const bool bToggled = vtune( true );
 	}
 }
 #endif // VPROF_VTUNE_GROUP
@@ -656,7 +658,7 @@ inline void CVProfile::PopGroup()
 		VTuneGroupEnabled() &&
 		m_GroupIDStack[m_GroupIDStackDepth+1] == VTuneGroupID() )
 	{
-		vtune( false );
+		[[maybe_unused]] const bool bToggled = vtune( false );
 	}
 }
 #endif // VPROF_VTUNE_GROUP
