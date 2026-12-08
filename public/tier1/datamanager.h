@@ -130,10 +130,13 @@ class CDataManager : public CDataManagerBase
 	using BaseClass = CDataManagerBase;
 public:
 
-	CDataManager<STORAGE_TYPE, CREATE_PARAMS, LOCK_TYPE, MUTEX_TYPE>( size_t size = std::numeric_limits<size_t>::max() ) : BaseClass(size) {}
+	// dimhotepus: C++20 forbids template-id in constructor / destructor names
+	// (GCC errors out in C++20/23 mode). Use injected class name. explicit, so
+	// size_t is not silently converted to a data manager.
+	explicit CDataManager( size_t size = std::numeric_limits<size_t>::max() ) : BaseClass(size) {}
 	
 
-	~CDataManager<STORAGE_TYPE, CREATE_PARAMS, LOCK_TYPE, MUTEX_TYPE>() override
+	~CDataManager() override
 	{
 		// NOTE: This must be called in all implementations of CDataManager
 		FreeAllLists();

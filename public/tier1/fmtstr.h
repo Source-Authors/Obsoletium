@@ -11,6 +11,8 @@
 
 #include <cstdarg>
 #include <cstdio>
+#include <atomic>
+#include <type_traits>
 #include "tier0/platform.h"
 #include "tier0/dbg.h"
 #include "strtools.h"
@@ -109,12 +111,14 @@ public:
 	// Use this for va_list formatting
 	const char *sprintf_argv(const char *pszFormat, va_list arg_ptr)
 	{
-		int result; 
 		bool bTruncated = false; 
-		static int s_nWarned = 0; 
+		// dimhotepus: Was plain static int, a data race when several threads
+		// format into different CFmtStr instances (TSan).
+		static std::atomic_int s_nWarned{0};
 
 		InitQuietTruncation();
-		result = V_vsnprintfRet( m_szBuf, SIZE_BUF - 1, pszFormat, arg_ptr, &bTruncated );
+		// dimhotepus: Result was stored and never used.
+		(void)V_vsnprintfRet( m_szBuf, SIZE_BUF - 1, pszFormat, arg_ptr, &bTruncated );
 		m_szBuf[SIZE_BUF - 1] = 0; 
 		if ( bTruncated && !m_bQuietTruncation && ( s_nWarned < 5 ) ) 
 		{ 
@@ -300,10 +304,18 @@ public:
 	explicit CNumStr( int64 n64 )	{ SetInt64( n64 ); }
 	explicit CNumStr( uint64 un64 )	{ SetUint64( un64 ); }
 
-	// dimhotepus: Add Clang support.
+	// dimhotepus: lint64 / ulint64 were never defined, so this didn't compile
+	// with GCC/Clang 64-bit. Intent is to accept the *other* 64-bit integer type
+	// which is distinct from int64: "long long" on LP64 Linux/BSD/Android
+	// (int64_t == long) and "long" on Apple (int64_t == long long). Without it
+	// CNumStr( 1LL ) is ambiguous there.
 #if (defined(COMPILER_GCC) || defined(COMPILER_CLANG)) && defined(PLATFORM_64BITS)
-	explicit CNumStr( lint64 n64 )		{ SetInt64( (int64)n64 ); }
-	explicit CNumStr( ulint64 un64 )	{ SetUint64( (uint64)un64 ); }
+	using S1_OtherInt64 = std::conditional_t<std::is_same_v<int64, long>, long long, long>;
+	using S1_OtherUint64 = std::make_unsigned_t<S1_OtherInt64>;
+	static_assert( sizeof(S1_OtherInt64) == sizeof(int64) && !std::is_same_v<S1_OtherInt64, int64> );
+
+	explicit CNumStr( S1_OtherInt64 n64 )	{ SetInt64( static_cast<int64>(n64) ); }
+	explicit CNumStr( S1_OtherUint64 un64 )	{ SetUint64( static_cast<uint64>(un64) ); }
 #endif
 
 	explicit CNumStr( double f )	{ SetDouble( f ); }

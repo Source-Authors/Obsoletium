@@ -356,7 +356,9 @@ bool CUtlString::MatchesPattern( const CUtlString &Pattern, int nFlags ) const
 }
 
 
-int CUtlString::Format( PRINTF_FORMAT_STRING const char *pFormat, ... ) FMTFUNCTION( 2, 3 )
+// dimhotepus: FMTFUNCTION belongs to the declaration only. GCC rejects
+// attributes after a function-definition declarator.
+int CUtlString::Format( PRINTF_FORMAT_STRING const char *pFormat, ... )
 {
 	va_list marker;
 

@@ -1694,7 +1694,9 @@ void CUtlBuffer::VaPrintf( const char* pFmt, va_list list )
 	PutString( temp );
 }
 
-void CUtlBuffer::Printf( PRINTF_FORMAT_STRING const char* pFmt, ... ) FMTFUNCTION( 2, 3 )
+// dimhotepus: FMTFUNCTION belongs to the declaration only. GCC rejects
+// attributes after a function-definition declarator.
+void CUtlBuffer::Printf( PRINTF_FORMAT_STRING const char* pFmt, ... )
 {
 	va_list args;
 
