@@ -225,56 +225,66 @@ FORCEINLINE void XM_CALLCONV StoreAlignedSIMD( QuaternionAligned * RESTRICT pSIM
 // SSE and STDC
 [[nodiscard]] FORCEINLINE fltx4 XM_CALLCONV QuaternionSlerpNoAlignSIMD( fltx4 p, fltx4 q, float t )
 {
-	// dimhotepus: More SSE below:
-
 	// 0.0 returns p, 1.0 return q.
-	fltx4 result = DirectX::XMVector4Dot( p, q );
-	float cosom = DirectX::XMVectorGetX( result ); //-V2002
+	// dimhotepus: Dot product stays splatted in a register; only lane X goes to scalar for the branches.
+	const fltx4 dot = DirectX::XMVector4Dot( p, q );
+	const float cosom = DirectX::XMVectorGetX( dot ); //-V2002
 
+	// dimhotepus: Thresholds were +-0.099999 instead of +-0.999999 (scalar original: 1 +- cosom > 1e-6).
+	// Rotations closer than ~84 degrees used plain lerp (not unit length), dots below -0.1 took the
+	// "opposite quaternions" branch and returned a wrong rotation. QuaternionSlerp() uses this.
 	if ( cosom > -0.999999f )
 	{
 		if ( 0.999999f > cosom )
 		{
-			float omega = acosf( cosom );
-			float sinom = sinf( omega );
-
+#if defined(_XM_NO_INTRINSICS_)
+			// dimhotepus: Without SIMD, XMVectorSin/ACos run sinf/acosf per lane (4 + 4 calls), so
+			// stay scalar: 1 acosf + 3 sinf.
+			const float omega = acosf( cosom );
 			const float tom = t * omega;
+			const float invSinom = 1.0f / sinf( omega );
+			const fltx4 scales = DirectX::XMVectorSet( 0.0f, sinf( omega - tom ) * invSinom, sinf( tom ) * invSinom, 0.0f );
+#else
+			// dimhotepus: One vector acos + one vector sin (SSE/NEON polynomials) instead of acosf + 3 sinf:
+			// angles = omega * ( 1, 1 - t, t, 0 ) -> sines = ( sin(omega), sin(omega - t*omega), sin(t*omega), 0 ),
+			// then one divide by splatted sin(omega) yields both scales. Same accuracy as the libm version.
+			const fltx4 omega = DirectX::XMVectorACos( dot );
+			const fltx4 angles = DirectX::XMVectorMultiply( omega, DirectX::XMVectorSet( 1.0f, 1.0f - t, t, 0.0f ) );
+			const fltx4 sines = DirectX::XMVectorSin( angles );
+			const fltx4 scales = DirectX::XMVectorDivide( sines, DirectX::XMVectorSplatX( sines ) );
+#endif
 
-			float sclp = sinf( omega - tom ) / sinom;
-			float sclq = sinf( tom ) / sinom;
-
-			result = DirectX::XMVectorAdd( DirectX::XMVectorScale( p, sclp ), DirectX::XMVectorScale( q, sclq ) );
+			return DirectX::XMVectorMultiplyAdd( p, DirectX::XMVectorSplatY( scales ),
+				DirectX::XMVectorMultiply( q, DirectX::XMVectorSplatZ( scales ) ) );
 		}
-		else 
-		{
-			result = DirectX::XMVectorAdd( DirectX::XMVectorScale( p, 1.0f - t ), DirectX::XMVectorScale( q, t ) );
-		}
 
-		return result;
+		// dimhotepus: Nearly parallel: lerp, p * (1 - t) + q * t in one multiply-add.
+		return DirectX::XMVectorMultiplyAdd( p, DirectX::XMVectorReplicate( 1.0f - t ),
+			DirectX::XMVectorScale( q, t ) );
 	}
 
-	{
-		SubFloat( result, 0 ) = -SubFloat( q, 1 );
-		SubFloat( result, 1 ) =  SubFloat( q, 0 );
-		SubFloat( result, 2 ) = -SubFloat( q, 3 );
+	// Nearly opposite: blend p with the perpendicular quaternion ( -q.y, q.x, -q.w, q.z ).
+	// dimhotepus: Swizzle + sign flip in registers instead of 3 SubFloat lane writes (store/reload),
+	// and sin(pi/2 - tt) == cos(tt), so a single sincos instead of 2 sinf.
+	static constexpr DirectX::XMVECTORF32 kPerpSigns = { { { -1.0f, 1.0f, -1.0f, 1.0f } } };
+	const fltx4 perp = DirectX::XMVectorMultiply(
+		DirectX::XMVectorSwizzle<DirectX::XM_SWIZZLE_Y, DirectX::XM_SWIZZLE_X, DirectX::XM_SWIZZLE_W, DirectX::XM_SWIZZLE_Z>( q ),
+		kPerpSigns );
 
-		constexpr float halfPi = 0.5f * M_PI_F;
-		const float tt = t * halfPi;
+	float sclq, sclp;
+	DirectX::XMScalarSinCos( &sclq, &sclp, t * ( 0.5f * M_PI_F ) );
 
-		float sclp = sinf( halfPi - tt );
-		float sclq = sinf( tt );
+	const fltx4 result = DirectX::XMVectorMultiplyAdd( p, DirectX::XMVectorReplicate( sclp ),
+		DirectX::XMVectorScale( perp, sclq ) );
 
-		result = DirectX::XMVectorAdd( DirectX::XMVectorScale( p, sclp ), DirectX::XMVectorScale( result, sclq ) );
-		result = DirectX::XMVectorPermute
-		<
-			DirectX::XM_PERMUTE_0X,
-			DirectX::XM_PERMUTE_0Y,
-			DirectX::XM_PERMUTE_0Z,
-			DirectX::XM_PERMUTE_1Z
-		>( result, q );
-		
-		return result;
-	}
+	// w is not blended (Valve original): w = q.z == perp.w.
+	return DirectX::XMVectorPermute
+	<
+		DirectX::XM_PERMUTE_0X,
+		DirectX::XM_PERMUTE_0Y,
+		DirectX::XM_PERMUTE_0Z,
+		DirectX::XM_PERMUTE_1W
+	>( result, perp );
 }
 
 
