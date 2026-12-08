@@ -10,6 +10,7 @@
 
 #define _LZMADECODER_CPP
 
+#include <cstring>
 #include "tier0/platform.h"
 #include "tier0/basetypes.h"
 #include "tier0/dbg.h"
@@ -343,7 +344,10 @@ CLZMAStream::eHeaderParse CLZMAStream::TryParseHeader( unsigned char *pInput, un
 		// Should probably check this
 		// unsigned char nLZMAVer[2] = { pInput[0], pInput[1] };
 
-		uint16 nLZMAPropertiesSize = LittleWord( *(uint16 *)(pInput + 2) );
+		// dimhotepus: Input is a byte stream at any offset, unaligned uint16 load is UB (and traps on some ARM). memcpy.
+		uint16 nLZMAPropertiesSize;
+		memcpy( &nLZMAPropertiesSize, pInput + 2, sizeof(nLZMAPropertiesSize) );
+		nLZMAPropertiesSize = LittleWord( nLZMAPropertiesSize );
 
 		nBytesConsumed += 4;
 

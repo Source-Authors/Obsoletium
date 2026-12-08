@@ -251,7 +251,9 @@ std::unordered_map<std::string, S1_FileStamp> S1_TakeSnapshot( const std::string
 constexpr uint32_t k_S1InotifyMask = IN_MODIFY | IN_CLOSE_WRITE | IN_CREATE | IN_DELETE |
 	IN_MOVED_FROM | IN_MOVED_TO | IN_ONLYDIR | IN_DONT_FOLLOW;
 
-void S1_AddWatchRecursive( S1_DirWatchState &state, const std::string &rel )
+// pExisting (optional) receives entries already inside rel. Directory created after the watch started can get
+// files before its own watch is added (events are pumped lazily), those would be lost otherwise.
+void S1_AddWatchRecursive( S1_DirWatchState &state, const std::string &rel, std::vector<std::string> *pExisting = nullptr )
 {
 	const std::string full = rel.empty() ? state.base : state.base + '/' + rel;
 	const int wd = inotify_add_watch( state.fd, full.c_str(), k_S1InotifyMask );
@@ -261,6 +263,9 @@ void S1_AddWatchRecursive( S1_DirWatchState &state, const std::string &rel )
 
 	S1_WalkDir( state.base, rel, [&]( const std::string &childRel, const struct stat &st )
 	{
+		if ( pExisting )
+			pExisting->push_back( childRel );
+
 		if ( S_ISDIR( st.st_mode ) )
 		{
 			const std::string childFull = state.base + '/' + childRel;
@@ -353,7 +358,13 @@ public:
 					w->AddFileToChangeList( rel.c_str() );
 
 					if ( ( ev.mask & IN_ISDIR ) && ( ev.mask & ( IN_CREATE | IN_MOVED_TO ) ) )
-						S1_AddWatchRecursive( *state, rel );
+					{
+						// dimhotepus: Report what was created inside new dir before its watch existed.
+						std::vector<std::string> existing;
+						S1_AddWatchRecursive( *state, rel, &existing );
+						for ( const auto &e : existing )
+							w->AddFileToChangeList( e.c_str() );
+					}
 				}
 			}
 			return;

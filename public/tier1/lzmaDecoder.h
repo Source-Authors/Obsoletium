@@ -11,6 +11,8 @@
 #ifndef SE_PUBLIC_TIER1_LZMADECODER_H_
 #define SE_PUBLIC_TIER1_LZMADECODER_H_
 
+#include <cstddef>  // dimhotepus: size_t is used below.
+
 #include "tier0/annotations.h"
 
 // Thanks for the useful define namespacing, LZMA

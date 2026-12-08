@@ -30,7 +30,8 @@
 		int     result; \
 		va_list arg_ptr; \
 		bool bTruncated = false; \
-		static int scAsserted = 0; \
+		/* dimhotepus: Was plain static int, data race when threads format concurrently (TSan). */ \
+		static std::atomic_int scAsserted{0}; \
 	\
 		va_start(arg_ptr, lastArg); \
 		result = V_vsnprintfRet( (szBuf), (nBufSize)-1, (*(ppszFormat)), arg_ptr, &bTruncated ); \
@@ -54,7 +55,8 @@
 		int     result; \
 		va_list arg_ptr; \
 		bool bTruncated = false; \
-		static int scAsserted = 0; \
+		/* dimhotepus: Was plain static int, data race when threads format concurrently (TSan). */ \
+		static std::atomic_int scAsserted{0}; \
 	\
 		va_start(arg_ptr, lastArg); \
 		result = V_vsnprintfRet( (szBuf), (nBufSize)-1, (*(ppszFormat)), arg_ptr, &bTruncated ); \

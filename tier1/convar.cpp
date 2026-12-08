@@ -809,7 +809,11 @@ void ConVar::ChangeStringValue( const char *tempVal, float flOldValue )
 			m_fnChangeCallback( this, pszOldValue, flOldValue );
 		}
 
-		g_pCVar->CallGlobalChangeCallbacks( this, pszOldValue, flOldValue );
+		// dimhotepus: Guard like other g_pCVar uses. ConVar may change before ConVar_Register / in tools without ICvar.
+		if ( g_pCVar )
+		{
+			g_pCVar->CallGlobalChangeCallbacks( this, pszOldValue, flOldValue );
+		}
 	}
 
 	stackfree( pszOldValue );
