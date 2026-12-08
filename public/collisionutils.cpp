@@ -82,6 +82,24 @@ static float ComputeBoxOffset(const Ray_t &ray) = delete;
 //	return DirectX::XMVectorGetX( ComputeBoxOffset( extent, delta, ray.m_IsRay ) );
 //}
 
+// dimhotepus: Ray (nearly) parallel to the triangle plane, scale independent.
+// Cramer's determinant det = (D x E2) . E1 is a triple product (units length^3) with
+// |det| <= |D| |E1| |E2|; the absolute |det| < 1e-6 cut-off rejected every ray against small
+// geometry (edges / ray ~ 0.01 units give det ~ 1e-6 even when perpendicular) while accepting
+// numerically meaningless near-parallel rays at world scale. Reject |det| <= 1e-6 |D| |E1| |E2|
+// (angle below ~1e-6 rad for a well shaped triangle), compared squared: no sqrt. "<=" also
+// rejects zero length rays and degenerate triangles (0 <= 0), which would divide by zero.
+static bool XM_CALLCONV IsRayParallelToTriangle( DirectX::FXMVECTOR det, DirectX::FXMVECTOR delta,
+	DirectX::FXMVECTOR edge1, DirectX::GXMVECTOR edge2 )
+{
+	const DirectX::XMVECTOR scaleSq = DirectX::XMVectorMultiply
+	(
+		DirectX::XMVectorMultiply( DirectX::XMVector3LengthSq( delta ), DirectX::XMVector3LengthSq( edge1 ) ),
+		DirectX::XMVector3LengthSq( edge2 )
+	);
+	return DirectX::XMVector3LessOrEqual( DirectX::XMVectorMultiply( det, det ), DirectX::XMVectorScale( scaleSq, 1e-12f ) );
+}
+
 //-----------------------------------------------------------------------------
 // Intersects a swept box against a triangle
 //-----------------------------------------------------------------------------
@@ -134,11 +152,13 @@ float IntersectRayWithTriangle( const Ray_t& ray,
 	//		| -Dx E1x E2x |
 	// det	| -Dy E1y E2y | = (D x E2) dot E1
 	//		| -Dz E1z E2z |
-	DirectX::XMVECTOR denom = DirectX::XMVectorSetW( DirectX::XMVector3Dot( dirCrossEdge2, edge1 ), 1.0f ); //-V2002
-	if ( DirectX::XMVector3Less( DirectX::XMVectorAbs( denom ), DirectX::XMVectorReplicate( 1e-6f ) ) ) //-V2002
+	DirectX::XMVECTOR denom = DirectX::XMVector3Dot( dirCrossEdge2, edge1 );
+	// dimhotepus: Relative parallel test (was |det| < 1e-6), see IsRayParallelToTriangle.
+	if ( IsRayParallelToTriangle( denom, delta, edge1, edge2 ) )
 	{
 		return -1.0f;
 	}
+	denom = DirectX::XMVectorSetW( denom, 1.0f ); //-V2002
 	denom = DirectX::XMVectorDivide( DirectX::g_XMOne3, denom );
 
 	// Compute u. It's gotta lie in the range of 0 to 1.
@@ -212,11 +232,13 @@ bool ComputeIntersectionBarycentricCoordinates( const Ray_t& ray,
 	//		| -Dx E1x E2x |
 	// det	| -Dy E1y E2y | = (D x E2) dot E1
 	//		| -Dz E1z E2z |
-	DirectX::XMVECTOR denom = DirectX::XMVectorSetW( DirectX::XMVector3Dot( dirCrossEdge2, edge1 ), 1.0f ); //-V2002
-	if ( DirectX::XMVector3Less( DirectX::XMVectorAbs( denom ), DirectX::XMVectorReplicate( 1e-6f ) ) ) //-V2002
+	DirectX::XMVECTOR denom = DirectX::XMVector3Dot( dirCrossEdge2, edge1 );
+	// dimhotepus: Relative parallel test (was |det| < 1e-6), see IsRayParallelToTriangle.
+	if ( IsRayParallelToTriangle( denom, delta, edge1, edge2 ) )
 	{
 		return false;
 	}
+	denom = DirectX::XMVectorSetW( denom, 1.0f ); //-V2002
 	denom = DirectX::XMVectorDivide( DirectX::g_XMOne3, denom );
 
 	// Compute u. It's gotta lie in the range of 0 to 1.

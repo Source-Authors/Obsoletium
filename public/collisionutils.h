@@ -55,6 +55,9 @@ float IntersectRayWithTriangle( const Ray_t& ray,
 // and the edge from v1->v3 represents v (v3: v = 1). It returns false
 // if the ray is parallel to the triangle (or when t is specified if t is less
 // than zero).
+// dimhotepus: "Parallel" is relative now: |det| <= 1e-6 * |delta| * |v2 - v1| * |v3 - v1|
+// (was |det| < 1e-6 absolute, which rejected everything for small geometry). Same for
+// IntersectRayWithTriangle.
 //
 //-----------------------------------------------------------------------------
 bool ComputeIntersectionBarycentricCoordinates( const Ray_t& ray, 
