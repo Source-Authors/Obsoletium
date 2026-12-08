@@ -1157,9 +1157,8 @@ FORCEINLINE fltx4 XM_CALLCONV LoadOneSIMD()
 [[nodiscard]]
 FORCEINLINE fltx4 XM_CALLCONV MaskedAssign( DirectX::FXMVECTOR ReplacementMask, DirectX::FXMVECTOR NewValue, DirectX::FXMVECTOR OldValue )
 {
-	return OrSIMD(
-		AndSIMD( ReplacementMask, NewValue ),
-		AndNotSIMD( ReplacementMask, OldValue ) );
+	// dimhotepus: Bitwise select. Same and/andnot/or on SSE, single vbsl on NEON (was 3 ops).
+	return DirectX::XMVectorSelect( OldValue, NewValue, ReplacementMask );
 }
 
 // dimhteopus: Comment unused macro.
@@ -1381,6 +1380,18 @@ FORCEINLINE int XM_CALLCONV TestSignSIMD( DirectX::FXMVECTOR a )								// mask 
 {
 #ifdef _XM_SSE_INTRINSICS_
 	return _mm_movemask_ps( a );
+#elif defined(_XM_ARM_NEON_INTRINSICS_)
+	// dimhotepus: NEON movemask in registers (sign bits >> 31, shift lane i by i, horizontal add)
+	// instead of a store + 4 scalar loads. IsAllZeros / IsAllEqual / IsAnyNegative use this.
+	static const int32_t kLaneShifts[4] = { 0, 1, 2, 3 };
+	const uint32x4_t bits = vshlq_u32( vshrq_n_u32( vreinterpretq_u32_f32( a ), 31 ), vld1q_s32( kLaneShifts ) );
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
+	return static_cast<int>( vaddvq_u32( bits ) );
+#else
+	uint32x2_t sum = vadd_u32( vget_low_u32( bits ), vget_high_u32( bits ) );
+	sum = vpadd_u32( sum, sum );
+	return static_cast<int>( vget_lane_u32( sum, 0 ) );
+#endif
 #else
 	// dimhotepus: Portable movemask (sign bits of x, y, z, w -> bits 0..3).
 	alignas(16) uint32_t bits[4];
@@ -1734,12 +1745,39 @@ FORCEINLINE fltx4 XM_CALLCONV SignedIntConvertToFltSIMD( const i32x4 vSrcA )
 [[nodiscard]]
 FORCEINLINE i32x4 XM_CALLCONV IntShiftLeftWordSIMD(const i32x4 vSrcA, const i32x4 vSrcB)
 {
+	// dimhotepus: Per-lane variable shift in registers (was 4 scalar lane reads/writes through memory).
+	// Shift count is the low 5 bits as documented above; the scalar code shifted by the full value,
+	// which is UB for counts >= 32.
+#if defined(_XM_SSE_INTRINSICS_)
+	const __m128i v = _mm_castps_si128( vSrcA );
+	const __m128i s = _mm_and_si128( _mm_castps_si128( vSrcB ), _mm_set1_epi32( 31 ) );
+#if defined(__AVX2__)
+	return _mm_castsi128_ps( _mm_sllv_epi32( v, s ) );
+#else
+	// v << s == v * 2^s (mod 2^32). 2^s built from float exponent bits; for s == 31 the float->int
+	// conversion overflows to 0x80000000, which is exactly 2^31 as an unsigned bit pattern.
+	const __m128i pow2 = _mm_cvttps_epi32( _mm_castsi128_ps(
+		_mm_slli_epi32( _mm_add_epi32( s, _mm_set1_epi32( 127 ) ), 23 ) ) );
+#if defined(_XM_SSE4_INTRINSICS_) || defined(__SSE4_1__)
+	return _mm_castsi128_ps( _mm_mullo_epi32( v, pow2 ) );
+#else
+	// SSE2 has no 32-bit low multiply: multiply even and odd lanes as 64-bit, keep the low halves.
+	const __m128i even = _mm_mul_epu32( v, pow2 );
+	const __m128i odd = _mm_mul_epu32( _mm_srli_epi64( v, 32 ), _mm_srli_epi64( pow2, 32 ) );
+	return _mm_castsi128_ps( _mm_unpacklo_epi32(
+		_mm_shuffle_epi32( even, _MM_SHUFFLE( 0, 0, 2, 0 ) ),
+		_mm_shuffle_epi32( odd, _MM_SHUFFLE( 0, 0, 2, 0 ) ) ) );
+#endif
+#endif
+#elif defined(_XM_ARM_NEON_INTRINSICS_)
+	const int32x4_t s = vandq_s32( vreinterpretq_s32_f32( vSrcB ), vdupq_n_s32( 31 ) );
+	return vreinterpretq_f32_u32( vshlq_u32( vreinterpretq_u32_f32( vSrcA ), s ) );
+#else
 	i32x4 retval;
-	SubInt(retval, 0) = SubInt(vSrcA, 0) << SubInt(vSrcB, 0);
-	SubInt(retval, 1) = SubInt(vSrcA, 1) << SubInt(vSrcB, 1);
-	SubInt(retval, 2) = SubInt(vSrcA, 2) << SubInt(vSrcB, 2);
-	SubInt(retval, 3) = SubInt(vSrcA, 3) << SubInt(vSrcB, 3);
+	for ( int i = 0; i < 4; ++i )
+		retval.vector4_u32[i] = vSrcA.vector4_u32[i] << ( vSrcB.vector4_u32[i] & 31u );
 	return retval;
+#endif
 }
 
 
