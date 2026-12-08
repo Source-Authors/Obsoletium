@@ -7,6 +7,13 @@
 #include "mathlib/ssemath.h"
 #include "mathlib/ssequaternion.h"
 
+// dimhotepus: With _XM_NO_INTRINSICS_ (RISC-V etc.) XMVECTOR is a struct wrapping a
+// union, so flat {a,b,c,d} relies on (well-defined) brace elision and clang/gcc emit
+// -Wmissing-braces. Extra braces would break the SSE/NEON vector types, so silence it.
+#if defined(_XM_NO_INTRINSICS_) && (defined(__clang__) || defined(__GNUC__))
+#pragma GCC diagnostic ignored "-Wmissing-braces"
+#endif
+
 const fltx4 Four_PointFives={0.5,0.5,0.5,0.5};
 const fltx4 Four_Zeros={0.0,0.0,0.0,0.0};
 const fltx4 Four_Ones={1.0,1.0,1.0,1.0};

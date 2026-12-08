@@ -15,6 +15,13 @@
 #include "mathlib/vector.h"
 #include "mathlib/ssemath.h"
 
+// dimhotepus: With _XM_NO_INTRINSICS_ (RISC-V etc.) XMVECTOR is a struct wrapping a
+// union, so flat {a,b,c,d} relies on (well-defined) brace elision and clang/gcc emit
+// -Wmissing-braces. Extra braces would break the SSE/NEON vector types, so silence it.
+#if defined(_XM_NO_INTRINSICS_) && (defined(__clang__) || defined(__GNUC__))
+#pragma GCC diagnostic ignored "-Wmissing-braces"
+#endif
+
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 #include "noisedata.h"
@@ -29,7 +36,8 @@ static constexpr fltx4 Four_MagicNumbers = { MAGIC_NUMBER, MAGIC_NUMBER, MAGIC_N
 
 alignas(16) static constexpr int32 idx_mask[4] = {0xffff, 0xffff, 0xffff, 0xffff};
 
-#define MASK255 (*((fltx4 *)(& idx_mask )))
+// dimhotepus: Load, not *(fltx4 *) cast of int table (strict aliasing on NEON float32x4_t).
+#define MASK255 ( DirectX::XMLoadInt4A( reinterpret_cast<const uint32_t *>( idx_mask ) ) )
 
 // returns 0..1
 static inline float GetLatticePointValue( int idx_x, int idx_y, int idx_z )

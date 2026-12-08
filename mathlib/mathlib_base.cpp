@@ -571,7 +571,8 @@ void XM_CALLCONV ConcatTransforms_Aligned( const matrix3x4_t &m0, const matrix3x
 	Assert( (((uintp)&m1) % 16) == 0 );
 	Assert( (((uintp)&out) % 16) == 0 );
 
-	fltx4 lastMask = *(fltx4 *)(&g_SIMD_ComponentMask[3]);
+	// dimhotepus: Load, not *(fltx4 *) cast of int table (strict aliasing on NEON float32x4_t).
+	fltx4 lastMask = DirectX::XMLoadInt4A( reinterpret_cast<const uint32_t *>( g_SIMD_ComponentMask[3] ) );
 	fltx4 rowA0 = DirectX::XMLoadFloat4A( reinterpret_cast<const DirectX::XMFLOAT4A *>(m0.XmBase()) );
 	fltx4 rowA1 = DirectX::XMLoadFloat4A( reinterpret_cast<const DirectX::XMFLOAT4A *>(m0.XmBase()) + 1 );
 	fltx4 rowA2 = DirectX::XMLoadFloat4A( reinterpret_cast<const DirectX::XMFLOAT4A *>(m0.XmBase()) + 2 );
@@ -635,7 +636,8 @@ void XM_CALLCONV ConcatTransforms (const matrix3x4_t& in1, const matrix3x4_t& in
 	}
 #endif
 
-	fltx4 lastMask = *(fltx4 *)(&g_SIMD_ComponentMask[3]);
+	// dimhotepus: Load, not *(fltx4 *) cast of int table (strict aliasing on NEON float32x4_t).
+	fltx4 lastMask = DirectX::XMLoadInt4A( reinterpret_cast<const uint32_t *>( g_SIMD_ComponentMask[3] ) );
 	fltx4 rowA0 = DirectX::XMLoadFloat4( in1.XmBase() );
 	fltx4 rowA1 = DirectX::XMLoadFloat4( in1.XmBase() + 1 );
 	fltx4 rowA2 = DirectX::XMLoadFloat4( in1.XmBase() + 2 );

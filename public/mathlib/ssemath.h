@@ -7,7 +7,10 @@
 #define SSEMATH_H
 
 #include <DirectXMath.h>
+// dimhotepus: x86 only. arm64 / RISC-V go through DirectXMath (NEON / scalar), xmmintrin.h is #error there.
+#ifdef _XM_SSE_INTRINSICS_
 #include <xmmintrin.h>
+#endif
 
 #include "vector.h"
 #include "mathlib.h"
@@ -952,6 +955,19 @@ FORCEINLINE void XM_CALLCONV StoreUnalignedSIMD( float * RESTRICT pSIMD, DirectX
 	_mm_storeu_ps( pSIMD, a );
 }
 
+#else
+
+// dimhotepus: Portable (NEON / scalar) versions, SSE ones above were the only definitions so non-x86 failed.
+FORCEINLINE void XM_CALLCONV StoreAlignedSIMD( float * RESTRICT pSIMD, DirectX::FXMVECTOR a )
+{
+	DirectX::XMStoreFloat4A( reinterpret_cast<DirectX::XMFLOAT4A *>( pSIMD ), a );
+}
+
+FORCEINLINE void XM_CALLCONV StoreUnalignedSIMD( float * RESTRICT pSIMD, DirectX::FXMVECTOR a )
+{
+	DirectX::XMStoreFloat4( reinterpret_cast<DirectX::XMFLOAT4 *>( pSIMD ), a );
+}
+
 #endif  // _XM_SSE_INTRINSICS_
 
 
@@ -970,6 +986,13 @@ FORCEINLINE void XM_CALLCONV StoreUnaligned3SIMD( float *pSIMD, DirectX::FXMVECT
 	_mm_store_ss(pSIMD+2, RotateLeft2(a));
 }
 
+#else
+
+FORCEINLINE void XM_CALLCONV StoreUnaligned3SIMD( float *pSIMD, DirectX::FXMVECTOR a )
+{
+	DirectX::XMStoreFloat3( reinterpret_cast<DirectX::XMFLOAT3 *>( pSIMD ), a );
+}
+
 #endif  // _XM_SSE_INTRINSICS_
 
 // strongly typed -- syntactic castor oil used for typechecking as we transition to SIMD
@@ -984,6 +1007,14 @@ FORCEINLINE void XM_CALLCONV StoreAligned3SIMD( VectorAligned * RESTRICT pSIMD, 
 FORCEINLINE fltx4 XM_CALLCONV LoadAlignedSIMD( const void *pSIMD )
 {
 	return _mm_load_ps( reinterpret_cast< const float *> ( pSIMD ) );
+}
+
+#else
+
+[[nodiscard]]
+FORCEINLINE fltx4 XM_CALLCONV LoadAlignedSIMD( const void *pSIMD )
+{
+	return DirectX::XMLoadFloat4A( static_cast<const DirectX::XMFLOAT4A *>( pSIMD ) );
 }
 
 #endif  // _XM_SSE_INTRINSICS_
@@ -1040,6 +1071,21 @@ FORCEINLINE fltx4 XM_CALLCONV LoadUnalignedSIMD( const void *pSIMD )
 FORCEINLINE fltx4 XM_CALLCONV LoadUnaligned3SIMD( const void *pSIMD ) //-V524
 {
 	return _mm_loadu_ps( reinterpret_cast<const float *>( pSIMD ) );
+}
+
+#else
+
+[[nodiscard]]
+FORCEINLINE fltx4 XM_CALLCONV LoadUnalignedSIMD( const void *pSIMD )
+{
+	return DirectX::XMLoadFloat4( static_cast<const DirectX::XMFLOAT4 *>( pSIMD ) );
+}
+
+// dimhotepus: Reads exactly 3 floats (w is 0). SSE version reads 4 (w is garbage, may read past object).
+[[nodiscard]]
+FORCEINLINE fltx4 XM_CALLCONV LoadUnaligned3SIMD( const void *pSIMD )
+{
+	return DirectX::XMLoadFloat3( static_cast<const DirectX::XMFLOAT3 *>( pSIMD ) );
 }
 
 #endif  // _XM_SSE_INTRINSICS_
@@ -1333,7 +1379,15 @@ FORCEINLINE fltx4 XM_CALLCONV NegSIMD( DirectX::FXMVECTOR a ) // negate: -a
 [[nodiscard]]
 FORCEINLINE int XM_CALLCONV TestSignSIMD( DirectX::FXMVECTOR a )								// mask of which floats have the high bit set
 {
+#ifdef _XM_SSE_INTRINSICS_
 	return _mm_movemask_ps( a );
+#else
+	// dimhotepus: Portable movemask (sign bits of x, y, z, w -> bits 0..3).
+	alignas(16) uint32_t bits[4];
+	DirectX::XMStoreInt4A( bits, a );
+	return static_cast<int>( ( bits[0] >> 31 ) | ( ( bits[1] >> 31 ) << 1 ) |
+		( ( bits[2] >> 31 ) << 2 ) | ( ( bits[3] >> 31 ) << 3 ) );
+#endif
 }
 
 [[nodiscard]]
@@ -1530,7 +1584,16 @@ FORCEINLINE fltx4 XM_CALLCONV ClampVectorSIMD( DirectX::FXMVECTOR in, DirectX::F
 
 FORCEINLINE void XM_CALLCONV TransposeSIMD( fltx4 & x, fltx4 & y, fltx4 & z, fltx4 & w)
 {
+#ifdef _XM_SSE_INTRINSICS_
 	_MM_TRANSPOSE4_PS( x, y, z, w );
+#else
+	// dimhotepus: Portable transpose.
+	const DirectX::XMMATRIX t = DirectX::XMMatrixTranspose( DirectX::XMMATRIX( x, y, z, w ) );
+	x = t.r[0];
+	y = t.r[1];
+	z = t.r[2];
+	w = t.r[3];
+#endif
 }
 
 [[nodiscard]]
@@ -1604,6 +1667,35 @@ FORCEINLINE void XM_CALLCONV StoreAlignedIntSIMD( intx4 &pSIMD, DirectX::FXMVECT
 FORCEINLINE void XM_CALLCONV StoreUnalignedIntSIMD( int32 * RESTRICT pSIMD, DirectX::FXMVECTOR a )
 {
 	_mm_storeu_ps( reinterpret_cast<float *>(pSIMD), a );
+}
+
+#else
+
+[[nodiscard]]
+FORCEINLINE i32x4 XM_CALLCONV LoadAlignedIntSIMD( const void * RESTRICT pSIMD )
+{
+	return DirectX::XMLoadInt4A( static_cast<const uint32_t *>( pSIMD ) );
+}
+
+[[nodiscard]]
+FORCEINLINE i32x4 XM_CALLCONV LoadUnalignedIntSIMD( const void * RESTRICT pSIMD )
+{
+	return DirectX::XMLoadInt4( static_cast<const uint32_t *>( pSIMD ) );
+}
+
+FORCEINLINE void XM_CALLCONV StoreAlignedIntSIMD( int32 * RESTRICT pSIMD, DirectX::FXMVECTOR a )
+{
+	DirectX::XMStoreInt4A( reinterpret_cast<uint32_t *>( pSIMD ), a );
+}
+
+FORCEINLINE void XM_CALLCONV StoreAlignedIntSIMD( intx4 &pSIMD, DirectX::FXMVECTOR a )
+{
+	DirectX::XMStoreInt4A( reinterpret_cast<uint32_t *>( pSIMD.Base() ), a );
+}
+
+FORCEINLINE void XM_CALLCONV StoreUnalignedIntSIMD( int32 * RESTRICT pSIMD, DirectX::FXMVECTOR a )
+{
+	DirectX::XMStoreInt4( reinterpret_cast<uint32_t *>( pSIMD ), a );
 }
 
 #endif  // _XM_SSE_INTRINSICS_
