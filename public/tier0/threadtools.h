@@ -1405,6 +1405,39 @@ private:
 } ALIGN8_POST;
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Scoped read / write holders for CThreadRWLock and
+// CThreadSpinRWLock, so tier0 code can use its own reader-writer locks with
+// RAII instead of reaching for std::shared_mutex + std::shared_lock.
+//-----------------------------------------------------------------------------
+template <class RWLOCK_TYPE>
+class CAutoReadLockT
+{
+public:
+	explicit CAutoReadLockT( RWLOCK_TYPE &lock ) : m_lock( lock ) { m_lock.LockForRead(); }
+	~CAutoReadLockT() { m_lock.UnlockRead(); }
+
+	CAutoReadLockT( const CAutoReadLockT & ) = delete;
+	CAutoReadLockT &operator=( const CAutoReadLockT & ) = delete;
+
+private:
+	RWLOCK_TYPE &m_lock;
+};
+
+template <class RWLOCK_TYPE>
+class CAutoWriteLockT
+{
+public:
+	explicit CAutoWriteLockT( RWLOCK_TYPE &lock ) : m_lock( lock ) { m_lock.LockForWrite(); }
+	~CAutoWriteLockT() { m_lock.UnlockWrite(); }
+
+	CAutoWriteLockT( const CAutoWriteLockT & ) = delete;
+	CAutoWriteLockT &operator=( const CAutoWriteLockT & ) = delete;
+
+private:
+	RWLOCK_TYPE &m_lock;
+};
+
+//-----------------------------------------------------------------------------
 //
 // A thread wrapper similar to a Java thread.
 //

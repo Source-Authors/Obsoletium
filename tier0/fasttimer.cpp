@@ -5,7 +5,6 @@
 #include "tier0/fasttimer.h"
 
 #include <chrono>  // std::steady_clock
-#include <mutex>   // std::once_flag, std::call_once
 
 #if defined( _MSC_VER ) && !defined( __clang__ )
 MSVC_BEGIN_WARNING_OVERRIDE_SCOPE();
@@ -93,9 +92,10 @@ void CClockSpeedInit::Init()
 {
 	// dimhotepus: Make Init() idempotent: extra or concurrent calls never
 	// rewrite the globals while other threads read them.
-	static std::once_flag s_initOnce{};
-
-	std::call_once( s_initOnce, []
+	// dimhotepus: A function-local static is initialized exactly once and
+	// thread-safely by the language (C++11 "magic statics"), so no
+	// std::once_flag / <mutex> is needed.
+	[[maybe_unused]] static const bool s_initOnce = []
 	{
 		// dimhotepus: Real counter rate, calibrate when unknown.
 		uint64 freq{ QueryCounterFrequency() };
@@ -119,5 +119,6 @@ void CClockSpeedInit::Init()
 		g_ClockSpeedSecondsMultiplier = 1.0 * clockSpeedReciprocal;
 
 		g_ClockRtscpOverhead = Plat_MeasureRtscpOverhead();
-	} );
+		return true;
+	}();
 }

@@ -5,7 +5,7 @@
 #include "stdafx.h"
 #include "tier0/dynfunction.h"
 
-#include <mutex>
+#include "tier0/threadtools.h"
 
 #if defined(WIN32)
 #include "winlite.h"
@@ -70,7 +70,7 @@ public:
 
 	[[nodiscard]] LibraryHandle GetHandle( const char *name )
 	{
-		std::lock_guard< std::mutex > lock( m_mutex );
+		AUTO_LOCK( m_mutex );
 
 		CSharedLibraryItem *item = GetCacheItem(name);
 		if (item == nullptr)
@@ -89,7 +89,7 @@ public:
 
 	void CloseLibrary(const char *name)
 	{
-		std::lock_guard< std::mutex > lock( m_mutex );
+		AUTO_LOCK( m_mutex );
 
 		CSharedLibraryItem *item = GetCacheItem(name);
 		if (item)
@@ -103,7 +103,7 @@ public:
 
 	void CloseAllLibraries()
 	{
-		std::lock_guard< std::mutex > lock( m_mutex );
+		AUTO_LOCK( m_mutex );
 
 		// dimhotepus: Ensure no stack overflow on recursive deletion.
 		CSharedLibraryItem *item = m_pList;
@@ -118,8 +118,9 @@ public:
 	}
 
 private:
-	// dimhotepus: Cache should be thread-safe
-	mutable std::mutex m_mutex;
+	// dimhotepus: Cache should be thread-safe.  tier0's recursive
+	// CThreadMutex instead of std::mutex: one lock primitive across tier0.
+	mutable CThreadMutex m_mutex;
 
 	[[nodiscard]] CSharedLibraryItem *GetCacheItem(const char *name)
 	{

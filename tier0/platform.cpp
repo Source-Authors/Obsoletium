@@ -6,7 +6,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <mutex>    // std::call_once
 #include <cstdlib>  // std::_Exit
 #include <ctime>
 #include <system_error>
@@ -104,14 +103,16 @@ static long long Plat_CycleTime()
 {
 	// dimhotepus: Lazy init.  InitTime() only runs from tier0's DllMain, so a
 	// static (STATIC_TIER0) tier0 or a caller running before DllMain read zero
-	// frequency / start values.  call_once makes the first-call init race-free.
+	// frequency / start values.  A function-local static ("magic static") makes
+	// the first-call init race-free without std::call_once / <mutex>.
 	if ( !s_bTimeInitted.load( std::memory_order_acquire ) )
 	{
-		static std::once_flag s_initTimeOnce;
-		std::call_once( s_initTimeOnce, [] {
+		[[maybe_unused]] static const bool s_initTime = []
+		{
 			if ( !s_bTimeInitted.load( std::memory_order_acquire ) )
 				InitTime();
-		} );
+			return true;
+		}();
 	}
 
 	LARGE_INTEGER now;

@@ -12,7 +12,6 @@
 #include <atomic>
 #include <cassert>
 #include <cerrno>
-#include <chrono>
 #include <climits>       // INT_MIN
 #include <cmath>         // std::fabs
 #include <csignal>       // SIGABRT
@@ -20,10 +19,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>      // std::size
-#include <mutex>
-#include <shared_mutex>
 #include <system_error>  // std::generic_category
-#include <thread>
 #include <tuple>         // std::tie
 #include <utility>
 
@@ -181,7 +177,8 @@ void ClaimProcessExitOrPark()
 	// Another thread is already terminating the process.
 	for ( ;; )
 	{
-		std::this_thread::sleep_for( std::chrono::hours( 1 ) );
+		// dimhotepus: tier0's ThreadSleep instead of std::this_thread.
+		ThreadSleep( 60u * 60u * 1000u );
 	}
 }
 
@@ -230,13 +227,14 @@ static thread_local const tchar*	s_pFileName = nullptr;
 static thread_local int				s_Line = 0;
 static thread_local SpewType_t		s_SpewType = SPEW_MESSAGE;
 
-// dimhotepus: CThreadMutex -> std::shared_mutex. Readers (every D*Msg call) take
-// a shared lock, writers (SpewActivate / SpewDeactivate) an exclusive one, so
-// concurrent spew no longer serializes. Constructed on first use, never
-// destroyed (was a global with a dynamic initializer, init order fiasco).
-static std::shared_mutex &SpewGroupsMutex()
+// dimhotepus: CThreadMutex -> CThreadSpinRWLock. Readers (every D*Msg call) take
+// a read lock, writers (SpewActivate / SpewDeactivate) a write one, so
+// concurrent spew no longer serializes; tier0's own RW lock rather than
+// std::shared_mutex. Constructed on first use, never destroyed (was a global
+// with a dynamic initializer, init order fiasco).
+static CThreadSpinRWLock &SpewGroupsMutex()
 {
-	static NeverDestroyed<std::shared_mutex> s_mutex;
+	static NeverDestroyed<CThreadSpinRWLock> s_mutex;
 	return s_mutex.m_value;
 }
 static SpewGroup_t*			s_pSpewGroups = nullptr;	// guarded by SpewGroupsMutex(), sorted case-insensitively
@@ -667,7 +665,7 @@ bool IsSpewActive( const tchar* pGroupName, int level )
 
 	{
 		// dimhotepus: Shared lock, readers do not block each other.
-		std::shared_lock lock( SpewGroupsMutex() );
+		CAutoReadLockT<CThreadSpinRWLock> lock( SpewGroupsMutex() );
 
 		if ( const SpewGroup_t *group = FindSpewGroup( key ) )
 			return group->m_Level >= level;
@@ -1033,7 +1031,7 @@ void SpewActivate( const tchar* pGroupName, int level )
 
 	bool bOutOfMemory = false;
 	{
-		std::unique_lock lock( SpewGroupsMutex() );
+		CAutoWriteLockT<CThreadSpinRWLock> lock( SpewGroupsMutex() );
 
 		// Normal case, search in group list using binary search.
 		// If not found, grow the list of groups and insert it into the
@@ -1094,7 +1092,7 @@ void SpewActivate( const tchar* pGroupName, int level )
 
 void SpewDeactivate()
 {
-	std::unique_lock lock( SpewGroupsMutex() );
+	CAutoWriteLockT<CThreadSpinRWLock> lock( SpewGroupsMutex() );
 
 	// dimhotepus: Ensure counter is 0 to be able to reinit.
 	s_GroupCount = 0;
@@ -1118,9 +1116,10 @@ DBG_INTERFACE float CrackSmokingCompiler( float a )
 }
 
 // dimhotepus: Serializes appends to the small helper log files below.
-static std::mutex &LogFilesMutex()
+// tier0's CThreadMutex rather than std::mutex.
+static CThreadMutex &LogFilesMutex()
 {
-	static NeverDestroyed<std::mutex> s_mutex;
+	static NeverDestroyed<CThreadMutex> s_mutex;
 	return s_mutex.m_value;
 }
 
@@ -1131,7 +1130,7 @@ void* Plat_SimpleLog( const tchar* file, int line )
 	// dimhotepus: Serialize appends, warn (once, thread-safe) outside the lock.
 	bool bOpenFailed = false, bWriteFailed = false;
 	{
-		std::lock_guard lock( LogFilesMutex() );
+		AUTO_LOCK( LogFilesMutex() );
 
 		auto [f, rc] = s1::posix::posix_file_stream_factory::open( kLogFileName, "at+" );
 		if ( !rc )
@@ -1163,7 +1162,7 @@ void ValidateSpew( CValidator &validator )
 
 	{
 		// dimhotepus: AUTO_LOCK -> shared lock, read only.
-		std::shared_lock lock( SpewGroupsMutex() );
+		CAutoReadLockT<CThreadSpinRWLock> lock( SpewGroupsMutex() );
 
 		validator.ClaimMemory( s_pSpewGroups );
 	}
@@ -1212,7 +1211,7 @@ void COM_TimestampedLog( PRINTF_FORMAT_STRING char const *fmt, ... )
 	int removeErrno = 0;
 	bool bOpenFailed = false, bWriteFailed = false;
 	{
-		std::lock_guard lock( LogFilesMutex() );
+		AUTO_LOCK( LogFilesMutex() );
 
 		// dimhotepus: Store time as double
 		static double last_time_stamp = 0.0;

@@ -9,9 +9,9 @@
 #include "stdafx.h"
 
 #include "tier0/platform.h"
+#include "tier0/threadtools.h"
 
 #include <cstdint>
-#include <mutex>
 
 #if defined(WIN32)
 #include "winlite.h"
@@ -151,7 +151,9 @@ struct CpuTimes
 
 MUST_CHECK_RETURN float GetCPUUsage()
 {
-	static std::mutex mutex;
+	// dimhotepus: tier0's own CThreadFastMutex instead of std::mutex: one
+	// lock primitive across tier0, and an uncontended lock is a single CAS.
+	static CThreadFastMutex mutex;
 	static CpuTimes previous{};
 	static bool hasPrevious{ false };
 	static float lastUsage{ 0.0f };
@@ -166,7 +168,7 @@ MUST_CHECK_RETURN float GetCPUUsage()
 #endif
 	}
 
-	std::scoped_lock lock{ mutex };
+	AUTO_LOCK( mutex );
 
 	if ( !hasPrevious )
 	{
