@@ -8,6 +8,8 @@
 #include "quantize.h"
 #include "minmax.h"
 
+#include <vector>
+
 enum {
   N_EXTRAVALUES = 1
 };
@@ -34,7 +36,12 @@ void ColorQuantize(uint8 const *Image,
 				   uint8 *out_palette,
 				   int firstcolor)
 {
-	int Error[MAX_QUANTIZE_IMAGE_WIDTH+1][3][2];
+	// dimhotepus: Heap, sized by Width. Was int[MAX_QUANTIZE_IMAGE_WIDTH+1][3][2] (~96KB) on stack with no
+	// width check: Width > 4096 wrote past it.
+	std::vector<int> ErrorStorage( static_cast<size_t>( Width + 1 ) * 3 * 2, 0 );
+	const auto Error = [&ErrorStorage]( int ex, int ec, int eu ) -> int & {
+		return ErrorStorage[ ( static_cast<size_t>( ex ) * 3 + static_cast<size_t>( ec ) ) * 2 + static_cast<size_t>( eu ) ];
+	};
 	Sample * RESTRICT s=AllocSamples(Width*Height,N_DIMENSIONS);
 	int x,y,c;
 	for(y=0;y<Height;y++)
@@ -55,7 +62,8 @@ void ColorQuantize(uint8 const *Image,
 		}
 	QuantizedValue * RESTRICT q=Quantize(s,Width*Height,N_DIMENSIONS,
 									  ncolors,Weights,firstcolor);
-	delete[] s;
+	// dimhotepus: Allocated as uint8[] (AllocSamples), delete as such (was delete[] of Sample*).
+	delete[] reinterpret_cast<uint8 *>( s );
 	memset(out_palette,0x55,768);
 	for(int p=0;p<256;p++)
 	{
@@ -64,7 +72,6 @@ void ColorQuantize(uint8 const *Image,
 			for(c=0;c<3;c++)
 				out_palette[p*3+c]=v->Mean[c];
 	}
-	BitwiseClear(Error);
 	for(y=0;y<Height;y++)
 	{
 		int ErrorUse=y & 1;
@@ -77,8 +84,8 @@ void ColorQuantize(uint8 const *Image,
 				int tryc=PIXEL(x,y,c);
 				if (! (flags & QUANTFLAGS_NODITHER))
 				{
-					tryc+=Error[x][c][ErrorUse];
-					Error[x][c][ErrorUse]=0;
+					tryc+=Error(x,c,ErrorUse);
+					Error(x,c,ErrorUse)=0;
 				}
 				samp[c]=(uint8) min(255,max(0,tryc));
 			}
@@ -89,9 +96,9 @@ void ColorQuantize(uint8 const *Image,
 				{
 					int newerr=samp[i]-f->Mean[i];
 					int orthog_error=(newerr*3)/8;
-					Error[x+1][i][ErrorUse]+=orthog_error;
-					Error[x][i][ErrorUpdate]=orthog_error;
-					Error[x+1][i][ErrorUpdate]=newerr-2*orthog_error;
+					Error(x+1,i,ErrorUse)+=orthog_error;
+					Error(x,i,ErrorUpdate)=orthog_error;
+					Error(x+1,i,ErrorUpdate)=newerr-2*orthog_error;
 				}
 		}
 	}

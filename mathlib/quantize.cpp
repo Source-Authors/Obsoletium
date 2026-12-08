@@ -9,13 +9,16 @@
 
 #include "mathlib.h"
 
-static int current_ndims;
-static QuantizedValue *current_root;
-static int current_ssize;
+// dimhotepus: thread_local, see current_ssize.
+static thread_local int current_ndims;
+static thread_local QuantizedValue *current_root;
+// dimhotepus: thread_local, quantization state used by qsort comparators raced between threads.
+static thread_local int current_ssize;
 
-static uint8 *current_weights;
+static thread_local uint8 *current_weights;
 
-double SquaredError;
+// dimhotepus: Per-thread like the rest of the quantizer state (FindMatch accumulates into it).
+thread_local double SquaredError;
 
 #define SPLIT_THEN_SORT 1
 
@@ -48,7 +51,8 @@ void FreeQuantization(QuantizedValue *t)
 		FreeQuantization(t->Children[0]);
 		FreeQuantization(t->Children[1]);
 		delete[] t->Sums;
-		delete[] t;
+		// dimhotepus: Allocated with new QuantizedValue (AllocQValue), was delete[] (UB).
+		delete t;
 	}
 }
 
@@ -62,7 +66,7 @@ static int QNumSort(void const *a, void const *b)
 
 #if SPLIT_THEN_SORT
 #else
-static int current_sort_dim;
+static thread_local int current_sort_dim;
 
 static int samplesort(void const *a, void const *b)
 {
@@ -89,7 +93,7 @@ static int sortlong(void const *a, void const *b)
 
 static void SetNDims(int n)
 {
-	current_ssize=sizeof(Sample)+(n-1);
+	current_ssize=static_cast<int>(SampleStride(n));
 	current_ndims=n;
 }
 
@@ -218,9 +222,10 @@ static void UpdateStats(QuantizedValue *v)
 	v->TotSamples=N;
 }
 
-static int ErrorDim;
-static double ErrorVal;
-static QuantizedValue *ErrorNode;
+// dimhotepus: thread_local, FindWorst/UpdateWorst scratch raced between concurrent Quantize() calls (TSan).
+static thread_local int ErrorDim;
+static thread_local double ErrorVal;
+static thread_local QuantizedValue *ErrorNode;
 
 static void UpdateWorst(QuantizedValue *q)
 {
@@ -369,7 +374,8 @@ static void SubdivideNode(QuantizedValue *n, int whichdim)
 	UpdateStats(a);
 }
 
-static int colorid=0;
+// dimhotepus: thread_local, palette index counter raced between threads.
+static thread_local int colorid=0;
 
 static void Label(QuantizedValue *q, int updatecolor)
 {
@@ -559,7 +565,8 @@ void *RemoveHeapItem(FHeap *h)
 // now, nearest neighbor finder. Use a heap to traverse the tree, stopping
 // when there are no nodes with a minimum error < the current error.
 
-FHeap TheQueue;
+// dimhotepus: Was a non-static global shared by all threads; nearest-neighbor heap is per call/thread.
+static thread_local FHeap TheQueue;
 
 #define PUSHNODE(a) do { \
   (a)->MinError=MinimumError(a,sample,ndims,weights); \

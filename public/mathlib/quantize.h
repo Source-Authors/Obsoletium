@@ -64,16 +64,24 @@ void PrintSamples(Sample const *s, int nsamples, int ndims);
 
 [[nodiscard]] const QuantizedValue *FindQNode(QuantizedValue const *q, int32 code);
 
+// dimhotepus: Byte distance between variable-length samples, rounded up to alignof(Sample). Was
+// sizeof(Sample) + nd - 1, so every sample after the first had misaligned qptr / int32 members (UB, traps on
+// strict alignment CPUs).
+[[nodiscard]] constexpr inline size_t SampleStride(int nd)
+{
+	return ( sizeof(Sample) + static_cast<size_t>(nd - 1) + alignof(Sample) - 1 ) & ~( alignof(Sample) - 1 );
+}
+
 [[nodiscard]] inline Sample *NthSample(Sample *s, int i, int nd)
 {
 	auto *r = (uint8 *) s;
-	r += i * (sizeof(*s) + (nd - 1));
+	r += static_cast<size_t>(i) * SampleStride(nd);
 	return (Sample *) r;
 }
 
 [[nodiscard]] ALLOC_CALL inline Sample *AllocSamples(int ns, int nd)
 {
-	size_t size5 = (sizeof(Sample) + (nd-1)) * ns;
+	size_t size5 = SampleStride(nd) * static_cast<size_t>(ns);
 	void *ret = new uint8[size5];
 	memset(ret, 0, size5);
 
@@ -100,7 +108,8 @@ void OptimizeQuantizer(QuantizedValue *q, int ndims);
 // for instance.
 void RecalculateValues(QuantizedValue *q, int ndims);
 
-extern double SquaredError;	// may be reset and examined. updated by FindMatch()
+// dimhotepus: thread_local, quantizer state is per thread so concurrent use is safe.
+extern thread_local double SquaredError;	// may be reset and examined. updated by FindMatch()
 
 // color quantization of 24 bit images
 #define QUANTFLAGS_NODITHER 1	// don't do Floyd-steinberg dither
