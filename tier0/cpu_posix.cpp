@@ -19,9 +19,8 @@
 #include <sys/sysctl.h>
 #endif
 
-#if defined(__x86_64__) || defined(__i386__)
-#define PLAT_HAS_TSC 1
-#endif
+// dimhotepus: PLATFORM_INTEL (tier0/arch.h) instead of a local PLAT_HAS_TSC
+// built from reserved compiler macros.
 
 namespace
 {
@@ -44,7 +43,7 @@ uint64 ParseUint64( const char* text )
 	return static_cast<uint64>( value );
 }
 
-#ifdef PLAT_HAS_TSC
+#ifdef PLATFORM_INTEL
 
 uint64 MonotonicNs()
 {
@@ -104,7 +103,7 @@ uint64 MeasureTscFrequency()
 	return median >= kMinPlausibleHz ? median : 0;
 }
 
-#endif  // PLAT_HAS_TSC
+#endif  // PLATFORM_INTEL
 
 #ifdef OSX
 
@@ -202,7 +201,7 @@ uint64 CalculateCPUFreq()
 	}
 #endif
 
-#ifdef PLAT_HAS_TSC
+#ifdef PLATFORM_INTEL
 	if ( const uint64 measured{ MeasureTscFrequency() } )
 	{
 		return measured;

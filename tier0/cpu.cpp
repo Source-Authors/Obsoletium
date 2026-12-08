@@ -2,15 +2,14 @@
 
 #include "stdafx.h"
 
-#if defined(__x86_64__) || defined(__i386__) || defined(_M_X64) || defined(_M_IX86)
-#define PLAT_CPU_X86 1
-#endif
+// dimhotepus: PLATFORM_INTEL (tier0/arch.h) instead of a local PLAT_CPU_X86
+// built from reserved compiler macros.
 
-#if defined(PLAT_CPU_X86) && defined(_MSC_VER)
+#if defined(PLATFORM_INTEL) && defined(_MSC_VER)
 #include <intrin.h>
 #endif
 
-#if defined(PLAT_CPU_X86) && (defined(__clang__) || defined(__GNUC__))
+#if defined(PLATFORM_INTEL) && (defined(__clang__) || defined(__GNUC__))
 #include <cpuid.h>
 #endif
 
@@ -37,7 +36,7 @@ namespace
 // Executes cpuid without any validation. Returns false on non-x86.
 bool RawCpuid( unsigned function, unsigned subfunction, unsigned ( &regs )[4] )
 {
-#if !defined(PLAT_CPU_X86)
+#if !defined(PLATFORM_INTEL)
 	regs[0] = regs[1] = regs[2] = regs[3] = 0;
 	return false;
 #elif (defined(__clang__) || defined(__GNUC__)) && defined(__cpuid_count)
@@ -99,7 +98,7 @@ bool cpuid( unsigned function,
 
 constexpr const char* GenericCpuName()
 {
-#if !defined(_WIN64) && !defined(__x86_64__)
+#if !defined(PLATFORM_64BITS)
 	return "Generic_x86";
 #else
 	return "Generic_x86_64";

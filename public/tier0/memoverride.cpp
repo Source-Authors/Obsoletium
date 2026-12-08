@@ -49,9 +49,8 @@
 #include "memdbgoff.h"
 
 
-#if defined(POSIX)
-#define __cdecl
-#endif
+// dimhotepus: Empty __cdecl on POSIX comes from tier0/win_compat.h (via
+// platform.h); redefining a reserved name here is not needed.
 
 #if defined( _WIN32 )
 // dimhotepus: Use static buffer to prevent heap leaks.

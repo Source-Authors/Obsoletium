@@ -16,11 +16,6 @@
 #include <iterator>     // std::size (CDbgFmtMsg)
 #include <type_traits>  // std::enable_if_t, std::is_pointer_v (assert_cast)
 
-// dimhotepus: platform.h already provides an empty __cdecl on POSIX.
-#if defined( POSIX ) && !defined( __cdecl )
-#define __cdecl
-#endif
-
 //-----------------------------------------------------------------------------
 // dll export stuff
 //-----------------------------------------------------------------------------
@@ -276,14 +271,16 @@ DBG_INTERFACE struct SDL_Window * GetAssertDialogParent();
 /* Used to define macros, never use these directly. */
 
 #ifdef _PREFAST_
-	// When doing /analyze builds define _AssertMsg to be __analysis_assume. This tells
+	// dimhotepus: _AssertMsg / _AssertMsgOnce -> S1_AssertMsg / S1_AssertMsgOnce:
+	// _Upper names are reserved for the implementation; S1_ marks tier0 internals.
+	// When doing /analyze builds define S1_AssertMsg to be __analysis_assume. This tells
 	// the compiler to assume that the condition is true, which helps to suppress many
 	// warnings. This define is done in debug and release builds.
 	// The unfortunate !! is necessary because otherwise /analyze is incapable of evaluating
 	// all of the logical expressions that the regular compiler can handle.
 	// Include _msg in the macro so that format errors in it are detected.
-	#define _AssertMsg( _exp, _msg, _executeExp, _bFatal ) do { __analysis_assume( !!(_exp) ); _msg; } while (0)
-	#define _AssertMsgOnce( _exp, _msg, _bFatal ) do { __analysis_assume( !!(_exp) ); _msg; } while (0)
+	#define S1_AssertMsg( _exp, _msg, _executeExp, _bFatal ) do { __analysis_assume( !!(_exp) ); _msg; } while (0)
+	#define S1_AssertMsgOnce( _exp, _msg, _bFatal ) do { __analysis_assume( !!(_exp) ); _msg; } while (0)
 	// Force asserts on for /analyze so that we get a __analysis_assume of all of the constraints.
 	#define DBGFLAG_ASSERT
 	#define DBGFLAG_ASSERTFATAL
@@ -299,7 +296,7 @@ DBG_INTERFACE struct SDL_Window * GetAssertDialogParent();
 	// dimhotepus: Format string is _T("%s") to match tchar, the old "%s" broke _UNICODE.
 	// dimhotepus: if constexpr for _bFatal, avoids MSVC C4127 "conditional expression is constant".
 	// dimhotepus: Locals prefixed _dbg to not shadow user variables.
-	#define  _AssertMsg( _exp, _msg, _executeExp, _bFatal )									\
+	#define  S1_AssertMsg( _exp, _msg, _executeExp, _bFatal )									\
 		do {																				\
 			if ( !!(_exp) ) {																\
 			} else {																		\
@@ -325,12 +322,12 @@ DBG_INTERFACE struct SDL_Window * GetAssertDialogParent();
 	// dimhotepus: Thread-safe "once". The flag is atomic and claimed with an
 	// exchange only when the expression actually fails, so exactly one thread
 	// reports, and _exp is no longer evaluated after the first failure.
-	#define  _AssertMsgOnce( _exp, _msg, _bFatal )											\
+	#define  S1_AssertMsgOnce( _exp, _msg, _bFatal )											\
 		do {																				\
 			static std::atomic<bool> _dbgAsserted{ false };									\
 			if ( !_dbgAsserted.load( std::memory_order_relaxed ) )							\
 			{																				\
-				_AssertMsg( (_exp) || _dbgAsserted.exchange( true, std::memory_order_relaxed ), \
+				S1_AssertMsg( (_exp) || _dbgAsserted.exchange( true, std::memory_order_relaxed ), \
 							_msg, ((void)0), _bFatal );										\
 			}																				\
 		} while (0)
@@ -345,11 +342,11 @@ DBG_INTERFACE struct SDL_Window * GetAssertDialogParent();
 
 #ifdef DBGFLAG_ASSERTFATAL
 
-#define  AssertFatal( _exp )									_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), ((void)0), true )
-#define  AssertFatalOnce( _exp )								_AssertMsgOnce( _exp, _T("Assertion Failed: ") _T(#_exp), true )
-#define  AssertFatalMsg( _exp, _msg, ... )						_AssertMsg( _exp, CDbgFmtMsg( _msg, ##__VA_ARGS__ ), ((void)0), true )
-#define  AssertFatalMsgOnce( _exp, _msg )						_AssertMsgOnce( _exp, _msg, true )
-#define  AssertFatalFunc( _exp, _f )							_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), _f, true )
+#define  AssertFatal( _exp )									S1_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), ((void)0), true )
+#define  AssertFatalOnce( _exp )								S1_AssertMsgOnce( _exp, _T("Assertion Failed: ") _T(#_exp), true )
+#define  AssertFatalMsg( _exp, _msg, ... )						S1_AssertMsg( _exp, CDbgFmtMsg( _msg, ##__VA_ARGS__ ), ((void)0), true )
+#define  AssertFatalMsgOnce( _exp, _msg )						S1_AssertMsgOnce( _exp, _msg, true )
+#define  AssertFatalFunc( _exp, _f )							S1_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), _f, true )
 #define  AssertFatalEquals( _exp, _expectedValue )				AssertFatalMsg2( (_exp) == (_expectedValue), _T("Expected %d but got %d!"), (_expectedValue), (_exp) ) 
 #define  AssertFatalFloatEquals( _exp, _expectedValue, _tol )   AssertFatalMsg2( std::fabs((_exp) - (_expectedValue)) <= (_tol), _T("Expected %f but got %f!"), (_expectedValue), (_exp) )
 #define  VerifyFatal( _exp )									AssertFatal( _exp )
@@ -396,11 +393,11 @@ DBG_INTERFACE struct SDL_Window * GetAssertDialogParent();
 
 #ifdef DBGFLAG_ASSERT
 
-#define  Assert( _exp )           							_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), ((void)0), false )
-#define  AssertMsg( _exp, _msg, ... )  						_AssertMsg( _exp, CDbgFmtMsg( _msg, ##__VA_ARGS__ ), ((void)0), false )
-#define  AssertOnce( _exp )       							_AssertMsgOnce( _exp, _T("Assertion Failed: ") _T(#_exp), false )
-#define  AssertMsgOnce( _exp, _msg )  						_AssertMsgOnce( _exp, _msg, false )
-#define  AssertFunc( _exp, _f )   							_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), _f, false )
+#define  Assert( _exp )           							S1_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), ((void)0), false )
+#define  AssertMsg( _exp, _msg, ... )  						S1_AssertMsg( _exp, CDbgFmtMsg( _msg, ##__VA_ARGS__ ), ((void)0), false )
+#define  AssertOnce( _exp )       							S1_AssertMsgOnce( _exp, _T("Assertion Failed: ") _T(#_exp), false )
+#define  AssertMsgOnce( _exp, _msg )  						S1_AssertMsgOnce( _exp, _msg, false )
+#define  AssertFunc( _exp, _f )   							S1_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), _f, false )
 #define  AssertEquals( _exp, _expectedValue )              	AssertMsg2( (_exp) == (_expectedValue), _T("Expected %d but got %d!"), (_expectedValue), (_exp) ) 
 #define  AssertFloatEquals( _exp, _expectedValue, _tol )  	AssertMsg2( std::fabs((_exp) - (_expectedValue)) <= (_tol), _T("Expected %f but got %f!"), (_expectedValue), (_exp) )
 #define  Verify( _exp )           							Assert( _exp )
@@ -450,8 +447,8 @@ DBG_INTERFACE struct SDL_Window * GetAssertDialogParent();
 
 // The Always version of the assert macros are defined even when DBGFLAG_ASSERT is not, 
 // so they will be available even in release.
-#define  AssertAlways( _exp )           							_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), ((void)0), false )
-#define  AssertMsgAlways( _exp, _msg )  							_AssertMsg( _exp, _msg, ((void)0), false )
+#define  AssertAlways( _exp )           							S1_AssertMsg( _exp, _T("Assertion Failed: ") _T(#_exp), ((void)0), false )
+#define  AssertMsgAlways( _exp, _msg )  							S1_AssertMsg( _exp, _msg, ((void)0), false )
 
 // Stringify a number
 #define V_STRINGIFY_INTERNAL(x) #x

@@ -1456,7 +1456,7 @@ int32x4_t
 // dimhotepus: Use unsigned char as return type.
 [[nodiscard]] FORCEINLINE unsigned char XM_CALLCONV FastFToC( float c )
 {
-#if defined( __i386__ )
+#if defined( PLATFORM_X86_32 )  // dimhotepus: was __i386__ (faked on MSVC x86)
 	// IEEE float bit manipulation works for values between [0, 1<<23)
 	union { float f; int i; } convert = { c*255.0f + (float)(1<<23) };
 	return convert.i & 255;
@@ -1471,7 +1471,7 @@ int32x4_t
 //-----------------------------------------------------------------------------
 [[nodiscard]] FORCEINLINE int XM_CALLCONV FastFloatToSmallInt( float c )
 {
-#if defined( __i386__ )
+#if defined( PLATFORM_X86_32 )  // dimhotepus: was __i386__ (faked on MSVC x86)
 	// IEEE float bit manipulation works for values between [-1<<22, 1<<22)
 	union { float f; int i; } convert = { c + (float)(3<<22) };
 	return (convert.i & ((1<<23)-1)) - (1<<22);

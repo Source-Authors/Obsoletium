@@ -2628,7 +2628,7 @@ FORCEINLINE vec_t InvRSquared( float const *v ) = delete;
 //#endif
 //}
 
-#if defined(__i386__) || defined(_M_IX86)
+#if defined(PLATFORM_X86_32)
 // dimhotepus: Unused? Drop.
 inline void _SSE_RSqrtInline( float a, float* out ) = delete;
 //{

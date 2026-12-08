@@ -12,7 +12,7 @@
 #include <intrin.h>
 #endif
 
-#if (defined(__clang__) || defined(__GNUC__)) && (defined(__x86_64__) || defined(__i386__))
+#if (defined(__clang__) || defined(__GNUC__)) && defined(PLATFORM_INTEL)
 #include <cpuid.h>
 #endif
 

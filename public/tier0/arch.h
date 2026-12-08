@@ -44,6 +44,14 @@
 #error "Please define your processor architecture."
 #endif
 
+// dimhotepus: Boolean x86 width macros, so code doesn't need the compiler's
+// reserved __i386__ / __x86_64__ (or a fake __i386__ on MSVC) to test for it.
+#if defined(PLATFORM_X86) && PLATFORM_X86 == 64
+#define PLATFORM_X86_64 1
+#elif defined(PLATFORM_X86) && PLATFORM_X86 == 32
+#define PLATFORM_X86_32 1
+#endif
+
 #if (defined(_M_IX86) || defined(_M_X64) || defined(__i386__) || \
      defined(__x86_64__)) &&                                     \
     !defined(_M_HYBRID_X86_ARM64) && !defined(_M_ARM64EC)
@@ -59,11 +67,13 @@
 	#define IsPlatform64Bits()	false
 #endif
 
-#if defined __i386__ && !defined __linux__
+// dimhotepus: PLATFORM_X86_32 instead of __i386__: the latter only reached
+// MSVC x86 through a fake "#define __i386__" (reserved name, now removed).
+#if defined( PLATFORM_X86_32 ) && !defined( __linux__ )
 	#define id386	1
 #else
 	#define id386	0
-#endif  // __i386__
+#endif  // PLATFORM_X86_32
 
 // dimhotepus: Detect byte order on every target.
 #if !defined( VALVE_LITTLE_ENDIAN ) && !defined( VALVE_BIG_ENDIAN )

@@ -246,7 +246,7 @@ inline unsigned ThreadWaitForObject( HANDLE handle, bool bWaitAll = true, unsign
 	// Prevent compiler reordering across this barrier. This is
 	// sufficient for most purposes on x86/x64.
 	// https://preshing.com/20120625/memory-ordering-at-compile-time/
-	#if defined(__x86_64__) || defined(__i386__)
+	#if defined(PLATFORM_INTEL)
 		// dimhotepus: Compiler-only barrier is enough on x86.
 		#define ThreadMemoryBarrier() asm volatile("" ::: "memory")
 	#else
@@ -1707,10 +1707,8 @@ public:
 	int BoostPriority();
 
 protected:
-// dimhotepus: Do not redefine __stdcall if platform headers already provide it.
-#if !defined(_WIN32) && !defined(__stdcall)
-#define __stdcall
-#endif
+// dimhotepus: Empty __stdcall on POSIX comes from tier0/win_compat.h (via
+// platform.h); no second definition of a reserved name here.
 	using WaitFunc_t = uint32 (__stdcall *)(int, CThreadEvent *const *, int, uint32);
 	
 	int Call( unsigned, unsigned timeout, bool fBoost, WaitFunc_t = nullptr, CFunctor *pParamFunctor = nullptr );

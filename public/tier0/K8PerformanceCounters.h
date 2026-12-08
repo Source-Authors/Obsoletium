@@ -238,7 +238,7 @@ public:
         // didn't compile on x64 / ARM64 and returned via EDX:EAX implicitly.
 #if defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64)) && !defined(_M_ARM64EC)
 	return static_cast<int64>(__readpmc(static_cast<unsigned long>(eventSelectNum)));
-#elif (defined(__GNUC__) || defined(__clang__)) && (defined(__i386__) || defined(__x86_64__))
+#elif (defined(__GNUC__) || defined(__clang__)) && defined(PLATFORM_INTEL)
 	return static_cast<int64>(__rdpmc(eventSelectNum));
 #else
 	// No RDPMC on this CPU.

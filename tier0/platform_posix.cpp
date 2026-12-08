@@ -891,9 +891,9 @@ constexpr uint64 cOneMib{ 1024 * 1024 };
 		return static_cast<uint64>( limit.rlim_cur );
 	}
 
-#if defined( __x86_64__ )
+#if defined( PLATFORM_X86_64 )
 	return 1ull << 47;  // 128 TiB, 4-level paging.
-#elif defined( __aarch64__ )
+#elif defined( PLATFORM_ARM_64 )
 	return 1ull << 48;  // 256 TiB, 48-bit VA.
 #elif defined( PLATFORM_64BITS )
 	return 1ull << 47;
@@ -1325,7 +1325,9 @@ PLATFORM_INTERFACE void Plat_SetWatchdogHandlerFunction( Plat_WatchDogHandlerFun
 #define S1_HAS_GLIBC_MALLOC_HOOKS 1
 #endif
 
-#define MEMALLOC_HASHSIZE 8193
+// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+// with system / SDK / other projects' names.
+#define S1_MEMALLOC_HASHSIZE 8193
 // dimhotepus: uint32 -> uintptr_t.  64-bit addresses were cut to 32 bits, so
 // different blocks compared equal and frees matched the wrong allocation.
 using ptrint_t = uintptr_t;
@@ -1343,13 +1345,13 @@ struct CLinuxMemStats
 
 };
 
-#define MAX_STACK_TRACEBACK 20
+#define S1_MAX_STACK_TRACEBACK 20
 
 struct CLinuxMallocContext
 {
 	CLinuxMallocContext *m_pNext;
 
-	void *pStackTraceBack[MAX_STACK_TRACEBACK];
+	void *pStackTraceBack[S1_MAX_STACK_TRACEBACK];
 
 	// dimhotepus: int -> int64 sizes, see CLinuxMemStats.
 	int64 m_nCurrentAllocSize;
@@ -1411,7 +1413,7 @@ struct MemLogDList
 
 }  // namespace
 
-static MemLogList<CLinuxMallocContext> s_ContextHash[MEMALLOC_HASHSIZE];
+static MemLogList<CLinuxMallocContext> s_ContextHash[S1_MEMALLOC_HASHSIZE];
 
 CLinuxMemStats g_LinuxMemStats;
 
@@ -1437,10 +1439,10 @@ struct RememberedAlloc_t
 
 static inline int AddressHash( ptrint_t nAdr )
 {
-	return static_cast<int>( nAdr % MEMALLOC_HASHSIZE );
+	return static_cast<int>( nAdr % S1_MEMALLOC_HASHSIZE );
 }
 
-static MemLogDList<RememberedAlloc_t> s_AddressData[MEMALLOC_HASHSIZE];
+static MemLogDList<RememberedAlloc_t> s_AddressData[S1_MEMALLOC_HASHSIZE];
 
 // dimhotepus: Takes the address as an integer.  The hooks compute it before
 // calling realloc / free, so a freed pointer value is never used afterwards
@@ -1513,14 +1515,14 @@ static void AddMemoryAllocation( void *pResult, size_t size )
 
 
 		// now, find the stack traceback context for this call
-		void *pTraceBack[MAX_STACK_TRACEBACK];
+		void *pTraceBack[S1_MAX_STACK_TRACEBACK];
 #if defined( S1_HAS_EXECINFO )
 		int nNumGot = backtrace( pTraceBack, std::size( pTraceBack ) );
 #else
 		// dimhotepus: No backtrace(): all allocations share one context.
 		int nNumGot = 0;
 #endif
-		for( int n = MAX( 0, nNumGot - 1 ); n < MAX_STACK_TRACEBACK; n++ )
+		for( int n = MAX( 0, nNumGot - 1 ); n < S1_MAX_STACK_TRACEBACK; n++ )
 			pTraceBack[n] = nullptr;
 
 		uint32 nHash = 0;
@@ -1529,7 +1531,7 @@ static void AddMemoryAllocation( void *pResult, size_t size )
 			// dimhotepus: Explicit pointer -> integer -> uint32 conversion.
 			nHash = ( nHash * 3 ) + static_cast<uint32>( reinterpret_cast<ptrint_t>( i ) );
 		}
-		nHash %= MEMALLOC_HASHSIZE;
+		nHash %= S1_MEMALLOC_HASHSIZE;
 
 		CLinuxMallocContext *pFoundCtx = nullptr;
 		// see if we have this context
@@ -1689,14 +1691,14 @@ static inline bool SortLessFunc( CLinuxMallocContext * const &left, CLinuxMalloc
 static void PrintContextStack( CLinuxMallocContext *p )
 {
 #if defined( S1_HAS_EXECINFO )
-	char **strings = backtrace_symbols( p->pStackTraceBack, MAX_STACK_TRACEBACK );
+	char **strings = backtrace_symbols( p->pStackTraceBack, S1_MAX_STACK_TRACEBACK );
 #else
 	// dimhotepus: No symbolizer without <execinfo.h>; print raw addresses.
 	char **strings = nullptr;
 #endif
 	RunCodeAtScopeExit( (free)( strings ) );
 	Msg( "  stack\n" );
-	for ( int n = 0; n < MAX_STACK_TRACEBACK; n++ )
+	for ( int n = 0; n < S1_MAX_STACK_TRACEBACK; n++ )
 	{
 		if ( p->pStackTraceBack[n] )
 		{
@@ -1716,7 +1718,7 @@ void DumpMemoryLog( int nThresh )
 	RunCodeAtScopeExit( InstallHooks() );
 	std::vector<CLinuxMallocContext *> memList;
 	
-	for( int i =0 ; i < MEMALLOC_HASHSIZE; i++ )
+	for( int i =0 ; i < S1_MEMALLOC_HASHSIZE; i++ )
 	{
 		for( CLinuxMallocContext *p = s_ContextHash[i].m_pHead; p; p=p->m_pNext )
 		{
@@ -1750,7 +1752,7 @@ void DumpChangedMemory( int nThresh )
 	RunCodeAtScopeExit( InstallHooks() );
 	std::vector<CLinuxMallocContext *> memList;
 	
-	for( int i =0 ; i < MEMALLOC_HASHSIZE; i++ )
+	for( int i =0 ; i < S1_MEMALLOC_HASHSIZE; i++ )
 	{
 		for( CLinuxMallocContext *p = s_ContextHash[i].m_pHead; p; p=p->m_pNext )
 		{
@@ -1776,7 +1778,7 @@ void DumpChangedMemory( int nThresh )
 void SetMemoryMark( )
 {
 	AUTO_LOCK( s_MemoryMutex );
-	for( int i =0 ; i < MEMALLOC_HASHSIZE; i++ )
+	for( int i =0 ; i < S1_MEMALLOC_HASHSIZE; i++ )
 	{
 		for( CLinuxMallocContext *p = s_ContextHash[i].m_pHead; p; p=p->m_pNext )
 		{

@@ -57,7 +57,7 @@
 
 	#endif
 
-#elif ( defined( __GNUC__ ) || defined( __clang__ ) ) && ( defined( __i386__ ) || defined( __x86_64__ ) )
+#elif ( defined( __GNUC__ ) || defined( __clang__ ) ) && defined( PLATFORM_INTEL )
 
 	inline void SetupFPUControlWord()
 	{

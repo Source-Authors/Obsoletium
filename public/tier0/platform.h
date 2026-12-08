@@ -6,9 +6,8 @@
 // dimhotepus: OS detection, platform type macros and PLATFORM_DIR are in os.h.
 #include "os.h"
 
-#ifndef __STDC_LIMIT_MACROS
-#define __STDC_LIMIT_MACROS
-#endif
+// dimhotepus: No __STDC_LIMIT_MACROS (reserved name): C++11 <cstdint> defines
+// INT*_MAX etc. unconditionally, the macro only mattered for C99 <stdint.h>.
 #include <cstdint>
 
 #include "wchartypes.h"

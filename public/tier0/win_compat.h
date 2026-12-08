@@ -39,9 +39,8 @@ using HWND = void *;
 // portability / compiler settings
 #if defined(_WIN32) && !defined(WINDED)
 
-#if defined(_M_IX86) && !defined(__i386__)
-#define __i386__	1
-#endif
+// dimhotepus: No more "#define __i386__ 1" for MSVC x86: __i386__ is reserved
+// for the implementation.  Test PLATFORM_X86_32 (tier0/arch.h) instead.
 
 #elif defined(POSIX)
 #if defined( OSX ) && defined( CARBON_WORKAROUND )

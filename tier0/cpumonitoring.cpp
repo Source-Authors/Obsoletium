@@ -138,7 +138,7 @@ struct SharedState
 constexpr unsigned kDelayLoops = 50000;
 constexpr unsigned kOpsPerLoop = 32;
 
-#if ( defined(__GNUC__) || defined(__clang__) ) && ( defined(__x86_64__) || defined(__i386__) )
+#if ( defined(__GNUC__) || defined(__clang__) ) && defined(PLATFORM_INTEL)
 
 #define S1_CPUMON_X2( s ) s s
 #define S1_CPUMON_X4( s ) S1_CPUMON_X2( s ) S1_CPUMON_X2( s )
@@ -159,7 +159,7 @@ void RunDelayLoop()
 		: "cc", "memory" );
 }
 
-#elif ( defined(__GNUC__) || defined(__clang__) ) && defined(__aarch64__)
+#elif ( defined(__GNUC__) || defined(__clang__) ) && defined(PLATFORM_ARM_64)
 
 #define S1_CPUMON_X2( s ) s s
 #define S1_CPUMON_X4( s ) S1_CPUMON_X2( s ) S1_CPUMON_X2( s )
