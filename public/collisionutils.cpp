@@ -2452,102 +2452,70 @@ bool IsRayIntersectingOBB( const Ray_t &ray, const Vector& org, const QAngle& an
 			org, angles, mins, maxs, 0.0f, &plane ) == false;
 	}
 
-	// NOTE: See the comments in ComputeSeparatingPlane to understand this math
+	// dimhotepus: Exact separating axis test for the swept box. Valve tested the OBB against the
+	// AABB around the whole sweep (exact only on the 3 world axes; looser on the OBB axes and the
+	// 9 edge axes) plus 3 of the 6 sweep axes, so it reported hits for boxes the sweep never
+	// touched. The swept AABB is a zonotope with generators X, Y, Z, delta; the OBB has b0, b1, b2.
+	// All candidate separating axes: faces X, Y, Z, b0..b2, X..Z x delta, and edge pairs
+	// (X..Z, delta) x b0..b2 = 21 axes. On axis L the sweep projects to an interval of radius
+	// sum |L_i| ext_i + |L.delta| / 2 around L.(start + delta / 2), the OBB to radius
+	// sum |L.b_k| h_k around L.center.
 
-	// First, compute the basis of box in the space of the ray
-	// NOTE: These basis place the origin at the centroid of each box!
-	matrix3x4_t	worldToBox1, box2ToWorld;
+	// NOTE: These basis place the origin at the centroid of the box!
+	matrix3x4_t box2ToWorld;
 	ComputeCenterMatrix( org, angles, mins, maxs, box2ToWorld );
 
-	// Find the center + extents of an AABB surrounding the ray
-	Vector vecRayCenter;
-	VectorMA( ray.m_Start, 0.5, ray.m_Delta, vecRayCenter );
-	vecRayCenter *= -1.0f;
-	SetIdentityMatrix( worldToBox1 );
-	MatrixSetColumn( vecRayCenter, 3, worldToBox1 );
+	Vector boxAxis[3], boxCenter;
+	MatrixGetColumn( box2ToWorld, 0, boxAxis[0] );
+	MatrixGetColumn( box2ToWorld, 1, boxAxis[1] );
+	MatrixGetColumn( box2ToWorld, 2, boxAxis[2] );
+	MatrixGetColumn( box2ToWorld, 3, boxCenter );
 
-	Vector box1Size;
-	box1Size.x = ray.m_Extents.x + FloatMakePositive( ray.m_Delta.x ) * 0.5f;
-	box1Size.y = ray.m_Extents.y + FloatMakePositive( ray.m_Delta.y ) * 0.5f;
-	box1Size.z = ray.m_Extents.z + FloatMakePositive( ray.m_Delta.z ) * 0.5f;
-
-	// Then compute the size of the box
 	Vector box2Size;
 	VectorSubtract( maxs, mins, box2Size );
 	box2Size *= 0.5f;
 
-	// Do an OBB test of the box with the AABB surrounding the ray
-	cplane_t plane;
-	if ( ComputeSeparatingPlane( worldToBox1, box2ToWorld, box1Size, box2Size, 0.0f, &plane ) )
-		return false;
+	const Vector &vecDelta = ray.m_Delta;
+	const Vector &vecExtents = ray.m_Extents;
+	const Vector vecCenterDelta = boxCenter - ( ray.m_Start + vecDelta * 0.5f );
 
-	// Now deal with the planes which are the cross products of the ray sweep direction vs box edges
-	Vector vecRayDirection = ray.m_Delta;
-	VectorNormalize( vecRayDirection );
+	const auto IsSeparatingAxis = [&]( const Vector &L )
+	{
+		const float sweepRadius =
+			FloatMakePositive( L.x ) * vecExtents.x + FloatMakePositive( L.y ) * vecExtents.y + FloatMakePositive( L.z ) * vecExtents.z +
+			0.5f * FloatMakePositive( DotProduct( L, vecDelta ) );
+		const float boxRadius =
+			FloatMakePositive( DotProduct( L, boxAxis[0] ) ) * box2Size.x +
+			FloatMakePositive( DotProduct( L, boxAxis[1] ) ) * box2Size.y +
+			FloatMakePositive( DotProduct( L, boxAxis[2] ) ) * box2Size.z;
+		return FloatMakePositive( DotProduct( L, vecCenterDelta ) ) > sweepRadius + boxRadius;
+	};
+	// Cross product axes of (nearly) parallel directions are skipped: they are ill-conditioned
+	// and their separation is already covered by the face axes. Skipping only adds hits.
+	const auto IsSeparatingCrossAxis = [&]( const Vector &a, const Vector &b )
+	{
+		const Vector L = a.Cross( b );
+		if ( L.LengthSqr() <= 1e-6f * a.LengthSqr() * b.LengthSqr() )
+			return false;
+		return IsSeparatingAxis( L );
+	};
 
-	// Need a vector between ray center vs box center measured in the space of the ray (world)
-	Vector vecCenterDelta;
-	vecCenterDelta.x = box2ToWorld[0][3] - ray.m_Start.x;
-	vecCenterDelta.y = box2ToWorld[1][3] - ray.m_Start.y;
-	vecCenterDelta.z = box2ToWorld[2][3] - ray.m_Start.z;
+	const Vector worldAxis[3] = { Vector( 1, 0, 0 ), Vector( 0, 1, 0 ), Vector( 0, 0, 1 ) };
+	for ( int i = 0; i < 3; ++i )
+	{
+		if ( IsSeparatingAxis( worldAxis[i] ) || IsSeparatingAxis( boxAxis[i] ) ||
+			 IsSeparatingCrossAxis( worldAxis[i], vecDelta ) || IsSeparatingCrossAxis( boxAxis[i], vecDelta ) )
+			return false;
+	}
+	for ( int i = 0; i < 3; ++i )
+	{
+		for ( int k = 0; k < 3; ++k )
+		{
+			if ( IsSeparatingCrossAxis( worldAxis[i], boxAxis[k] ) )
+				return false;
+		}
+	}
 
-	// Rotate the ray direction into the space of the OBB
-	Vector vecAbsRayDirBox2;
-	VectorIRotate( vecRayDirection, box2ToWorld, vecAbsRayDirBox2 );
-
-	// Make abs versions of the ray in world space + ray in box2 space
-	VectorAbs( vecAbsRayDirBox2, vecAbsRayDirBox2 );
-
-	// Now do the work for the planes which are perpendicular to the edges of the AABB
-	// and the sweep direction edges...
-
-	// In this example, the line to check is perpendicular to box edge x + ray delta
-	// we can compute this line by taking the cross-product:
-	//
-	// [  i  j  k ]
-	// [  1  0  0 ] = - dz j + dy k = l1
-	// [ dx dy dz ]
-
-	// Where dx, dy, dz is the ray delta (normalized)
-
-	// The projection of the box onto this line = the absolute dot product of the box size
-	// against the line, which =
-	// AbsDot( vecBoxHalfDiagonal, l1 ) = abs( -dz * vecBoxHalfDiagonal.y ) + abs( dy * vecBoxHalfDiagonal.z )
-
-	// Because the plane contains the sweep direction, the sweep will produce
-	// no extra projection onto the line normal to the plane. 
-	// Therefore all we need to do is project the ray extents onto this line also:
-	// AbsDot( ray.m_Extents, l1 ) = abs( -dz * ray.m_Extents.y ) + abs( dy * ray.m_Extents.z )
-
-	Vector vecPlaneNormal;
-
-	// box x x ray delta
-	CrossProduct( vecRayDirection, Vector( box2ToWorld[0][0], box2ToWorld[1][0], box2ToWorld[2][0] ), vecPlaneNormal );
-	float flCenterDeltaProjection = FloatMakePositive( DotProduct( vecPlaneNormal, vecCenterDelta ) );
-	float flBoxProjectionSum = 
-		vecAbsRayDirBox2.z * box2Size.y + vecAbsRayDirBox2.y * box2Size.z +
-		DotProductAbs( vecPlaneNormal, ray.m_Extents );
-	if ( flCenterDeltaProjection > flBoxProjectionSum )
-		return false;
-
-	// box y x ray delta
-	CrossProduct( vecRayDirection, Vector( box2ToWorld[0][1], box2ToWorld[1][1], box2ToWorld[2][1] ), vecPlaneNormal );
-	flCenterDeltaProjection = FloatMakePositive( DotProduct( vecPlaneNormal, vecCenterDelta ) );
-	flBoxProjectionSum = 
-		vecAbsRayDirBox2.z * box2Size.x + vecAbsRayDirBox2.x * box2Size.z +
-		DotProductAbs( vecPlaneNormal, ray.m_Extents );
-	if ( flCenterDeltaProjection > flBoxProjectionSum )
-		return false;
-
-	// box z x ray delta
-	CrossProduct( vecRayDirection, Vector( box2ToWorld[0][2], box2ToWorld[1][2], box2ToWorld[2][2] ), vecPlaneNormal );
-	flCenterDeltaProjection = FloatMakePositive( DotProduct( vecPlaneNormal, vecCenterDelta ) );
-	flBoxProjectionSum = 
-		vecAbsRayDirBox2.y * box2Size.x + vecAbsRayDirBox2.x * box2Size.y +
-		DotProductAbs( vecPlaneNormal, ray.m_Extents );
-	if ( flCenterDeltaProjection > flBoxProjectionSum )
-		return false;
-	
 	return true;
 }
 
