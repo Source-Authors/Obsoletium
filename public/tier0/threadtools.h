@@ -1282,7 +1282,7 @@ public:
 };
 
 // dimhotepus: int -> unsigned.
-inline unsigned ThreadWaitForEvents( int nEvents, CThreadEvent * const *pEvents, bool bWaitAll = true, unsigned timeout = TT_INFINITE )
+inline unsigned ThreadWaitForEvents( int nEvents, CThreadEvent * const *pEvents, [[maybe_unused]] bool bWaitAll = true, unsigned timeout = TT_INFINITE )
 {
 #ifdef POSIX
   Assert( nEvents == 1);
@@ -1954,7 +1954,7 @@ inline bool CThreadMutex::AssertOwnedByCurrentThread() const
 
 //---------------------------------------------------------
 
-inline void CThreadMutex::SetTrace(bool fTrace)
+inline void CThreadMutex::SetTrace([[maybe_unused]] bool fTrace)
 {
 }
 

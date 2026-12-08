@@ -177,7 +177,14 @@ using BOOL = int;
 #endif
 
 using qboolean = int;
+#ifdef _WIN32
 using ULONG = unsigned long;
+#else
+// dimhotepus: ULONG is a Win32 type and is 32-bit there. On LP64 POSIX
+// "unsigned long" is 64-bit, which both breaks Win32 semantics and clashes with
+// 7-Zip SDK's 7zTypes.h (typedef UInt32 ULONG) used by tier1 lzmaDecoder.
+using ULONG = uint32;
+#endif
 using byte = unsigned char;
 using word = unsigned short;
 

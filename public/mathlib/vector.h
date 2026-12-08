@@ -1153,10 +1153,10 @@ FORCEINLINE  IntVector4D& IntVector4D::operator/=(const IntVector4D& v)
 FORCEINLINE void IntVector4DMultiply( const IntVector4D& src, float fl, IntVector4D& res )
 {
 	Assert( IsFinite(fl) );
-	res.x = static_cast<const int>(src.x * fl); //-V2003
-	res.y = static_cast<const int>(src.y * fl); //-V2003
-	res.z = static_cast<const int>(src.z * fl); //-V2003
-	res.w = static_cast<const int>(src.w * fl); //-V2003
+	res.x = static_cast<int>(src.x * fl); //-V2003
+	res.y = static_cast<int>(src.y * fl); //-V2003
+	res.z = static_cast<int>(src.z * fl); //-V2003
+	res.w = static_cast<int>(src.w * fl); //-V2003
 }
 
 FORCEINLINE IntVector4D IntVector4D::operator*(float fl) const

@@ -55,6 +55,7 @@
 // dimhotepus: Add type-safe interface.
 #define stackallocT( type_, _size )		static_cast<type_*>( stackalloc( sizeof(type_) * (_size) ) )
 
-#define  stackfree( _p )			0
+// dimhotepus: Was "0", a no-effect expression statement (-Wunused-value).
+#define  stackfree( _p )			((void)0)
 
 #endif  // !SE_PUBLIC_TIER0_STACKALLOC_H_

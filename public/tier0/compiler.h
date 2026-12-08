@@ -144,10 +144,11 @@
   _Pragma("GCC diagnostic push")              \
       _Pragma("GCC diagnostic ignored \"-Wunknown-warning-option\"")
 #else
+// dimhotepus: _Pragma takes a single string literal, GCC rejects the
+// previous "..." "..." concatenation, so every GCC user failed to compile.
 #define SE_GCC_BEGIN_WARNING_OVERRIDE_SCOPE() \
-  _Pragma("GCC diagnostic push") _Pragma(     \
-      "GCC diagnostic ignored "               \
-      "\"-Wpragmas\"")
+  _Pragma("GCC diagnostic push")              \
+      _Pragma("GCC diagnostic ignored \"-Wpragmas\"")
 #endif
 
 /*

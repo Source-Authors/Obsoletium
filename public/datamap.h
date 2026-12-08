@@ -110,7 +110,10 @@ DECLARE_FIELD_SIZE( FIELD_SOUNDNAME,	sizeof(const char*))
 DECLARE_FIELD_SIZE( FIELD_INPUT,		sizeof(int *))
 #ifdef POSIX
 // pointer to members under gnuc are 8-16bytes if you have a virtual func
-DECLARE_FIELD_SIZE( FIELD_FUNCTION,		sizeof( 2 * sizeof(void*) )
+// dimhotepus: Was "sizeof( 2 * sizeof(void*) )" with an unbalanced paren, so
+// POSIX never compiled; and even balanced it yields sizeof(size_t), not the
+// Itanium ABI pointer-to-member-function size (2 pointers).
+DECLARE_FIELD_SIZE( FIELD_FUNCTION,		2 * sizeof(void*) )
 #else
 DECLARE_FIELD_SIZE( FIELD_FUNCTION,		sizeof(int *))
 #endif

@@ -125,15 +125,15 @@ inline void ETWRenderFrameMark( bool  ) {}
 inline void ETWSimFrameMark( bool  ) {}
 inline int ETWGetRenderFrameNumber() { return 0; }
 
-inline void ETWMouseDown( int nWhichButton, int nX, int nY ) {}
-inline void ETWMouseUp( int nWhichButton, int nX, int nY ) {}
-inline void ETWMouseMove( int nX, int nY ) {}
-inline void ETWMouseWheel( int nWheelDelta, int nX, int nY ) {}
-inline void ETWKeyDown( int nScanCode, int nVirtualCode, const char *pChar ) {}
+inline void ETWMouseDown( [[maybe_unused]] int nWhichButton, [[maybe_unused]] int nX, [[maybe_unused]] int nY ) {}
+inline void ETWMouseUp( [[maybe_unused]] int nWhichButton, [[maybe_unused]] int nX, [[maybe_unused]] int nY ) {}
+inline void ETWMouseMove( [[maybe_unused]] int nX, [[maybe_unused]] int nY ) {}
+inline void ETWMouseWheel( [[maybe_unused]] int nWheelDelta, [[maybe_unused]] int nX, [[maybe_unused]] int nY ) {}
+inline void ETWKeyDown( [[maybe_unused]] int nScanCode, [[maybe_unused]] int nVirtualCode, [[maybe_unused]] const char *pChar ) {}
 
-inline void ETWSendPacket( const char *pTo, int nWireSize, int nOutSequenceNR, int nOutSequenceNrAck ) {}
+inline void ETWSendPacket( [[maybe_unused]] const char *pTo, [[maybe_unused]] int nWireSize, [[maybe_unused]] int nOutSequenceNR, [[maybe_unused]] int nOutSequenceNrAck ) {}
 inline void ETWThrottled() {}
-inline void ETWReadPacket( const char *pFrom, int nWireSize, int nInSequenceNR, int nOutSequenceNRAck ) {}
+inline void ETWReadPacket( [[maybe_unused]] const char *pFrom, [[maybe_unused]] int nWireSize, [[maybe_unused]] int nInSequenceNR, [[maybe_unused]] int nOutSequenceNRAck ) {}
 
 // This class calls the ETW Begin and End functions in order to insert a
 // pair of events to bracket some work.

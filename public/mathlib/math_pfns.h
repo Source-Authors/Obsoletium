@@ -8,142 +8,45 @@
 #define SE_PUBLIC_MATHLIB_MATH_PFNS_H_
 
 #include <DirectXMath.h>
-#include <intrin.h>
+// dimhotepus: <intrin.h> is MSVC-only. DirectXMath already pulls in the right
+// intrinsic headers for the target (SSE/NEON/none), so nothing else is needed.
 
 namespace details
 {
 
-// sse2neon is freely redistributable under the MIT License.
-//
-// Copyright (c) 2015-2024 SSE2NEON Contributors.
-//
-// Compute the square root of packed single-precision (32-bit) floating-point
-// elements in a, and store the results in dst.
-// Due to ARMv7-A NEON's lack of a precise square root intrinsic, we implement
-// square root by multiplying input in with its reciprocal square root before
-// using the Newton-Raphson method to approximate the results.
-// https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html#text=_mm_sqrt_ps
-[[nodiscard]] inline DirectX::XMVECTOR XM_CALLCONV SSE_Sqrt_PS( DirectX::XMVECTOR in )
+// dimhotepus: Previous NEON path used sse2neon helpers (vreinterpretq_m128_f32
+// etc.) which are never defined, and the no-intrinsics path used MSVC-only
+// __m128::m128_f32. Neither compiled on arm64 / RISC-V. Use DirectXMath's own
+// portable primitives instead: they map to _mm_sqrt_ps / _mm_rsqrt_ps on SSE,
+// vsqrtq_f32 / vrsqrteq_f32 on NEON and sqrtf on scalar targets.
+[[nodiscard]] inline DirectX::XMVECTOR XM_CALLCONV SSE_Sqrt_PS( DirectX::FXMVECTOR in )
 {
-#if defined(_XM_ARM_NEON_INTRINSICS_)
-#if (defined(__aarch64__) || defined(_M_ARM64)) && !SSE2NEON_PRECISE_SQRT
-  return vreinterpretq_m128_f32(vsqrtq_f32(vreinterpretq_f32_m128(in)));
+	return DirectX::XMVectorSqrt( in );
+}
+
+// Square root of x lane, y/z/w copied from in.
+[[nodiscard]] inline DirectX::XMVECTOR XM_CALLCONV SSE_Sqrt_SS( DirectX::FXMVECTOR in )
+{
+#if defined(_XM_SSE_INTRINSICS_)
+	return _mm_sqrt_ss( in );
 #else
-  float32x4_t recip = vrsqrteq_f32(vreinterpretq_f32_m128(in));
-
-  // Test for vrsqrteq_f32(0) -> positive infinity case.
-  // Change to zero, so that s * 1/sqrt(s) result is zero too.
-  const uint32x4_t pos_inf = vdupq_n_u32(0x7F800000);
-  const uint32x4_t div_by_zero =
-	  vceqq_u32(pos_inf, vreinterpretq_u32_f32(recip));
-  recip = vreinterpretq_f32_u32(
-	  vandq_u32(vmvnq_u32(div_by_zero), vreinterpretq_u32_f32(recip)));
-
-  recip = vmulq_f32(
-	  vrsqrtsq_f32(vmulq_f32(recip, recip), vreinterpretq_f32_m128(in)), recip);
-  // Additional Netwon-Raphson iteration for accuracy
-  recip = vmulq_f32(
-	  vrsqrtsq_f32(vmulq_f32(recip, recip), vreinterpretq_f32_m128(in)), recip);
-
-  // sqrt(s) = s * 1/sqrt(s)
-  return vreinterpretq_m128_f32(vmulq_f32(vreinterpretq_f32_m128(in), recip));
-#endif
-#elif defined(_XM_SSE_INTRINSICS_)
-	return _mm_sqrt_ps(in);
-#else
-	return
-	{
-		sqrtf(in.m128_f32[0]),
-		sqrtf(in.m128_f32[1]),
-		sqrtf(in.m128_f32[2]),
-		sqrtf(in.m128_f32[3])
-	};
+	return DirectX::XMVectorSelect( in, DirectX::XMVectorSqrt( in ), DirectX::g_XMSelect1000 );
 #endif
 }
 
-// sse2neon is freely redistributable under the MIT License.
-//
-// Copyright (c) 2015-2024 SSE2NEON Contributors.
-//
-// Compute the square root of the lower single-precision (32-bit) floating-point
-// element in a, store the result in the lower element of dst, and copy the
-// upper 3 packed elements from a to the upper elements of dst.
-// https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html#text=_mm_sqrt_ss
-[[nodiscard]] inline DirectX::XMVECTOR XM_CALLCONV SSE_Sqrt_SS( DirectX::XMVECTOR in )
+// Approximate reciprocal square root of all lanes.
+[[nodiscard]] inline DirectX::XMVECTOR XM_CALLCONV SSE_RSqrt_PS( DirectX::FXMVECTOR in )
 {
-#if defined(_XM_ARM_NEON_INTRINSICS_)
-	float32_t value = vgetq_lane_f32(vreinterpretq_f32_m128(SSE_Sqrt_PS(in)), 0);
-	return vreinterpretq_m128_f32(
-		vsetq_lane_f32(value, vreinterpretq_f32_m128(in), 0));
-#elif defined(_XM_SSE_INTRINSICS_)
-	return _mm_sqrt_ss(in);
-#else
-	return
-	{
-		sqrtf( in.m128_f32[0] ),
-		in.m128_f32[1],
-		in.m128_f32[2],
-		in.m128_f32[3]
-	};
-#endif
+	return DirectX::XMVectorReciprocalSqrtEst( in );
 }
 
-// sse2neon is freely redistributable under the MIT License.
-//
-// Copyright (c) 2015-2024 SSE2NEON Contributors.
-//
-// Compute the approximate reciprocal square root of packed single-precision
-// (32-bit) floating-point elements in a, and store the results in dst. The
-// maximum relative error for this approximation is less than 1.5*2^-12.
-// https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html#text=_mm_rsqrt_ps
-[[nodiscard]] inline DirectX::XMVECTOR XM_CALLCONV SSE_RSqrt_PS( DirectX::XMVECTOR in )
+// Approximate reciprocal square root of x lane, y/z/w copied from in.
+[[nodiscard]] inline DirectX::XMVECTOR XM_CALLCONV SSE_RSqrt_SS( DirectX::FXMVECTOR in )
 {
-#if defined(_XM_ARM_NEON_INTRINSICS_)
-	float32x4_t out = vrsqrteq_f32(vreinterpretq_f32_m128(in));
-#if SSE2NEON_PRECISE_SQRT
-	// Additional Netwon-Raphson iteration for accuracy
-	out = vmulq_f32(
-		out, vrsqrtsq_f32(vmulq_f32(vreinterpretq_f32_m128(in), out), out));
-	out = vmulq_f32(
-		out, vrsqrtsq_f32(vmulq_f32(vreinterpretq_f32_m128(in), out), out));
-#endif
-	return vreinterpretq_m128_f32(out);
-#elif defined(_XM_SSE_INTRINSICS_)
-	return _mm_rsqrt_ps(in);
+#if defined(_XM_SSE_INTRINSICS_)
+	return _mm_rsqrt_ss( in );
 #else
-	return
-	{
-		1.0f / ::sqrtf( in.m128_f32[0] ),
-		1.0f / ::sqrtf( in.m128_f32[1] ),
-		1.0f / ::sqrtf( in.m128_f32[2] ),
-		1.0f / ::sqrtf( in.m128_f32[3] )
-	};
-#endif
-}
-
-// sse2neon is freely redistributable under the MIT License.
-//
-// Copyright (c) 2015-2024 SSE2NEON Contributors.
-//
-// Compute the approximate reciprocal square root of the lower single-precision
-// (32-bit) floating-point element in a, store the result in the lower element
-// of dst, and copy the upper 3 packed elements from a to the upper elements of
-// dst.
-// https://www.intel.com/content/www/us/en/docs/intrinsics-guide/index.html#text=_mm_rsqrt_ss
-[[nodiscard]] inline DirectX::XMVECTOR XM_CALLCONV SSE_RSqrt_SS( DirectX::XMVECTOR in )
-{
-#if defined(_XM_ARM_NEON_INTRINSICS_)
-	return vsetq_lane_f32(vgetq_lane_f32(SSE_RSqrt_PS(in), 0), in, 0);
-#elif defined(_XM_SSE_INTRINSICS_)
-	return _mm_rsqrt_ss(in);
-#else
-	return
-	{
-		1.0f / ::sqrtf( in.m128_f32[0] ),
-		in.m128_f32[1],
-		in.m128_f32[2],
-		in.m128_f32[3]
-	};
+	return DirectX::XMVectorSelect( in, DirectX::XMVectorReciprocalSqrtEst( in ), DirectX::g_XMSelect1000 );
 #endif
 }
 
@@ -152,8 +55,10 @@ namespace details
 	return DirectX::XMVectorGetX( SSE_Sqrt_SS( DirectX::XMLoadFloat( &x ) ) ); //-V2002
 }
 
-inline const DirectX::XMVECTOR  f3  = DirectX::XMVectorSet( 3.0f, 0.0f, 0.0f, 0.0f );  // 3 as SSE value
-inline const DirectX::XMVECTOR  f05 = DirectX::XMVectorSet( 0.5f, 0.0f, 0.0f, 0.0f );  // 0.5 as SSE value
+// dimhotepus: Constant-initialized instead of XMVectorSet() at dynamic-init
+// time: no static init order dependency, no per-TU initializer.
+inline constexpr DirectX::XMVECTORF32 f3  = { { { 3.0f, 0.0f, 0.0f, 0.0f } } };  // 3 as SSE value
+inline constexpr DirectX::XMVECTORF32 f05 = { { { 0.5f, 0.0f, 0.0f, 0.0f } } };  // 0.5 as SSE value
 
 // Intel / Kipps SSE RSqrt.  Significantly faster than above.
 [[nodiscard]] inline float SSE_RSqrtAccurate(float a)
