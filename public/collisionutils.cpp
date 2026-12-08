@@ -572,14 +572,20 @@ bool IntersectRayWithSphere( const Vector &vecRayOrigin, const Vector &vecRayDel
 // NOTE: cone sine/cosine are the half angle of the cone
 bool IsSphereIntersectingCone( const Vector &sphereCenter, float sphereRadius, const Vector &coneOrigin, const Vector &coneNormal, float coneSine, float coneCosine )
 {
-	Vector backCenter = coneOrigin - (sphereRadius / coneSine) * coneNormal;
-	Vector delta = sphereCenter - backCenter;
-	float deltaLen = delta.Length();
-	if ( DotProduct(coneNormal, delta) >= deltaLen*coneCosine )
+	// dimhotepus: Valve moved the apex back by sphereRadius / coneSine and tested the center
+	// against that cone: n.(c - back) >= |c - back| * cos. With d = c - origin, axial
+	// a = n.d and radial p = |d - a n| that is exactly
+	//     a * sin + sphereRadius >= p * cos
+	// (the angle of (a + r / sin, p) from the axis is <= the half angle), so no division by
+	// coneSine: a zero angle cone (a half line) no longer divides by zero and gives the correct
+	// limit (|p| <= r, plus the apex test below). One sqrt fewer, too.
+	Vector delta = sphereCenter - coneOrigin;
+	const float axial = DotProduct( coneNormal, delta );
+	const float radial = ( delta - coneNormal * axial ).Length();
+	if ( axial * coneSine + sphereRadius >= radial * coneCosine )
 	{
-		delta = sphereCenter - coneOrigin;
-		deltaLen = delta.Length();
-		if ( -DotProduct(coneNormal, delta) >= deltaLen * coneSine )
+		const float deltaLen = delta.Length();
+		if ( -axial >= deltaLen * coneSine )
 		{
 			return ( deltaLen <= sphereRadius ) ? true : false;
 		}
