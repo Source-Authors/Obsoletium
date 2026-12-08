@@ -10,10 +10,12 @@
 #ifndef UTLBUFFER_H
 #define UTLBUFFER_H
 
+#include <type_traits>
 #include "utlmemory.h"
 #include "byteswap.h"
 
 #include <cstdarg>
+#include <cstring>
 #include <cinttypes>
 
 
@@ -131,6 +133,13 @@ public:
 
 	// Constructors for growable + external buffers for serialization/unserialization
 	CUtlBuffer( intp growSize = 0, intp initSize = 0, int nFlags = 0 );
+	// dimhotepus: With intp sizes, the classic CUtlBuffer( 0, 0, TEXT_BUFFER )
+	// was ambiguous with the external-buffer constructor below (literal 0
+	// converts to intp and to const void * equally well). Exact-int overload,
+	// constrained so other integer types resolve exactly as before.
+	template <typename TIntSize, std::enable_if_t<std::is_same_v<TIntSize, int>, int> = 0>
+	CUtlBuffer( TIntSize growSize, intp initSize = 0, int nFlags = 0 )
+		: CUtlBuffer( static_cast<intp>( growSize ), initSize, nFlags ) {}
 	CUtlBuffer( const void* pBuffer, intp size, int nFlags = 0 );
 	// This one isn't actually defined so that we catch contructors that are trying to pass a bool in as the third param.
 	CUtlBuffer( const void *pBuffer, intp size, bool crap ) = delete;
@@ -641,13 +650,32 @@ inline void CUtlBuffer::GetObject( T *dest )
 {
 	if ( CheckGet( sizeof(T) ) )
 	{
-		if ( !m_Byteswap.IsSwappingBytes() || ( sizeof( T ) == 1 ) )
+		// dimhotepus: Buffer offsets are arbitrary, *(const T *) was a misaligned
+		// (UB, traps on some ARM / RISC-V) and aliasing-violating read. memcpy is
+		// the same single load where unaligned access is allowed.
+		if constexpr ( std::is_trivially_copyable_v<T> )
 		{
-			*dest = *(const T *)PeekGet();
+			if ( !m_Byteswap.IsSwappingBytes() || ( sizeof( T ) == 1 ) )
+			{
+				memcpy( dest, PeekGet(), sizeof(T) );
+			}
+			else
+			{
+				T tmp;
+				memcpy( &tmp, PeekGet(), sizeof(T) );
+				m_Byteswap.SwapFieldsToTargetEndian<T>( dest, &tmp );
+			}
 		}
 		else
 		{
-			m_Byteswap.SwapFieldsToTargetEndian<T>( dest, (const T*)PeekGet() );
+			if ( !m_Byteswap.IsSwappingBytes() || ( sizeof( T ) == 1 ) )
+			{
+				*dest = *(const T *)PeekGet();
+			}
+			else
+			{
+				m_Byteswap.SwapFieldsToTargetEndian<T>( dest, (const T*)PeekGet() );
+			}
 		}
 		m_Get += sizeof(T);	
 	}
@@ -673,13 +701,11 @@ inline void CUtlBuffer::GetTypeBin( T &dest )
 {
 	if ( CheckGet( sizeof(T) ) )
 	{
-		if ( !m_Byteswap.IsSwappingBytes() || ( sizeof( T ) == 1 ) )
+		// dimhotepus: memcpy instead of misaligned *(const T *) read.
+		memcpy( &dest, PeekGet(), sizeof(T) );
+		if ( m_Byteswap.IsSwappingBytes() && ( sizeof( T ) != 1 ) )
 		{
-			dest = *static_cast<const T *>( PeekGet() );
-		}
-		else
-		{
-			m_Byteswap.SwapBufferToTargetEndian<T>( &dest, static_cast<const T*>( PeekGet() ) );
+			m_Byteswap.SwapBufferToTargetEndian<T>( &dest, &dest );
 		}
 		m_Get += sizeof(T);
 	}
@@ -694,9 +720,8 @@ inline void CUtlBuffer::GetTypeBin< float >( float &dest )
 {
 	if ( CheckGet( sizeof( float ) ) )
 	{
-		auto pData = (uintptr_t)PeekGet();
-		// aligned read
-		dest = *(float *)pData;
+		// dimhotepus: Was a misaligned *(float *) read (comment claimed aligned).
+		memcpy( &dest, PeekGet(), sizeof( float ) );
 
 		if ( m_Byteswap.IsSwappingBytes() )
 		{
@@ -734,21 +759,24 @@ inline char CUtlBuffer::GetChar( )
 inline unsigned char CUtlBuffer::GetUnsignedChar( )
 {
 	unsigned char c;
-	GetType( c, "%u" );
+	// dimhotepus: %u stored unsigned int into 1 byte (stack overwrite). Use %hhu.
+	GetType( c, "%hhu" );
 	return c;
 }
 
 inline short CUtlBuffer::GetShort( )
 {
 	short s;
-	GetType( s, "%d" );
+	// dimhotepus: %d stored int into 2 bytes (stack overwrite). Use %hd.
+	GetType( s, "%hd" );
 	return s;
 }
 
 inline unsigned short CUtlBuffer::GetUnsignedShort( )
 {
 	unsigned short s;
-	GetType( s, "%u" );
+	// dimhotepus: %u stored unsigned int into 2 bytes (stack overwrite). Use %hu.
+	GetType( s, "%hu" );
 	return s;
 }
 
@@ -798,7 +826,8 @@ inline float CUtlBuffer::GetFloat( )
 inline double CUtlBuffer::GetDouble( )
 {
 	double d;
-	GetType( d, "%f" );
+	// dimhotepus: %f stored float into double (garbage). Use %lf.
+	GetType( d, "%lf" );
 	return d;
 }
 
@@ -869,13 +898,30 @@ inline void CUtlBuffer::PutObject( T *src )
 {
 	if ( CheckPut( sizeof(T) ) )
 	{
-		if ( !m_Byteswap.IsSwappingBytes() || ( sizeof( T ) == 1 ) )
+		// dimhotepus: memcpy instead of misaligned *(T *) store.
+		if constexpr ( std::is_trivially_copyable_v<T> )
 		{
-			*(T *)PeekPut() = *src;
+			if ( !m_Byteswap.IsSwappingBytes() || ( sizeof( T ) == 1 ) )
+			{
+				memcpy( PeekPut(), src, sizeof(T) );
+			}
+			else
+			{
+				T tmp;
+				m_Byteswap.SwapFieldsToTargetEndian<T>( &tmp, src );
+				memcpy( PeekPut(), &tmp, sizeof(T) );
+			}
 		}
 		else
 		{
-			m_Byteswap.SwapFieldsToTargetEndian<T>( (T*)PeekPut(), src );
+			if ( !m_Byteswap.IsSwappingBytes() || ( sizeof( T ) == 1 ) )
+			{
+				*(T *)PeekPut() = *src;
+			}
+			else
+			{
+				m_Byteswap.SwapFieldsToTargetEndian<T>( (T*)PeekPut(), src );
+			}
 		}
 		m_Put += sizeof(T);
 		AddNullTermination();
@@ -898,14 +944,12 @@ inline void CUtlBuffer::PutTypeBin( T src )
 {
 	if ( CheckPut( sizeof(T) ) )
 	{
-		if ( !m_Byteswap.IsSwappingBytes() || ( sizeof( T ) == 1 ) )
+		// dimhotepus: memcpy instead of misaligned *(T *) store.
+		if ( m_Byteswap.IsSwappingBytes() && ( sizeof( T ) != 1 ) )
 		{
-			*static_cast<T*>( PeekPut() ) = src;
+			m_Byteswap.SwapBufferToTargetEndian<T>( &src, &src );
 		}
-		else
-		{
-			m_Byteswap.SwapBufferToTargetEndian<T>( static_cast<T*>( PeekPut() ), &src );
-		}
+		memcpy( PeekPut(), &src, sizeof(T) );
 		m_Put += sizeof(T);
 		AddNullTermination();
 	}

@@ -659,7 +659,9 @@ void CUtlBuffer::GetStringInternal( OUT_Z_CAP(maxLenInChars) char *pString, size
 	// Read the terminating NULL in binary formats
 	if ( !IsText() )
 	{
-		VerifyEquals( GetChar(), 0 );
+		// dimhotepus: Release VerifyEquals discards [[nodiscard]] GetChar result.
+		[[maybe_unused]] const char cTerminator = GetChar();
+		Assert( cTerminator == 0 );
 	}
 }
 
@@ -916,18 +918,45 @@ void CUtlBuffer::SeekGet( SeekType_t type, intp offset )
 //-----------------------------------------------------------------------------
 // Parse...
 //-----------------------------------------------------------------------------
+// dimhotepus: Rewritten. Old parser
+//   * treated 'h' / 'l' as a finished conversion (++numScanned, modifiers reset), so "%lld" / "%hd" never worked
+//     and following 'd' was matched as a literal;
+//   * ran strtol & co directly on buffer memory which is not NUL-terminated (out of bounds read);
+//   * asserted on field widths ("%15s") and ignored them for %s (overflow of caller buffer up to 256 chars).
+// Now width, hh/h/l/ll modifiers and %% are supported, numbers are parsed from a bounded NUL-terminated copy.
+namespace
+{
+
+// Max chars of a single numeric field. Was the same 128 limit before.
+constexpr intp kMaxScanfNumberChars = 128;
+
+}  // namespace
+
 intp CUtlBuffer::VaScanf( const char* pFmt, va_list list )
 {
 	Assert( pFmt );
 	if ( m_Error || !IsText() )
 		return 0;
-	
+
+	// Copies at most nMaxChars from get position into NUL-terminated pOut.
+	const auto PeekNumber = [this]( char (&pOut)[kMaxScanfNumberChars + 1], intp nMaxChars ) -> bool
+	{
+		intp nLength = nMaxChars > 0 && nMaxChars < kMaxScanfNumberChars ? nMaxChars : kMaxScanfNumberChars;
+		if ( !CheckArbitraryPeekGet( 0, nLength ) )
+			return false;
+
+		const void *pData = PeekGet( nLength, 0 );
+		if ( !pData )
+			return false;
+
+		memcpy( pOut, pData, static_cast<size_t>( nLength ) );
+		pOut[nLength] = '\0';
+		return true;
+	};
+
 	intp numScanned = 0;
-	intp nLength;
-	unsigned char shortModifier = 0, longModifier = 0;
 	char c;
-	char* pEnd;
-	while ( (c = *pFmt++) )
+	while ( (c = *pFmt++) != '\0' )
 	{
 		// Stop if we hit the end of the buffer
 		if ( m_Get >= TellMaxPut() )
@@ -936,365 +965,195 @@ intp CUtlBuffer::VaScanf( const char* pFmt, va_list list )
 			break;
 		}
 
-		switch (c)
+		if ( c == ' ' )
 		{
-		case ' ':
 			// eat all whitespace
 			EatWhiteSpace();
-			break;
-
-		case '%':
-			{
-				// Conversion character... try to convert baby!
-				char type = *pFmt++;
-				if (type == 0)
-					return numScanned;
-
-				switch(type)
-				{
-				case 'c':
-					{
-						char* ch = va_arg( list, char * );
-
-						if ( shortModifier != 0 || longModifier != 0 )
-						{
-							AssertMsg( 0, "%s has unexpected modifier.", pFmt );
-							*ch = 0;
-							return numScanned;
-						}
-
-						if ( CheckPeekGet( 0, sizeof(char) ) )
-						{
-							*ch = *(const char*)PeekGet();
-							++m_Get;
-						}
-						else
-						{
-							*ch = 0;
-							return numScanned;
-						}
-					}
-				break;
-
-				case 'i':
-				case 'd':
-					{
-						if ( shortModifier == 0 && longModifier == 0 )
-						{
-							int* i = va_arg( list, int * );
-
-							// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-							nLength = 128;
-							if ( !CheckArbitraryPeekGet( 0, nLength ) )
-							{
-								*i = 0;
-								return numScanned;
-							}
-
-							*i = (int)strtol( (const char*)PeekGet(), &pEnd, 10 );
-							intp nBytesRead = pEnd - (const char*)PeekGet();
-							if ( nBytesRead == 0 )
-								return numScanned;
-							m_Get += nBytesRead;
-						}
-						else
-						{
-							if ( shortModifier == 1 )
-							{
-								short* i = va_arg( list, short * );
-
-								// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-								nLength = 128;
-								if ( !CheckArbitraryPeekGet( 0, nLength ) )
-								{
-									*i = 0;
-									return numScanned;
-								}
-
-								*i = (short)strtol( (const char*)PeekGet(), &pEnd, 10 );
-								intp nBytesRead = pEnd - (const char*)PeekGet();
-								if ( nBytesRead == 0 )
-									return numScanned;
-								m_Get += nBytesRead;
-							}
-							else if ( shortModifier == 2 )
-							{
-								signed char* i = va_arg( list, signed char * );
-
-								// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-								nLength = 128;
-								if ( !CheckArbitraryPeekGet( 0, nLength ) )
-								{
-									*i = 0;
-									return numScanned;
-								}
-
-								*i = (signed char)strtol( (const char*)PeekGet(), &pEnd, 10 );
-								intp nBytesRead = pEnd - (const char*)PeekGet();
-								if ( nBytesRead == 0 )
-									return numScanned;
-								m_Get += nBytesRead;
-							}
-							else if ( longModifier == 1 )
-							{
-								long* i = va_arg( list, long * );
-
-								// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-								nLength = 128;
-								if ( !CheckArbitraryPeekGet( 0, nLength ) )
-								{
-									*i = 0;
-									return numScanned;
-								}
-
-								*i = strtol( (const char*)PeekGet(), &pEnd, 10 );
-								intp nBytesRead = pEnd - (const char*)PeekGet();
-								if ( nBytesRead == 0 )
-									return numScanned;
-								m_Get += nBytesRead;
-							}
-							else if ( longModifier == 2 )
-							{
-								long long *i = va_arg( list, long long * );
-
-								// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-								nLength = 128;
-								if ( !CheckArbitraryPeekGet( 0, nLength ) )
-								{
-									*i = 0;
-									return numScanned;
-								}
-
-								*i = strtoll( (const char*)PeekGet(), &pEnd, 10 );
-								intp nBytesRead = pEnd - (const char*)PeekGet();
-								if ( nBytesRead == 0 )
-									return numScanned;
-								m_Get += nBytesRead;
-							}
-						}
-					}
-					break;
-
-				case 'h':
-				{
-					++shortModifier;
-
-					AssertMsg( shortModifier <= 2, "%s has more than 2 short modifiers.", pFmt );
-
-					if ( shortModifier > 2 )
-					{
-						return numScanned;
-					}
-				}
-				break;
-
-				case 'l':
-					{
-						++longModifier;
-
-						AssertMsg( longModifier <= 2, "%s has more than 2 long modifiers.", pFmt );
-
-						if ( longModifier > 2 )
-						{
-							return numScanned;
-						}
-					}
-					break;
-				
-				case 'x':
-				case 'u':
-					{
-						const int base = type == 'x' ? 16 : 10;
-
-						if ( shortModifier == 0 && longModifier == 0 )
-						{
-							unsigned int* i = va_arg( list, unsigned int * );
-
-							// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-							nLength = 128;
-							if ( !CheckArbitraryPeekGet( 0, nLength ) )
-							{
-								*i = 0;
-								return numScanned;
-							}
-
-							*i = (unsigned int)strtoul( (const char*)PeekGet(), &pEnd, base );
-							intp nBytesRead = pEnd - (const char*)PeekGet();
-							if ( nBytesRead == 0 )
-								return numScanned;
-							m_Get += nBytesRead;
-						}
-						else
-						{
-							if ( shortModifier == 1 )
-							{
-								unsigned short* i = va_arg( list, unsigned short * );
-
-								// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-								nLength = 128;
-								if ( !CheckArbitraryPeekGet( 0, nLength ) )
-								{
-									*i = 0;
-									return numScanned;
-								}
-
-								*i = (unsigned short)strtoul( (const char*)PeekGet(), &pEnd, base );
-								intp nBytesRead = pEnd - (const char*)PeekGet();
-								if ( nBytesRead == 0 )
-									return numScanned;
-								m_Get += nBytesRead;
-							}
-							else if ( shortModifier == 2 )
-							{
-								unsigned char* i = va_arg( list, unsigned char * );
-
-								// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-								nLength = 128;
-								if ( !CheckArbitraryPeekGet( 0, nLength ) )
-								{
-									*i = 0;
-									return numScanned;
-								}
-
-								*i = (unsigned char)strtoul( (const char*)PeekGet(), &pEnd, base );
-								intp nBytesRead = pEnd - (const char*)PeekGet();
-								if ( nBytesRead == 0 )
-									return numScanned;
-								m_Get += nBytesRead;
-							}
-							else if ( longModifier == 1 )
-							{
-								unsigned long* i = va_arg( list, unsigned long * );
-
-								// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-								nLength = 128;
-								if ( !CheckArbitraryPeekGet( 0, nLength ) )
-								{
-									*i = 0;
-									return numScanned;
-								}
-
-								*i = strtoul( (const char*)PeekGet(), &pEnd, base );
-								intp nBytesRead = pEnd - (const char*)PeekGet();
-								if ( nBytesRead == 0 )
-									return numScanned;
-								m_Get += nBytesRead;
-							}
-							else if ( longModifier == 2 )
-							{
-								unsigned long long *i = va_arg( list, unsigned long long * );
-
-								// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-								nLength = 128;
-								if ( !CheckArbitraryPeekGet( 0, nLength ) )
-								{
-									*i = 0;
-									return numScanned;
-								}
-
-								*i = strtoull( (const char*)PeekGet(), &pEnd, base );
-								intp nBytesRead = pEnd - (const char*)PeekGet();
-								if ( nBytesRead == 0 )
-									return numScanned;
-								m_Get += nBytesRead;
-							}
-						}
-					}
-					break;
-					
-				case 'f':
-					{
-						if ( shortModifier != 0 || (longModifier != 0 && longModifier != 1) )
-						{
-							AssertMsg( 0, "%s has unexpected modifier.", pFmt );
-
-							char* ch = va_arg( list, char * );
-							*ch = 0;
-							return numScanned;
-						}
-
-						if ( longModifier == 0 )
-						{
-							float* f = va_arg( list, float *);
-
-							// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-							nLength = 128;
-							if ( !CheckArbitraryPeekGet( 0, nLength ) )
-							{
-								*f = 0.0f;
-								return numScanned;
-							}
-
-							*f = strtof( (const char*)PeekGet(), &pEnd );
-							intp nBytesRead = pEnd - (const char*)PeekGet();
-							if ( nBytesRead == 0 )
-								return numScanned;
-							m_Get += nBytesRead;
-						}
-						else
-						{
-							double* f = va_arg( list, double *);
-
-							// NOTE: This is not bullet-proof; it assumes numbers are < 128 characters
-							nLength = 128;
-							if ( !CheckArbitraryPeekGet( 0, nLength ) )
-							{
-								*f = 0.0f;
-								return numScanned;
-							}
-
-							*f = strtod( (const char*)PeekGet(), &pEnd );
-							intp nBytesRead = pEnd - (const char*)PeekGet();
-							if ( nBytesRead == 0 )
-								return numScanned;
-							m_Get += nBytesRead;
-						}
-					}
-					break;
-					
-				case 's':
-					{
-						if ( shortModifier != 0 || longModifier != 0 )
-						{
-							AssertMsg( 0, "%s has unexpected modifier.", pFmt );
-
-							char* ch = va_arg( list, char * );
-							*ch = 0;
-							return numScanned;
-						}
-
-						char* s = va_arg( list, char * );
-						GetStringInternal( s, 256 );
-					}
-					break;
-
-				default:
-					{
-						// unimplemented scanf type
-						Assert(0);
-						return numScanned;
-					}
-				}
-
-				++numScanned;
-				shortModifier = 0;
-				longModifier = 0;
-			}
-			break;
-
-		default:
-			{
-				// Here we have to match the format string character
-				// against what's in the buffer or we're done.
-				if ( !CheckPeekGet( 0, sizeof(char) ) )
-					return numScanned;
-
-				if ( c != *(const char*)PeekGet() )
-					return numScanned;
-
-				++m_Get;
-			}
+			continue;
 		}
+
+		if ( c == '%' && *pFmt == '%' )
+		{
+			++pFmt;
+		}
+		else if ( c == '%' )
+		{
+			// Field width.
+			intp nWidth = 0;
+			while ( *pFmt >= '0' && *pFmt <= '9' )
+			{
+				if ( nWidth < kMaxScanfNumberChars * 1024 )
+					nWidth = nWidth * 10 + ( *pFmt - '0' );
+				++pFmt;
+			}
+
+			// Length modifiers.
+			int shortModifier = 0, longModifier = 0;
+			for ( ;; )
+			{
+				if ( *pFmt == 'h' ) { ++shortModifier; ++pFmt; }
+				else if ( *pFmt == 'l' ) { ++longModifier; ++pFmt; }
+				else break;
+			}
+
+			if ( shortModifier > 2 || longModifier > 2 || ( shortModifier && longModifier ) )
+			{
+				AssertMsg( false, "%s has unexpected modifiers.", pFmt );
+				return numScanned;
+			}
+
+			const char type = *pFmt;
+			if ( type == '\0' )
+				return numScanned;
+			++pFmt;
+
+			switch ( type )
+			{
+			case 'c':
+				{
+					char* ch = va_arg( list, char * );
+
+					if ( shortModifier != 0 || longModifier != 0 || nWidth > 1 )
+					{
+						AssertMsg( false, "%%c has unexpected modifier or width." );
+						*ch = 0;
+						return numScanned;
+					}
+
+					if ( !CheckPeekGet( 0, sizeof(char) ) )
+					{
+						*ch = 0;
+						return numScanned;
+					}
+
+					*ch = *(const char*)PeekGet();
+					++m_Get;
+				}
+				break;
+
+			case 'i':
+			case 'd':
+				{
+					void *pDest = va_arg( list, void * );
+
+					char number[kMaxScanfNumberChars + 1];
+					if ( !PeekNumber( number, nWidth ) )
+						return numScanned;
+
+					char *pEnd;
+					const long long v = strtoll( number, &pEnd, 10 );
+					const intp nBytesRead = pEnd - number;
+					if ( nBytesRead == 0 )
+						return numScanned;
+
+					if ( shortModifier == 2 )		*static_cast<signed char *>( pDest ) = static_cast<signed char>( v );
+					else if ( shortModifier == 1 )	*static_cast<short *>( pDest ) = static_cast<short>( v );
+					else if ( longModifier == 1 )	*static_cast<long *>( pDest ) = static_cast<long>( v );
+					else if ( longModifier == 2 )	*static_cast<long long *>( pDest ) = v;
+					else							*static_cast<int *>( pDest ) = static_cast<int>( v );
+
+					m_Get += nBytesRead;
+				}
+				break;
+
+			case 'x':
+			case 'u':
+				{
+					void *pDest = va_arg( list, void * );
+
+					char number[kMaxScanfNumberChars + 1];
+					if ( !PeekNumber( number, nWidth ) )
+						return numScanned;
+
+					char *pEnd;
+					const unsigned long long v = strtoull( number, &pEnd, type == 'x' ? 16 : 10 );
+					const intp nBytesRead = pEnd - number;
+					if ( nBytesRead == 0 )
+						return numScanned;
+
+					if ( shortModifier == 2 )		*static_cast<unsigned char *>( pDest ) = static_cast<unsigned char>( v );
+					else if ( shortModifier == 1 )	*static_cast<unsigned short *>( pDest ) = static_cast<unsigned short>( v );
+					else if ( longModifier == 1 )	*static_cast<unsigned long *>( pDest ) = static_cast<unsigned long>( v );
+					else if ( longModifier == 2 )	*static_cast<unsigned long long *>( pDest ) = v;
+					else							*static_cast<unsigned int *>( pDest ) = static_cast<unsigned int>( v );
+
+					m_Get += nBytesRead;
+				}
+				break;
+
+			case 'e':
+			case 'g':
+			case 'f':
+				{
+					void *pDest = va_arg( list, void * );
+
+					if ( shortModifier != 0 || longModifier > 1 )
+					{
+						AssertMsg( false, "%%f has unexpected modifier." );
+						return numScanned;
+					}
+
+					char number[kMaxScanfNumberChars + 1];
+					if ( !PeekNumber( number, nWidth ) )
+						return numScanned;
+
+					char *pEnd;
+					intp nBytesRead;
+					if ( longModifier == 0 )
+					{
+						*static_cast<float *>( pDest ) = strtof( number, &pEnd );
+						nBytesRead = pEnd - number;
+					}
+					else
+					{
+						*static_cast<double *>( pDest ) = strtod( number, &pEnd );
+						nBytesRead = pEnd - number;
+					}
+
+					if ( nBytesRead == 0 )
+						return numScanned;
+
+					m_Get += nBytesRead;
+				}
+				break;
+
+			case 's':
+				{
+					char* str = va_arg( list, char * );
+
+					if ( shortModifier != 0 || longModifier != 0 )
+					{
+						AssertMsg( false, "%%s has unexpected modifier." );
+						*str = 0;
+						return numScanned;
+					}
+
+					// Width excludes terminator like in scanf. No width keeps legacy 256 chars limit.
+					GetStringInternal( str, nWidth > 0 ? static_cast<size_t>( nWidth ) + 1 : 256 );
+				}
+				break;
+
+			default:
+				{
+					// unimplemented scanf type
+					AssertMsg( false, "Unimplemented scanf type %c.", type );
+					return numScanned;
+				}
+			}
+
+			++numScanned;
+			continue;
+		}
+
+		// Here we have to match the format string character
+		// against what's in the buffer or we're done.
+		if ( !CheckPeekGet( 0, sizeof(char) ) )
+			return numScanned;
+
+		if ( c != *(const char*)PeekGet() )
+			return numScanned;
+
+		++m_Get;
 	}
 	return numScanned;
 }
