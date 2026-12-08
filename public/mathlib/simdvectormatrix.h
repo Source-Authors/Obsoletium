@@ -77,9 +77,12 @@ public:
 	// dimhotepus: Add copy constructor.
 	CSIMDVectorMatrix( CSIMDVectorMatrix const &src )
 	{
+		// dimhotepus: Init first. SetSize() deleted uninitialized m_pData (invalid free).
+		Init();
 		SetSize( src.m_nWidth, src.m_nHeight );
+		// dimhotepus: void* casts, FourVectors has user operator= (-Wclass-memaccess), but is plain data.
 		if ( m_pData )
-			memcpy( m_pData, src.m_pData, src.m_nHeight*src.m_nPaddedWidth*sizeof(src.m_pData[0]) ); 
+			memcpy( static_cast<void *>( m_pData ), src.m_pData, src.m_nHeight*src.m_nPaddedWidth*sizeof(src.m_pData[0]) );
 	}
 
 	CSIMDVectorMatrix &operator=( CSIMDVectorMatrix const &src )
@@ -90,7 +93,7 @@ public:
 
 		SetSize( src.m_nWidth, src.m_nHeight );
 		if ( m_pData )
-			memcpy( m_pData, src.m_pData, m_nHeight*m_nPaddedWidth*sizeof(m_pData[0]) ); 
+			memcpy( static_cast<void *>( m_pData ), src.m_pData, m_nHeight*m_nPaddedWidth*sizeof(m_pData[0]) );
 		return *this;
 	}
 
@@ -131,7 +134,7 @@ public:
 	void Clear( )
 	{
 		Assert( m_pData );
-		memset( m_pData, 0, m_nHeight*m_nPaddedWidth*sizeof(m_pData[0]) );
+		memset( static_cast<void *>( m_pData ), 0, m_nHeight*m_nPaddedWidth*sizeof(m_pData[0]) );
 	}
 
 	void RaiseToPower( float power );
