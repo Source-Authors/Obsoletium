@@ -62,6 +62,11 @@ $Configuration
 		// and ThreadInterlockedAssignIf128, inline instead of libatomic calls.
 		$GCC_ExtraCompilerFlags			"$BASE -mcx16"				[$LINUX32 || $LINUX64]
 		$GCC_ExtraCompilerFlags			"$BASE -mcx16"				[$OSX32 || $OSX64]
+		// dimhotepus: DirectXMath SSE paths (XMLoadFloat3/XMStoreFloat3 -> _mm_load_sd/_mm_store_sd)
+		// type-pun float storage through double*. GCC's intrinsic headers don't mark that
+		// may_alias, so with strict aliasing GCC -O2 reorders float stores past those loads
+		// (QuaternionAxisAngle returned garbage axis). Valve's makefiles used this flag too.
+		$GCC_ExtraCompilerFlags			"$BASE -fno-strict-aliasing"	[$POSIX]
 
 		$Create/UsePCHThroughFile	"stdafx.h"
 	}
