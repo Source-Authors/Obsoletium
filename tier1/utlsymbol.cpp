@@ -6,6 +6,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
+#include <cstring>
 #include "tier1/utlsymbol.h"
 
 #include "tier1/KeyValues.h"
@@ -351,7 +352,10 @@ FileNameHandle_t CUtlFilenameSymbolTable::FindOrAddFileName( const char *pFileNa
 		handle.file = static_cast<decltype(handle.file)>(file);
 	}
 
-	return *( FileNameHandle_t * )( &handle );
+	// dimhotepus: memcpy instead of type punning through pointer cast (strict aliasing, GCC -O2 warning).
+	FileNameHandle_t result;
+	memcpy( &result, &handle, sizeof(result) );
+	return result;
 }
 
 FileNameHandle_t CUtlFilenameSymbolTable::FindFileName( const char *pFileName )
@@ -395,7 +399,10 @@ FileNameHandle_t CUtlFilenameSymbolTable::FindFileName( const char *pFileName )
 	if ( handle.path == 0 || handle.file == 0 )
 		return nullptr;
 
-	return *( FileNameHandle_t * )( &handle );
+	// dimhotepus: memcpy instead of type punning through pointer cast (strict aliasing, GCC -O2 warning).
+	FileNameHandle_t result;
+	memcpy( &result, &handle, sizeof(result) );
+	return result;
 }
 
 //-----------------------------------------------------------------------------
@@ -409,9 +416,11 @@ bool CUtlFilenameSymbolTable::String( const FileNameHandle_t& handle, OUT_Z_CAP(
 	if (buflen > 0)
 		buf[0] = '\0';
 
-	static_assert(alignof(FileNameHandle_t*) == alignof(FileNameHandleInternal_t*));
-
-	auto *internal = reinterpret_cast<const FileNameHandleInternal_t *>(&handle);
+	// dimhotepus: memcpy instead of type punning through pointer cast (strict aliasing).
+	FileNameHandleInternal_t decoded;
+	static_assert(sizeof(decoded) == sizeof(handle));
+	memcpy( static_cast<void *>( &decoded ), &handle, sizeof(decoded) );
+	const FileNameHandleInternal_t *internal = &decoded;
 	if ( !internal->file || !internal->path )
 	{
 		return false;

@@ -215,7 +215,7 @@ void CUtlHashDict<T, bCaseInsensitive, bDupeStrings>::RemoveAll()
 {
 	if ( bDupeStrings )
 	{
-		typename UtlHashHandle_t index = m_Elements.GetFirstHandle();
+		UtlHashHandle_t index = m_Elements.GetFirstHandle();
 		while ( index != m_Elements.InvalidHandle() )
 		{
 			free( (void *)m_Elements[index].pszSymbol );
@@ -232,7 +232,7 @@ void CUtlHashDict<T, bCaseInsensitive, bDupeStrings>::Purge()
 {
 	if ( bDupeStrings )
 	{
-		typename UtlHashHandle_t index = m_Elements.GetFirstHandle();
+		UtlHashHandle_t index = m_Elements.GetFirstHandle();
 		while ( index != m_Elements.InvalidHandle() )
 		{
 			free( (void *)m_Elements[index].pszSymbol );

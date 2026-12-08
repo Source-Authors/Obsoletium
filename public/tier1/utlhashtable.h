@@ -661,7 +661,8 @@ intp CUtlHashtable<KeyT, ValueT, KeyHashT, KeyIsEqualT, AltKeyT>::DoRemove( KeyP
 				break;
 			}
 		}
-		Assert( !(m_table[nextIdx].flags_and_hash & FLAG_FREE) );
+		// dimhotepus: FLAG_FREE is all bits (-1) now, not just high bit, so '& FLAG_FREE' fired for every valid entry.
+		Assert( m_table[nextIdx].IsValid() );
 
 		// Leave a hole where the next entry in the chain was.
 		m_table[idx].flags_and_hash = m_table[nextIdx].flags_and_hash;
@@ -785,7 +786,8 @@ void CUtlHashtable<KeyT, ValueT, KeyHashT, KeyIsEqualT, AltKeyT>::DbgCheckIntegr
 	// and also the validity of the user's Hash and Equal function objects.
 	// NOTE: will fail if function objects require any sort of state!
 	CUtlHashtable clone;
-	uintp bytes = sizeof(entry_t)*max(16,m_table.Count());
+	// dimhotepus: max<intp>, Count() is intp and never instantiated before.
+	uintp bytes = sizeof(entry_t)*max<intp>(16,m_table.Count());
 	byte* tempbuf = (byte*) malloc(bytes);
 	clone.SetExternalBuffer( tempbuf, bytes, false, false );
 	clone = *this;
@@ -794,9 +796,11 @@ void CUtlHashtable<KeyT, ValueT, KeyHashT, KeyIsEqualT, AltKeyT>::DbgCheckIntegr
 	intp slotmask = m_table.Count() - 1;
 	for (intp i = 0; i < m_table.Count(); ++i)
 	{
-		if (!(m_table[i].flags_and_hash & FLAG_FREE)) ++count;
+		// dimhotepus: FLAG_FREE is all bits (-1), '& FLAG_FREE' counted only zero hashes.
+		if (m_table[i].IsValid()) ++count;
 		if (m_table[i].IdealIndex(slotmask) == (uintp)i) ++roots;
-		if (m_table[i].flags_and_hash & FLAG_LAST) ++ends;
+		// dimhotepus: Free entries are -1 and have FLAG_LAST bit set too.
+		if (m_table[i].IsValid() && (m_table[i].flags_and_hash & FLAG_LAST)) ++ends;
 		if (m_table[i].IsValid())
 		{
 			Assert( Find(m_table[i]->m_key) == (handle_t)i );

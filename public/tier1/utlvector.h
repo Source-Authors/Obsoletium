@@ -121,6 +121,12 @@ public:
 	// where the constructor sets count as well as capacity.
 	// growSize of zero implies the default growth pattern which is exponential.
 	explicit CUtlVector( intp growSize = 0, intp initialCapacity = 0 );
+	// dimhotepus: Sizes became intp, so the classic "CUtlVector( 0, n )" was ambiguous
+	// with the external-memory constructor (literal 0 converts to intp and to a
+	// pointer equally well). Exact-int overload; other integer types are
+	// unaffected (constrained, not a plain int overload).
+	template <typename TIntSize, std::enable_if_t<std::is_same_v<TIntSize, int>, int> = 0>
+	explicit CUtlVector( TIntSize growSize, intp initialCapacity = 0 ) : CUtlVector( static_cast<intp>( growSize ), initialCapacity ) {}
 
 	// Initialize with separately allocated buffer, setting the capacity and count.
 	// The container will not be growable.

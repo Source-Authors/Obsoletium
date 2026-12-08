@@ -8,6 +8,7 @@
 #ifndef SE_PUBLIC_TIER1_THASH_H_
 #define SE_PUBLIC_TIER1_THASH_H_
 
+#include <cstdlib>
 #include <typeinfo>
 
 #include "tier0/basetypes.h"
@@ -176,7 +177,7 @@ CTHash<Data,I>::~CTHash()
 	RemoveAll();
 
 	if ( NULL != m_pBucket )
-		FreePv( m_pBucket );
+		free( m_pBucket );  // dimhotepus: FreePv / PvAlloc are not declared anywhere in this tree.
 	m_pBucket = NULL;
 
 	if ( NULL != m_pMemoryPoolRecord )
@@ -200,7 +201,7 @@ void CTHash<Data,I>::Init( int cRecordInit, int cBucket )
 	m_cBucket = cBucket;
 
 	// Alloc our arrays
-	m_pBucket = ( Bucket_t * ) PvAlloc( sizeof( Bucket_t ) * m_cBucket );
+	m_pBucket = ( Bucket_t * ) malloc( sizeof( Bucket_t ) * m_cBucket );
 	m_pMemoryPoolRecord = new CUtlMemoryPool( sizeof( Data ) + sizeof( RecHdr_t ), cRecordInit,
 		CUtlMemoryPool::GROW_SLOW );
 

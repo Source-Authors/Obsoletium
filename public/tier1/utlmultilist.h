@@ -9,6 +9,7 @@
 #ifndef UTLMULTILIST_H
 #define UTLMULTILIST_H
 
+#include <type_traits>
 #include "utllinkedlist.h"
 
 // memdbgon must be the last include file in a .h file!!!
@@ -47,6 +48,12 @@ public:
 
 	// constructor, destructor
 	CUtlMultiList( intp growSize = 0, intp initSize = 0 );
+	// dimhotepus: Sizes became intp, so the classic "CUtlMultiList( 0, n )" was ambiguous
+	// with the external-memory constructor (literal 0 converts to intp and to a
+	// pointer equally well). Exact-int overload; other integer types are
+	// unaffected (constrained, not a plain int overload).
+	template <typename TIntSize, std::enable_if_t<std::is_same_v<TIntSize, int>, int> = 0>
+	CUtlMultiList( TIntSize growSize, intp initSize = 0 ) : CUtlMultiList( static_cast<intp>( growSize ), initSize ) {}
 	CUtlMultiList( void *pMemory, intp memsize );
 	~CUtlMultiList( );
 

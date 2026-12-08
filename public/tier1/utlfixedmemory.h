@@ -10,6 +10,8 @@
 #ifndef UTLFIXEDMEMORY_H
 #define UTLFIXEDMEMORY_H
 
+#include <utility>
+
 #include "tier0/dbg.h"
 #include "tier0/platform.h"
 
@@ -178,9 +180,11 @@ CUtlFixedMemory<T>::~CUtlFixedMemory()
 template< class T >
 void CUtlFixedMemory<T>::Swap( CUtlFixedMemory< T > &mem )
 {
-	V_swap( m_pBlocks, mem.m_pBlocks );
-	V_swap( m_nAllocationCount, mem.m_nAllocationCount );
-	V_swap( m_nGrowSize, mem.m_nGrowSize );
+	// dimhotepus: V_swap lives in mathlib.h which this header does not include
+	// (GCC: non-dependent name must be declared). std::swap is equivalent.
+	std::swap( m_pBlocks, mem.m_pBlocks );
+	std::swap( m_nAllocationCount, mem.m_nAllocationCount );
+	std::swap( m_nGrowSize, mem.m_nGrowSize );
 }
 
 

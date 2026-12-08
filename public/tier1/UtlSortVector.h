@@ -9,6 +9,7 @@
 #ifndef UTLSORTVECTOR_H
 #define UTLSORTVECTOR_H
 
+#include <type_traits>
 #include "utlvector.h"
 
 
@@ -40,6 +41,12 @@ class CUtlSortVector : public BaseVector
 public:
 	/// constructor
 	CUtlSortVector( intp nGrowSize = 0, intp initSize = 0 );
+	// dimhotepus: Sizes became intp, so the classic "CUtlSortVector( 0, n )" was ambiguous
+	// with the external-memory constructor (literal 0 converts to intp and to a
+	// pointer equally well). Exact-int overload; other integer types are
+	// unaffected (constrained, not a plain int overload).
+	template <typename TIntSize, std::enable_if_t<std::is_same_v<TIntSize, int>, int> = 0>
+	CUtlSortVector( TIntSize nGrowSize, intp initSize = 0 ) : CUtlSortVector( static_cast<intp>( nGrowSize ), initSize ) {}
 	CUtlSortVector( T* pMemory, intp numElements );
 	CUtlSortVector& operator=( const CUtlSortVector<T, LessFunc> &v )
 	{

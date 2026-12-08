@@ -9,6 +9,8 @@
 #ifndef UTLSYMBOL_H
 #define UTLSYMBOL_H
 
+#include <type_traits>
+
 #include "tier0/threadtools.h"
 #include "utlrbtree.h"
 #include "utlvector.h"
@@ -45,6 +47,14 @@ public:
 	[[nodiscard]] bool operator==( const char *pStr ) const;
 	// dimhotepus: Compare with nullptr.
 	[[nodiscard]] constexpr bool operator==( std::nullptr_t ) const { return m_Id == UTL_INVAL_SYMBOL; }
+	// dimhotepus: Exact match for "sym != UTL_INVAL_SYMBOL". In C++20 the
+	// rewritten operator==( CUtlSymbol ) (via implicit ctor) and the built-in
+	// comparison (via conversion operator) were ambiguous (UtlStringMap.h).
+	// Constrained to exactly UtlSymId_t so "sym == 0" keeps resolving as before.
+	template <typename T, std::enable_if_t<std::is_same_v<T, UtlSymId_t>, int> = 0>
+	[[nodiscard]] constexpr bool operator==( T id ) const { return m_Id == id; }
+	template <typename T, std::enable_if_t<std::is_same_v<T, UtlSymId_t>, int> = 0>
+	[[nodiscard]] constexpr bool operator!=( T id ) const { return m_Id != id; }
 	
 	// Is valid?
 	[[nodiscard]] constexpr bool IsValid() const { return m_Id != UTL_INVAL_SYMBOL; }

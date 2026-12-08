@@ -10,6 +10,7 @@
 #ifndef UTLMEMORY_H
 #define UTLMEMORY_H
 
+#include <type_traits>
 #include <cstring>
 
 #include "tier0/dbg.h"
@@ -43,6 +44,12 @@ class CUtlMemory
 public:
 	// constructor, destructor
 	CUtlMemory( intp nGrowSize = 0, intp nInitSize = 0 );
+	// dimhotepus: Sizes became intp, so the classic "CUtlMemory( 0, n )" was ambiguous
+	// with the external-memory constructor (literal 0 converts to intp and to a
+	// pointer equally well). Exact-int overload; other integer types are
+	// unaffected (constrained, not a plain int overload).
+	template <typename TIntSize, std::enable_if_t<std::is_same_v<TIntSize, int>, int> = 0>
+	CUtlMemory( TIntSize nGrowSize, intp nInitSize = 0 ) : CUtlMemory( static_cast<intp>( nGrowSize ), nInitSize ) {}
 	CUtlMemory( T* pMemory, intp numElements );
 	CUtlMemory( const T* pMemory, intp numElements );
 	~CUtlMemory();
@@ -155,7 +162,7 @@ class CUtlMemoryFixedGrowable : public CUtlMemory< T, I >
 	using BaseClass = CUtlMemory<T, I>;
 
 public:
-	CUtlMemoryFixedGrowable( intp nGrowSize = 0, intp nInitSize = SIZE ) : BaseClass( reinterpret_cast<T*>( m_pFixedMemory ), SIZE )  //-V730 Buffer passed as pointer and not used in base ctor.
+	CUtlMemoryFixedGrowable( intp nGrowSize = 0, [[maybe_unused]] intp nInitSize = SIZE ) : BaseClass( reinterpret_cast<T*>( m_pFixedMemory ), SIZE )  //-V730 Buffer passed as pointer and not used in base ctor.
 	{
 		Assert( nInitSize == 0 || nInitSize == SIZE );
 		m_nMallocGrowSize = nGrowSize;
@@ -207,7 +214,7 @@ class CUtlMemoryFixed
 {
 public:
 	// constructor, destructor
-	CUtlMemoryFixed( [[maybe_unused]] intp nGrowSize = 0, intp nInitSize = 0 )	{ Assert( nInitSize == 0 || nInitSize == SIZE ); 	} //-V730
+	CUtlMemoryFixed( [[maybe_unused]] intp nGrowSize = 0, [[maybe_unused]] intp nInitSize = 0 )	{ Assert( nInitSize == 0 || nInitSize == SIZE ); 	} //-V730
 	CUtlMemoryFixed( T* pMemory, intp numElements ) = delete;
 
 	// Can we use this index?
@@ -240,7 +247,7 @@ public:
 	void Grow( [[maybe_unused]] intp num = 1 )								{ Assert( 0 ); }
 
 	// Makes sure we've got at least this much memory
-	void EnsureCapacity( intp num )							{ Assert( static_cast<size_t>(num) <= SIZE ); }
+	void EnsureCapacity( [[maybe_unused]] intp num )							{ Assert( static_cast<size_t>(num) <= SIZE ); }
 
 	// Memory deallocation
 	void Purge()											{}

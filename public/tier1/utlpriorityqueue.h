@@ -9,6 +9,7 @@
 #ifndef UTLPRIORITYQUEUE_H
 #define UTLPRIORITYQUEUE_H
 
+#include <type_traits>
 #include <utility>  // std::move
 
 #include "utlvector.h"
@@ -29,6 +30,12 @@ public:
 
 	// lessfunc is required, but may be set after construction with SetLessFunc
 	CUtlPriorityQueue( intp growSize = 0, intp initSize = 0, LessFunc_t lessfunc = 0 );
+	// dimhotepus: Sizes became intp, so the classic "CUtlPriorityQueue( 0, n )" was ambiguous
+	// with the external-memory constructor (literal 0 converts to intp and to a
+	// pointer equally well). Exact-int overload; other integer types are
+	// unaffected (constrained, not a plain int overload).
+	template <typename TIntSize, std::enable_if_t<std::is_same_v<TIntSize, int>, int> = 0>
+	CUtlPriorityQueue( TIntSize growSize, intp initSize = 0, LessFunc_t lessfunc = 0 ) : CUtlPriorityQueue( static_cast<intp>( growSize ), initSize, lessfunc ) {}
 	CUtlPriorityQueue( T *pMemory, intp numElements, LessFunc_t lessfunc = 0 );
 
 	// Gets particular elements
