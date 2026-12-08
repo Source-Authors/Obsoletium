@@ -2249,7 +2249,8 @@ void FourVectors::TransformBy(const matrix3x4_t& matrix)
 	// registers.
 	fltx4 matSplat00, matSplat01, matSplat02,
 		matSplat10, matSplat11, matSplat12,
-		matSplat20, matSplat21, matSplat22;
+		matSplat20, matSplat21, matSplat22,
+		matSplat03, matSplat13, matSplat23;
 
  {
 	// Load the matrix into local vectors. Sadly, matrix3x4_ts are 
@@ -2270,6 +2271,10 @@ void FourVectors::TransformBy(const matrix3x4_t& matrix)
 	matSplat20 = SplatXSIMD( matCol2 );
 	matSplat21 = SplatYSIMD( matCol2 );
 	matSplat22 = SplatZSIMD( matCol2 );
+
+	matSplat03 = SplatWSIMD( matCol0 );
+	matSplat13 = SplatWSIMD( matCol1 );
+	matSplat23 = SplatWSIMD( matCol2 );
  }
 	
 	// Trust in the compiler to schedule these operations correctly:
@@ -2279,9 +2284,11 @@ void FourVectors::TransformBy(const matrix3x4_t& matrix)
 	outY = MaddSIMD( z, matSplat12, MaddSIMD( x, matSplat10, MulSIMD( y, matSplat11 ) ) );
 	outZ = MaddSIMD( z, matSplat22, MaddSIMD( x, matSplat20, MulSIMD( y, matSplat21 ) ) );
 	
-	x = AddSIMD( outX, ReplicateX4( matrix[0][3] ));
-	y = AddSIMD( outY, ReplicateX4( matrix[1][3] ));
-	z = AddSIMD( outZ, ReplicateX4( matrix[2][3] ));
+	// dimhotepus: Translation is the w lane of the rows already in registers; splat it instead of
+	// reloading 3 scalars from memory and broadcasting them.
+	x = AddSIMD( outX, matSplat03 );
+	y = AddSIMD( outY, matSplat13 );
+	z = AddSIMD( outZ, matSplat23 );
 }
 
 
@@ -2502,14 +2509,11 @@ FORCEINLINE int XM_CALLCONV BoxOnPlaneSideSIMD( DirectX::FXMVECTOR emins, Direct
 	corners[1] = MaskedAssign( cmp, emins, emaxs );
 	fltx4 dot1 = Dot4SIMD( normal, corners[0] );
 	fltx4 dot2 = Dot4SIMD( normal, corners[1] );
-	cmp = CmpGeSIMD( dot1, t4 );
-	fltx4 cmp2 = CmpGtSIMD( negt4, dot2 );
-	fltx4 result = MaskedAssign( cmp, Four_Ones, Four_Zeros );
-	fltx4 result2 = MaskedAssign( cmp2, Four_Twos, Four_Zeros );
-	result = AddSIMD( result, result2 );
-	intx4 sides;
-	ConvertStoreAsIntsSIMD( &sides, result );
-	return sides[0];
+	// dimhotepus: Read lane 0 of both compares as sign bits (movemask on SSE) and combine as ints,
+	// instead of select 1.0/2.0, add, float->int convert, 16-byte store and reload of one int.
+	const int front = TestSignSIMD( CmpGeSIMD( dot1, t4 ) ) & 1;
+	const int back = TestSignSIMD( CmpGtSIMD( negt4, dot2 ) ) & 1;
+	return front | ( back << 1 );
 }
 
 [[nodiscard]]
