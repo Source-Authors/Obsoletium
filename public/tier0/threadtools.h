@@ -586,17 +586,17 @@ public:
 	operator const T *()									{ return static_cast<T *>(Get()); }
 	operator T *()											{ return static_cast<T *>(Get()); }
 
-	int			operator=( int i )							{ AssertMsg( i == 0, "Only nullptr allowed on integer assign" ); Set( nullptr ); return 0; }
+	int			operator=( [[maybe_unused]] int i )							{ AssertMsg( i == 0, "Only nullptr allowed on integer assign" ); Set( nullptr ); return 0; }
 	// dimhotepus: nullptr assignment.
 	// dimhotepus: std:: qualified, unqualified nullptr_t isn't guaranteed outside MSVC.
 	std::nullptr_t	operator=( std::nullptr_t )				{ Set( nullptr ); return nullptr; }
 	T *			operator=( T *p )							{ Set( p ); return p; }
 
 	bool		operator !() const							{ return (!Get()); }
-	bool		operator!=( int i ) const					{ AssertMsg( i == 0, "Only nullptr allowed on integer compare" ); return (Get() != nullptr); }
+	bool		operator!=( [[maybe_unused]] int i ) const					{ AssertMsg( i == 0, "Only nullptr allowed on integer compare" ); return (Get() != nullptr); }
 	// dimhotepus: nullptr not equals.
 	bool		operator!=( std::nullptr_t ) const		{ return (Get() != nullptr); }
-	bool		operator==( int i ) const					{ AssertMsg( i == 0, "Only nullptr allowed on integer compare" ); return (Get() == nullptr); }
+	bool		operator==( [[maybe_unused]] int i ) const					{ AssertMsg( i == 0, "Only nullptr allowed on integer compare" ); return (Get() == nullptr); }
 	// dimhotepus: nullptr equals.
 	bool		operator==( std::nullptr_t ) const		{ return (Get() == nullptr); }
 	bool		operator==( const void *p ) const			{ return (Get() == p); }
@@ -1282,7 +1282,7 @@ public:
 };
 
 // dimhotepus: int -> unsigned.
-inline unsigned ThreadWaitForEvents( int nEvents, CThreadEvent * const *pEvents, [[maybe_unused]] bool bWaitAll = true, unsigned timeout = TT_INFINITE )
+inline unsigned ThreadWaitForEvents( [[maybe_unused]] int nEvents, CThreadEvent * const *pEvents, [[maybe_unused]] bool bWaitAll = true, unsigned timeout = TT_INFINITE )
 {
 #ifdef POSIX
   Assert( nEvents == 1);

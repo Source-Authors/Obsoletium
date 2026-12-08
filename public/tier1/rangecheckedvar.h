@@ -23,7 +23,7 @@ public:
 
 
 template< class T >
-inline void RangeCheck( const T &value, int, int )
+inline void RangeCheck( [[maybe_unused]] const T &value, int, int )
 {
 #ifndef NDEBUG
 	extern bool g_bDoRangeChecks;

@@ -1136,7 +1136,8 @@ public:
 		}
 	}
 private:
-	const tchar *m_pName;
+	// dimhotepus: Used only by AssertMsg, unused in release.
+	[[maybe_unused]] const tchar *m_pName;
 	uintp *m_pCounter;
 };
 
