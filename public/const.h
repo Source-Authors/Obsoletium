@@ -427,8 +427,10 @@ enum Collision_Group_t
 #define SOUND_NORMAL_CLIP_DIST	1000.0f
 
 // How many networked area portals do we allow?
-#define MAX_AREA_STATE_BYTES		32
-#define MAX_AREA_PORTAL_STATE_BYTES 24
+// dimhotepus: One bit per area / area portal, sized for MAX_MAP_AREAS and MAX_MAP_AREAPORTALS of bspfile.h (both
+// 1024 now, they were 256 and 192 bits). Keep in sync, the engine static asserts it (see cmodel.cpp).
+#define MAX_AREA_STATE_BYTES		128
+#define MAX_AREA_PORTAL_STATE_BYTES 128
 
 // user message max payload size (note, this value is used by the engine, so MODs cannot change it)
 #define MAX_USER_MSG_DATA 255
