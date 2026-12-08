@@ -233,12 +233,10 @@ bool ComputeIntersectionBarycentricCoordinates( const Ray_t& ray,
 		DirectX::XMVector3Dot( dirCrossEdge2, org ),
 		denom
 	);
-	if ( DirectX::XMVector3Less( vu, DirectX::g_XMZero ) ||
-		 DirectX::XMVector3Greater( vu, DirectX::g_XMOne3 ) )
-	{
-		return false;
-	}
-
+	// dimhotepus: No range check on u / v: the scalar original only rejects a ray parallel to the
+	// triangle (and t out of range when t is requested) and returns u, v for points outside the
+	// triangle too; callers extrapolate with them. The SIMD port returned false for u, v outside
+	// [0, 1] / u + v > 1 and left u, v unwritten.
 	u = DirectX::XMVectorGetX( vu ); //-V2002
 
 	// Compute t and v the same way...
@@ -249,12 +247,6 @@ bool ComputeIntersectionBarycentricCoordinates( const Ray_t& ray,
 		DirectX::XMVector3Dot( orgCrossEdge1, delta ),
 		denom
 	);
-	if ( DirectX::XMVector3Less( vv, DirectX::g_XMZero ) ||
-		 DirectX::XMVector3Greater( DirectX::XMVectorAdd( vv, vu ), DirectX::g_XMOne3 ) )
-	{
-		return false;
-	}
-
 	v = DirectX::XMVectorGetX( vv ); //-V2002
 
 	// Compute the distance along the ray direction that we need to fudge 
@@ -270,13 +262,14 @@ bool ComputeIntersectionBarycentricCoordinates( const Ray_t& ray,
 			denom
 		);
 
+		// dimhotepus: Like the scalar original, *t is written before the range check.
+		*t = DirectX::XMVectorGetX( vt ); //-V2002
+
 		if ( DirectX::XMVector3Less( vt, DirectX::XMVectorNegate( boxt ) ) ||
 			 DirectX::XMVector3Greater( vt, DirectX::XMVectorAdd( DirectX::g_XMOne3, boxt ) ) )
 		{
 			return false;
 		}
-
-		*t = DirectX::XMVectorGetX( vt ); //-V2002
 	}
 
 	return true;
