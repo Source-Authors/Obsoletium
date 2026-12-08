@@ -117,9 +117,17 @@ CUniformRandomStream::CUniformRandomStream()
 
 void CUniformRandomStream::SetSeed( int iSeed )
 {
+	// dimhotepus: Reduce |seed| modulo IM into [1, IM - 1]. -INT_MIN overflowed (UB), and |seed| == IM
+	// (INT_MAX / -INT_MAX) made the generator state 0 forever: all-zero output and endless rejection
+	// loop in RandomInt64. Other seeds give the same sequences as before.
+	int64 nSeed = iSeed;
+	nSeed = ( nSeed < 0 ? -nSeed : nSeed ) % IM;
+	if ( nSeed == 0 )
+		nSeed = 1;
+
 	AUTO_LOCK( m_mutex );
-	// Negating is safe: only non-negative values are negated.
-	m_idum = ( ( iSeed < 0 ) ? iSeed : -iSeed );
+	// Negative means "initialize shuffle table on next draw".
+	m_idum = -static_cast<int>( nSeed );
 	m_iy = 0;
 }
 
