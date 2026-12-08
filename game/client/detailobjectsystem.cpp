@@ -1592,6 +1592,9 @@ void CDetailObjectSystem::UnserializeModelDict( CUtlBuffer& buf )
 		DetailObjectDictLump_t lump;
 		buf.Get( lump );
 		
+		// dimhotepus: Ensure lump name is always zero-terminated.
+		lump.m_Name[ssize( lump.m_Name ) - 1] = '\0';
+
 		DetailModelDict_t dict;
 		dict.m_pModel = (model_t *)engine->LoadModel( lump.m_Name, true );
 
