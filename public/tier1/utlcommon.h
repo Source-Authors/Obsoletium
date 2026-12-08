@@ -23,6 +23,16 @@ struct empty_t {};
 // behavior when it comes to template programming. Google "SFINAE" for info.
 struct undefined_t;
 
+// dimhotepus: Partial specializations of deprecated templates name the
+// deprecated primary template, which warned in every TU including this
+// header. Suppress only for the definitions, uses still warn.
+SE_GCC_BEGIN_WARNING_OVERRIDE_SCOPE()
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+MSVC_BEGIN_WARNING_OVERRIDE_SCOPE()
+MSVC_DISABLE_WARNING(4996)
+
 // CTypeSelect<sel,A,B>::type is a typedef of A if sel is nonzero, else B
 template <int sel, typename A, typename B>
 struct [[deprecated("Use std::conditional")]] CTypeSelect { using type = A; };
@@ -45,6 +55,9 @@ struct [[deprecated("Use std::is_same_v")]] CTypeEquals<A, B, true, false> : CTy
 
 template <typename A, typename B>
 struct [[deprecated("Use std::is_same_v")]] CTypeEquals<A, B, false, true> : CTypeEquals< A&, B& > {};
+
+MSVC_END_WARNING_OVERRIDE_SCOPE()
+SE_GCC_END_WARNING_OVERRIDE_SCOPE()
 
 // CUtlKeyValuePair is intended for use with key-lookup containers.
 // Because it is specialized for "empty_t" values, one container can

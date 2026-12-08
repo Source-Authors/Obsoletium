@@ -336,7 +336,6 @@ void CUtlBlockMemory<T,I>::Purge( intp numElements )
 	}
 
 	intp nBlockSize = NumElementsInBlock();
-	intp nBlocksOld = m_nBlocks;
 	intp nBlocks = ( numElements + nBlockSize - 1 ) / nBlockSize;
 
 	// If the number of blocks is the same as the allocated number of blocks, we are done.

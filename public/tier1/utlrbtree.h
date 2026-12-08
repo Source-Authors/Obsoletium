@@ -33,7 +33,7 @@ class CDefLess
 {
 public:
 	CDefLess() = default;
-	CDefLess( int i ) {}
+	CDefLess( [[maybe_unused]] int i ) {}
 	[[nodiscard]] inline bool operator()( const T &lhs, const T &rhs ) const { return ( lhs < rhs );	}
 	[[nodiscard]] inline bool operator!() const { return false; }
 };
@@ -1258,7 +1258,7 @@ I CUtlRBTree<T, I, L, M>::NextPreorder( I i ) const
 }
 
 template < class T, class I, typename L, class M >
-I CUtlRBTree<T, I, L, M>::PrevPreorder( I i ) const
+I CUtlRBTree<T, I, L, M>::PrevPreorder( [[maybe_unused]] I i ) const
 {
 	Assert(0);  // not implemented yet
 	return InvalidIndex();

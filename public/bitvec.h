@@ -386,7 +386,7 @@ protected:
 	CFixedBitVecBase() = default;
 	CFixedBitVecBase(int numBits)	{ Assert( numBits == NUM_BITS ); } // doesn't make sense, really. Supported to simplify templates & allow easy replacement of variable 
 	
-	void 		ValidateOperand( const CFixedBitVecBase<NUM_BITS> &operand ) const	{ } // no need, compiler does so statically
+	void 		ValidateOperand( [[maybe_unused]] const CFixedBitVecBase<NUM_BITS> &operand ) const	{ } // no need, compiler does so statically
 
 public: // for test code
 	unsigned	GetEndMask() const		{ return static_cast<unsigned>( BitCountToEndMask_t<NUM_BITS % BITS_PER_INT>::MASK ); }

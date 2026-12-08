@@ -305,7 +305,7 @@ intp CUtlSortVector<T, LessFunc, BaseVector>::InsertAfter( intp nIndex, T &&src 
 
 
 template <class T, class LessFunc, class BaseVector> 
-void CUtlSortVector<T, LessFunc, BaseVector>::QuickSort( LessFunc& less, intp nLower, intp nUpper )
+void CUtlSortVector<T, LessFunc, BaseVector>::QuickSort( LessFunc& less, [[maybe_unused]] intp nLower, [[maybe_unused]] intp nUpper )
 {
 	if ( this->Count() > 1 )
 	{

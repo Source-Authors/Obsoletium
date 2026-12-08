@@ -132,7 +132,7 @@ class CUtlMemoryStack
 {
 public:
 	// constructor, destructor
-	CUtlMemoryStack( intp nGrowSize = 0, intp nInitSize = 0 )
+	CUtlMemoryStack( [[maybe_unused]] intp nGrowSize = 0, [[maybe_unused]] intp nInitSize = 0 )
 	{ 
 		static_assert( sizeof(T) % 4 == 0 );
 		constexpr size_t size = MAX_SIZE * sizeof(T);
@@ -183,7 +183,7 @@ public:
 	[[nodiscard]] const T& Element( I i ) const							{ Assert( IsIdxValid(i) ); return Base()[i];	}
 
 	// Attaches the buffer to external memory....
-	void SetExternalBuffer( T* pMemory, intp numElements )	{ Assert( 0 ); }
+	void SetExternalBuffer( [[maybe_unused]] T* pMemory, [[maybe_unused]] intp numElements )	{ Assert( 0 ); }
 
 	// Size
 	[[nodiscard]] intp NumAllocated() const								{ return m_nAllocated; }
@@ -202,7 +202,7 @@ public:
 	[[nodiscard]] bool IsExternallyAllocated() const						{ return false; }
 
 	// Set the size by which the memory grows
-	void SetGrowSize( intp size )							{}
+	void SetGrowSize( [[maybe_unused]] intp size )							{}
 
 private:
 	CMemoryStack m_MemoryStack;

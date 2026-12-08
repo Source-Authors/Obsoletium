@@ -207,7 +207,7 @@ class CUtlMemoryFixed
 {
 public:
 	// constructor, destructor
-	CUtlMemoryFixed( intp nGrowSize = 0, intp nInitSize = 0 )	{ Assert( nInitSize == 0 || nInitSize == SIZE ); 	} //-V730
+	CUtlMemoryFixed( [[maybe_unused]] intp nGrowSize = 0, intp nInitSize = 0 )	{ Assert( nInitSize == 0 || nInitSize == SIZE ); 	} //-V730
 	CUtlMemoryFixed( T* pMemory, intp numElements ) = delete;
 
 	// Can we use this index?
@@ -230,14 +230,14 @@ public:
 	[[nodiscard]] const T& Element( intp i ) const						{ Assert( (size_t)i < SIZE ); return Base()[i];	}
 
 	// Attaches the buffer to external memory....
-	void SetExternalBuffer( T* pMemory, intp numElements )	{ Assert( 0 ); }
+	void SetExternalBuffer( [[maybe_unused]] T* pMemory, [[maybe_unused]] intp numElements )	{ Assert( 0 ); }
 
 	// Size
 	[[nodiscard]] intp NumAllocated() const								{ return SIZE; }
 	[[nodiscard]] intp Count() const									{ return SIZE; }
 
 	// Grows the memory, so that at least allocated + num elements are allocated
-	void Grow( intp num = 1 )								{ Assert( 0 ); }
+	void Grow( [[maybe_unused]] intp num = 1 )								{ Assert( 0 ); }
 
 	// Makes sure we've got at least this much memory
 	void EnsureCapacity( intp num )							{ Assert( static_cast<size_t>(num) <= SIZE ); }
@@ -246,13 +246,13 @@ public:
 	void Purge()											{}
 
 	// Purge all but the given number of elements (NOT IMPLEMENTED IN CUtlMemoryFixed)
-	void Purge( intp numElements )							{ Assert( 0 ); }
+	void Purge( [[maybe_unused]] intp numElements )							{ Assert( 0 ); }
 
 	// is the memory externally allocated?
 	[[nodiscard]] bool IsExternallyAllocated() const						{ return false; }
 
 	// Set the size by which the memory grows
-	void SetGrowSize( intp size )							{}
+	void SetGrowSize( [[maybe_unused]] intp size )							{}
 
 	class Iterator_t
 	{
@@ -293,7 +293,7 @@ class CUtlMemoryConservative
 
 public:
 	// constructor, destructor
-	CUtlMemoryConservative( intp nGrowSize = 0, intp nInitSize = 0 ) : m_pMemory( NULL )
+	CUtlMemoryConservative( [[maybe_unused]] intp nGrowSize = 0, [[maybe_unused]] intp nInitSize = 0 ) : m_pMemory( NULL )
 	{
 		m_nCurAllocSize = 0;
 	}
@@ -315,7 +315,7 @@ public:
 	[[nodiscard]] const T& Element( intp i ) const			{ Assert( IsIdxValid(i) ); return Base()[i];	}
 
 	// Attaches the buffer to external memory....
-	void SetExternalBuffer( T* pMemory, intp numElements )	{ Assert( 0 ); }
+	void SetExternalBuffer( [[maybe_unused]] T* pMemory, [[maybe_unused]] intp numElements )	{ Assert( 0 ); }
 
 	// Size
 	FORCEINLINE void RememberAllocSize( size_t sz )
@@ -371,7 +371,7 @@ public:
 	[[nodiscard]] bool IsExternallyAllocated() const						{ return false; }
 
 	// Set the size by which the memory grows
-	void SetGrowSize( intp size )							{}
+	void SetGrowSize( [[maybe_unused]] intp size )							{}
 
 	class Iterator_t
 	{
@@ -864,7 +864,7 @@ public:
 	void Purge();
 
 	// Purge all but the given number of elements (NOT IMPLEMENTED IN CUtlMemoryAligned)
-	void Purge( intp numElements )	{ Assert( 0 ); }
+	void Purge( [[maybe_unused]] intp numElements )	{ Assert( 0 ); }
 
 private:
 	void *Align( const void *pAddr );

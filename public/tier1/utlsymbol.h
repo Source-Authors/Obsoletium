@@ -50,7 +50,8 @@ public:
 	[[nodiscard]] constexpr bool IsValid() const { return m_Id != UTL_INVAL_SYMBOL; }
 	
 	// Gets at the symbol
-	[[nodiscard]] constexpr operator UtlSymId_t const() const { return m_Id; }
+	// dimhotepus: const on a by-value conversion result is ignored (-Wignored-qualifiers).
+	[[nodiscard]] constexpr operator UtlSymId_t() const { return m_Id; }
 	
 	// Gets the string associated with the symbol
 	[[nodiscard]] const char* String( ) const;
