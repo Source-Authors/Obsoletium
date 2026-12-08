@@ -207,7 +207,10 @@ static HMODULE Sys_LoadLibrary( const char *pLibraryName, Sys_Flags flags )
 	return ret;
 #endif
 }
+// dimhotepus: Only read/written by the Windows debug-module check below.
+#if !defined(LINUX)
 static bool s_bRunningWithDebugModules = false;
+#endif
 
 //-----------------------------------------------------------------------------
 // Purpose: Loads a DLL/component from disk and returns a handle to it

@@ -64,7 +64,7 @@ void CCommandBuffer::LimitArgumentBufferSize( intp nSize )
 		nSize = ARGS_BUFFER_LENGTH;
 	}
 
-	m_nMaxArgSBufferLength = ( nSize == 0 ) ? ARGS_BUFFER_LENGTH : nSize;
+	m_nMaxArgSBufferLength = ( nSize == 0 ) ? static_cast<intp>( ARGS_BUFFER_LENGTH ) : nSize;
 }
 
 	

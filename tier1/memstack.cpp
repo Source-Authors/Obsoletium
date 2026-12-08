@@ -23,7 +23,12 @@
 
 //-----------------------------------------------------------------------------
 
+// dimhotepus: External allocation tracking is reported only from the Win32
+// VirtualAlloc paths. On POSIX the map / mutex / leaked name copy were unused
+// static-init work.
+#ifdef _WIN32
 MEMALLOC_DEFINE_EXTERNAL_TRACKING(CMemoryStack);
+#endif
 
 //-----------------------------------------------------------------------------
 
@@ -51,7 +56,7 @@ CMemoryStack::~CMemoryStack()
 
 //-------------------------------------
 
-bool CMemoryStack::Init( size_t maxSize, size_t commitSize, size_t initialCommit, size_t alignment )
+bool CMemoryStack::Init( size_t maxSize, [[maybe_unused]] size_t commitSize, [[maybe_unused]] size_t initialCommit, size_t alignment )
 {
 	Assert( !m_pBase );
 
@@ -139,7 +144,7 @@ intp CMemoryStack::GetSize() const
 
 //-------------------------------------
 
-bool CMemoryStack::CommitTo( byte * RESTRICT pNextAlloc )
+bool CMemoryStack::CommitTo( [[maybe_unused]] byte * RESTRICT pNextAlloc )
 {
 #if defined(_WIN32)
 	unsigned char *	pNewCommitLimit = AlignValue( pNextAlloc, m_commitSize );

@@ -183,9 +183,12 @@ struct DirWatcherOverlapped : public OVERLAPPED
 };
 #endif
 
-#if !defined(_PS3) && !defined(_X360)
+#if defined(WIN32)
 // a buffer full of file names
-static const int k_cubDirWatchBufferSize = 8 * 1024;
+// dimhotepus: Only ReadDirectoryChangesW uses it.
+static constexpr int k_cubDirWatchBufferSize = 8 * 1024;
+#endif
+#if !defined(_PS3) && !defined(_X360)
 
 //-----------------------------------------------------------------------------
 // Purpose: directory watching
