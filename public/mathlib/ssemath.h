@@ -2533,16 +2533,14 @@ FORCEINLINE int XM_CALLCONV BoxOnPlaneSideSIMD( DirectX::FXMVECTOR emins, Direct
 [[nodiscard]]
 FORCEINLINE fltx4 XM_CALLCONV InvRSquared( DirectX::FXMVECTOR v )
 {
-	DirectX::XMVECTOR len = DirectX::XMVectorReciprocalSqrt
+	// dimhotepus: Valve semantics: 1 / max(1, |v|^2) (inverse square falloff, clamped at r = 1; also
+	// never divides by zero). Was ReciprocalSqrt(|v|^2 + eps) "squared" with XMVector3Dot of an
+	// already replicated value, i.e. 3 / (|v|^2 + eps): 3x too large, and huge for |v| < 1.
+	// ComputeBoxOffset (collisionutils) used it for the swept-box fudge along the ray.
+	return DirectX::XMVectorReciprocal
 	(
-		// Ensure no division on zero.
-		DirectX::XMVectorAdd
-		(
-			DirectX::g_XMEpsilon,
-			DirectX::XMVector3LengthSq( v )
-		)
+		DirectX::XMVectorMax( DirectX::g_XMOne, DirectX::XMVector3LengthSq( v ) )
 	);
-	return DirectX::XMVector3Dot( len, len );
 }
 
 [[nodiscard]]
