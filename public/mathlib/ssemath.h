@@ -2103,6 +2103,21 @@ public:
 
 	}
 
+	// dimhotepus: t = (P - p0).d / (d.d) without dividing by zero. Degenerate segments (p0 == p1,
+	// d.d below 1e-5 like scalar CalcClosestPointToLineT) gave ReciprocalSIMD(0): inf estimate,
+	// inf * 0 = NaN in its Newton step (FP invalid / divide-by-zero, traps under
+	// FPExceptionEnabler) and NaN t / distance. Now such lanes get t = 0, i.e. the point p0,
+	// same as the scalar code. Branchless: clamp the divisor, then zero t in degenerate lanes.
+	[[nodiscard]]
+	static FORCEINLINE fltx4 XM_CALLCONV SafeLineT( FourVectors const &pointMinusP0, FourVectors const &lineDelta )
+	{
+		const fltx4 minLenSq = DirectX::XMVectorReplicate( 0.00001f );
+		const fltx4 lenSq = lineDelta * lineDelta;
+		const fltx4 degenerate = CmpLtSIMD( lenSq, minLenSq );
+		const fltx4 t = MulSIMD( ReciprocalSIMD( MaxSIMD( lenSq, minLenSq ) ), pointMinusP0 * lineDelta );
+		return AndNotSIMD( degenerate, t );
+	}
+
 	[[nodiscard]]
 	FORCEINLINE fltx4 XM_CALLCONV TValueOfClosestPointOnLine( FourVectors const &p0, FourVectors const &p1 ) const
 	{
@@ -2110,10 +2125,9 @@ public:
 		lineDelta -= p0;
 		// dimhotepus: Was ReciprocalSIMD( p1 * p1 ): t = (P - p0).d / (d.d) needs d = p1 - p0, so the
 		// result was only right for p0 == 0 (DistSqrToLineSegment below always used d.d).
-		fltx4 OOlineDirDotlineDir = ReciprocalSIMD( lineDelta * lineDelta );
 		FourVectors v4OurPnt = *this;
 		v4OurPnt -= p0;
-		return MulSIMD( OOlineDirDotlineDir, v4OurPnt * lineDelta );
+		return SafeLineT( v4OurPnt, lineDelta );
 	}
 
 	[[nodiscard]]
@@ -2124,9 +2138,7 @@ public:
 		v4OurPnt -= p0;
 		lineDelta -= p0;
 
-		fltx4 OOlineDirDotlineDir = ReciprocalSIMD( lineDelta * lineDelta );
-
-		fltx4 fl4T = MulSIMD( OOlineDirDotlineDir, v4OurPnt * lineDelta );
+		fltx4 fl4T = SafeLineT( v4OurPnt, lineDelta );
 
 		fl4T = MinSIMD( fl4T, Four_Ones );
 		fl4T = MaxSIMD( fl4T, Four_Zeros );
