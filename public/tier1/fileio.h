@@ -37,6 +37,10 @@ public:
 	CPathString( const char *pchUTF8Path );
 	~CPathString();
 
+	// dimhotepus: Owns raw buffers, implicit copy double-freed them.
+	CPathString( const CPathString & ) = delete;
+	CPathString &operator=( const CPathString & ) = delete;
+
 	// Gets the path in UTF8
 	const char *GetUTF8Path();
 
@@ -61,6 +65,10 @@ class CDirWatcher
 public:
 	CDirWatcher();
 	~CDirWatcher();
+
+	// dimhotepus: Owns OS handles / buffers, implicit copy double-freed them.
+	CDirWatcher( const CDirWatcher & ) = delete;
+	CDirWatcher &operator=( const CDirWatcher & ) = delete;
 
 	// only one directory can be watched at a time
 	void SetDirToWatch( const char *pchDir );
@@ -87,7 +95,8 @@ private:
 #endif
 	friend class CDirWatcherFriend;
 
-#ifdef LINUX
+// dimhotepus: Linux, Android, FreeBSD, iOS... backends (inotify / polling).
+#if !defined(OSX) && !defined(WIN32)
 	void AddFileToChangeList( const char *pchFile );
 #endif
 #ifdef WIN32

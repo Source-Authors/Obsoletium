@@ -13,11 +13,8 @@
 #include <sys/time.h>
 #endif
 
-#define ASYNC_FILEIO
-#if defined( LINUX )
-// Linux hasn't got a good AIO library that we have found yet, so lets punt for now
-#undef ASYNC_FILEIO
-#endif
+// dimhotepus: ASYNC_FILEIO / <aio.h> were never used by anything in this file
+// (and <aio.h> pulls librt on old glibc, is absent on Android < 26).
 
 #if defined(_WIN32)
 //#include <direct.h>
@@ -25,28 +22,24 @@
 // unset to force to use stdio implementation 
 #define WIN32_FILEIO
 
-#if defined(ASYNC_FILEIO) 
-#if defined(_WIN32) && !defined(WIN32_FILEIO)
-#error "trying to use async io without win32 filesystem API usage, that isn't doable"
-#endif
-#endif
-
 #else /* not defined (_WIN32) */
 #include <utime.h>
 #include <dirent.h>
 #include <unistd.h> // for unlink
 #include <climits> // defines PATH_MAX
-#include <alloca.h> // 'cause we like smashing the stack
-#if defined( _PS3 )
+// dimhotepus: <alloca.h>, <sys/fcntl.h>, <sys/statvfs.h>, <sched.h> unused
+// (and <alloca.h> / <sys/fcntl.h> are not on every POSIX). int64 comes from
+// tier0/basetypes.h, no local redefinition.
 #include <fcntl.h>
-#else
-#include <sys/fcntl.h>
-#include <sys/statvfs.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#if defined(__linux__)
+#include <sys/inotify.h>
 #endif
-#include <sched.h>
-// dimhotepus: CS:GO backport. using instead of define.
-#include <cstdint>
-using int64 = std::int64_t;
 
 #define _A_SUBDIR S_IFDIR
 
@@ -71,16 +64,8 @@ using int64 = std::int64_t;
 #include "winlite.h"
 #endif
 
-#if defined( ASYNC_FILEIO )
-#ifdef _WIN32
-#include "winlite.h"
-#elif defined(_PS3)
-// bugbug ps3 - see some aio files under libfs.. skipping for the moment
-#elif defined(POSIX)
-#include <aio.h>
-#else
-#error "aio please"
-#endif
+#if !defined(_WIN32)
+#include "tier0/platform.h"  // Plat_FloatTime
 #endif
 
 //-----------------------------------------------------------------------------
@@ -190,12 +175,225 @@ static constexpr int k_cubDirWatchBufferSize = 8 * 1024;
 #endif
 #if !defined(_PS3) && !defined(_X360)
 
+#if !defined(WIN32) && !defined(OSX)
+// dimhotepus: Linux / Android / FreeBSD / iOS had no directory watcher at all
+// (Assert "Impl me"). Linux and Android use inotify (one watch per directory,
+// recursive like Win32 ReadDirectoryChangesW( bWatchSubtree = TRUE )); other
+// POSIX systems poll a (mtime, size, inode) snapshot at most once a second.
+// State lives in m_hFile, so CDirWatcher layout / ABI is unchanged.
+namespace
+{
+
+struct S1_FileStamp
+{
+	time_t mtime;
+	off_t size;
+	ino_t ino;
+
+	bool operator==( const S1_FileStamp &o ) const { return mtime == o.mtime && size == o.size && ino == o.ino; }
+	bool operator!=( const S1_FileStamp &o ) const { return !( *this == o ); }
+};
+
+struct S1_DirWatchState
+{
+	std::string base;
+#if defined(__linux__)
+	int fd{ -1 };
+	std::unordered_map<int, std::string> wds;
+#endif
+	std::unordered_map<std::string, S1_FileStamp> snapshot;
+	double nextScanTime{ 0.0 };
+};
+
+std::string S1_JoinRel( const std::string &dir, const char *name )
+{
+	return dir.empty() ? std::string{ name } : dir + '/' + name;
+}
+
+// Calls fn( relPath, stat ) for every entry under base/rel, recursively.
+// Symlinks are not followed (lstat), so cycles are impossible.
+template<typename Fn>
+void S1_WalkDir( const std::string &base, const std::string &rel, Fn &&fn )
+{
+	const std::string full = rel.empty() ? base : base + '/' + rel;
+	DIR *dir = opendir( full.c_str() );
+	if ( !dir )
+		return;
+
+	while ( const dirent *entry = readdir( dir ) )
+	{
+		if ( !strcmp( entry->d_name, "." ) || !strcmp( entry->d_name, ".." ) )
+			continue;
+
+		const std::string childRel = S1_JoinRel( rel, entry->d_name );
+		struct stat st;
+		if ( lstat( ( base + '/' + childRel ).c_str(), &st ) != 0 )
+			continue;
+
+		fn( childRel, st );
+		if ( S_ISDIR( st.st_mode ) )
+			S1_WalkDir( base, childRel, fn );
+	}
+	closedir( dir );
+}
+
+std::unordered_map<std::string, S1_FileStamp> S1_TakeSnapshot( const std::string &base )
+{
+	std::unordered_map<std::string, S1_FileStamp> snapshot;
+	S1_WalkDir( base, std::string{}, [&]( const std::string &rel, const struct stat &st )
+	{
+		snapshot.emplace( rel, S1_FileStamp{ st.st_mtime, st.st_size, st.st_ino } );
+	} );
+	return snapshot;
+}
+
+#if defined(__linux__)
+constexpr uint32_t k_S1InotifyMask = IN_MODIFY | IN_CLOSE_WRITE | IN_CREATE | IN_DELETE |
+	IN_MOVED_FROM | IN_MOVED_TO | IN_ONLYDIR | IN_DONT_FOLLOW;
+
+void S1_AddWatchRecursive( S1_DirWatchState &state, const std::string &rel )
+{
+	const std::string full = rel.empty() ? state.base : state.base + '/' + rel;
+	const int wd = inotify_add_watch( state.fd, full.c_str(), k_S1InotifyMask );
+	if ( wd < 0 )
+		return;
+	state.wds[wd] = rel;
+
+	S1_WalkDir( state.base, rel, [&]( const std::string &childRel, const struct stat &st )
+	{
+		if ( S_ISDIR( st.st_mode ) )
+		{
+			const std::string childFull = state.base + '/' + childRel;
+			const int childWd = inotify_add_watch( state.fd, childFull.c_str(), k_S1InotifyMask );
+			if ( childWd >= 0 )
+				state.wds[childWd] = childRel;
+		}
+	} );
+}
+#endif
+
+}  // namespace
+
+class CDirWatcherFriend
+{
+public:
+	static S1_DirWatchState *State( CDirWatcher *w ) { return static_cast<S1_DirWatchState *>( w->m_hFile ); }
+
+	static void Destroy( CDirWatcher *w )
+	{
+		S1_DirWatchState *state = State( w );
+		if ( !state )
+			return;
+#if defined(__linux__)
+		if ( state->fd >= 0 )
+			close( state->fd );
+#endif
+		delete state;
+		w->m_hFile = nullptr;
+	}
+
+	static void Start( CDirWatcher *w, const char *pchAbsDir )
+	{
+		Destroy( w );
+
+		auto *state = new S1_DirWatchState;
+		state->base = pchAbsDir;
+		// Normalize: no trailing slash (except root).
+		while ( state->base.size() > 1 && state->base.back() == '/' )
+			state->base.pop_back();
+		w->m_hFile = state;
+
+#if defined(__linux__)
+		state->fd = inotify_init1( IN_NONBLOCK | IN_CLOEXEC );
+		if ( state->fd >= 0 )
+		{
+			S1_AddWatchRecursive( *state, std::string{} );
+			return;
+		}
+		// inotify unavailable (seccomp / limits): fall back to polling.
+#endif
+		state->snapshot = S1_TakeSnapshot( state->base );
+		state->nextScanTime = Plat_FloatTime() + 1.0;
+	}
+
+	static void Pump( CDirWatcher *w )
+	{
+		S1_DirWatchState *state = State( w );
+		if ( !state )
+			return;
+
+#if defined(__linux__)
+		if ( state->fd >= 0 )
+		{
+			alignas( inotify_event ) char buf[ 16 * 1024 ];
+			for ( ;; )
+			{
+				const ssize_t len = read( state->fd, buf, sizeof( buf ) );
+				if ( len <= 0 )
+					break;  // EAGAIN: drained.
+
+				for ( ssize_t off = 0; off + static_cast<ssize_t>( sizeof( inotify_event ) ) <= len; )
+				{
+					inotify_event ev;
+					memcpy( &ev, buf + off, sizeof( ev ) );
+					const char *name = buf + off + sizeof( inotify_event );
+					off += static_cast<ssize_t>( sizeof( inotify_event ) + ev.len );
+
+					if ( ev.mask & IN_IGNORED )
+					{
+						state->wds.erase( ev.wd );
+						continue;
+					}
+
+					const auto it = state->wds.find( ev.wd );
+					if ( it == state->wds.end() || ev.len == 0 || !name[0] )
+						continue;
+
+					const std::string rel = S1_JoinRel( it->second, name );
+					w->AddFileToChangeList( rel.c_str() );
+
+					if ( ( ev.mask & IN_ISDIR ) && ( ev.mask & ( IN_CREATE | IN_MOVED_TO ) ) )
+						S1_AddWatchRecursive( *state, rel );
+				}
+			}
+			return;
+		}
+#endif
+
+		const double now = Plat_FloatTime();
+		if ( now < state->nextScanTime )
+			return;
+		state->nextScanTime = now + 1.0;
+
+		auto snapshot = S1_TakeSnapshot( state->base );
+		for ( const auto &[rel, stamp] : snapshot )
+		{
+			const auto it = state->snapshot.find( rel );
+			if ( it == state->snapshot.end() || it->second != stamp )
+				w->AddFileToChangeList( rel.c_str() );
+		}
+		for ( const auto &[rel, stamp] : state->snapshot )
+		{
+			if ( snapshot.find( rel ) == snapshot.end() )
+				w->AddFileToChangeList( rel.c_str() );
+		}
+		state->snapshot = std::move( snapshot );
+	}
+};
+#endif // !WIN32 && !OSX
+
 //-----------------------------------------------------------------------------
 // Purpose: directory watching
 //-----------------------------------------------------------------------------
 CDirWatcher::CDirWatcher()
 {
+	// dimhotepus: Win32 dtor compared against INVALID_HANDLE_VALUE, so a never
+	// started watcher did CancelIo / CloseHandle( nullptr ). Use one sentinel.
+#ifdef WIN32
+	m_hFile = INVALID_HANDLE_VALUE;
+#else
 	m_hFile = nullptr;
+#endif
 	m_pOverlapped = nullptr;
 	m_pFileInfo = nullptr;
 #ifdef OSX
@@ -224,6 +422,7 @@ CDirWatcher::~CDirWatcher()
 		::SleepEx( 0, TRUE );
 		// close the handle
 		::CloseHandle( m_hFile );
+		m_hFile = INVALID_HANDLE_VALUE;
 	}
 #elif defined(OSX)
 	if ( m_WatcherStream )
@@ -233,6 +432,8 @@ CDirWatcher::~CDirWatcher()
 		FSEventStreamRelease( (FSEventStreamRef)m_WatcherStream );		
 		m_WatcherStream = 0;
 	}
+#else
+	CDirWatcherFriend::Destroy( this );
 #endif
 	free( m_pFileInfo );
 	free( m_pOverlapped );
@@ -255,8 +456,14 @@ public:
 		if ( !pDirWatcherOverlapped->m_pDirWatcher )
 			return;
 
+		// dimhotepus: Cancelled / failed I/O: do not parse stale buffer.
+		if ( dwErrorCode == ERROR_OPERATION_ABORTED )
+			return;
+
 		// parse and pass back
-		if ( dwNumberOfBytesTransfered > sizeof(FILE_NOTIFY_INFORMATION) )
+		// dimhotepus: Was "> sizeof(FILE_NOTIFY_INFORMATION)", which dropped a single
+		// event for a one-character file name (record is exactly that size).
+		if ( dwErrorCode == ERROR_SUCCESS && dwNumberOfBytesTransfered >= offsetof(FILE_NOTIFY_INFORMATION, FileName) )
 		{
 			auto *pFileNotifyInformation = (FILE_NOTIFY_INFORMATION *)pDirWatcherOverlapped->m_pDirWatcher->m_pFileInfo;
 			do 
@@ -288,7 +495,12 @@ public:
 void CheckDirectoryForChanges( const char *path_buff, CDirWatcher *pDirWatch, bool bRecurse )
 {
 	DIR *dir = opendir(path_buff);
-	char fullpath[MAX_PATH];
+	// dimhotepus: Directory may be gone by the time event is delivered.
+	if ( !dir )
+		return;
+	// dimhotepus: Was char[MAX_PATH] (260) written with snprintf( ..., PATH_MAX )
+	// (1024): stack buffer overflow on long paths.
+	char fullpath[PATH_MAX];
 	struct dirent *dirent;
 	struct timespec ts = { 0, 0 };
 	bool bTimeSet = false;
@@ -298,7 +510,7 @@ void CheckDirectoryForChanges( const char *path_buff, CDirWatcher *pDirWatch, bo
 		if (strcmp(dirent->d_name, ".") == 0 || strcmp(dirent->d_name, "..") == 0)
 			continue;
 		
-		snprintf( fullpath, PATH_MAX, "%s/%s", path_buff, dirent->d_name );
+		snprintf( fullpath, sizeof(fullpath), "%s/%s", path_buff, dirent->d_name );
 		
 		struct stat    st;
 		if (lstat(fullpath, &st) != 0)
@@ -327,13 +539,14 @@ static void fsevents_callback( ConstFSEventStreamRef streamRef, void *clientCall
 							  const FSEventStreamEventFlags eventMasks[], const FSEventStreamEventId eventIDs[] )
 {
     char  path_buff[PATH_MAX];
-	for (int i=0; i < numEvents; i++) 
+	for (size_t i=0; i < numEvents; i++)
 	{
 		char **paths = (char **)eventPaths;
 		
-        strcpy(path_buff, paths[i]);
-        int len = strlen(path_buff);
-        if (path_buff[len-1] == '/') 
+		// dimhotepus: strcpy could overflow, empty path read path_buff[-1].
+        V_strncpy(path_buff, paths[i], sizeof(path_buff));
+        intp len = V_strlen(path_buff);
+        if (len > 0 && path_buff[len-1] == '/')
 		{
             // chop off a trailing slash
             path_buff[--len] = '\0';
@@ -370,17 +583,37 @@ void CDirWatcher::SetDirToWatch( const char *pchDir )
 	
 	CPathString strPath( pchDir );
 #ifdef WIN32
+	// dimhotepus: Watching another directory leaked the previous handle and buffers.
+	if ( m_hFile != INVALID_HANDLE_VALUE )
+	{
+		if ( m_pOverlapped )
+			static_cast<DirWatcherOverlapped *>( m_pOverlapped )->m_pDirWatcher = nullptr;
+		::CancelIo( m_hFile );
+		::SleepEx( 0, TRUE );
+		::CloseHandle( m_hFile );
+		m_hFile = INVALID_HANDLE_VALUE;
+	}
+
 	// open the directory
 	m_hFile = ::CreateFileW( strPath.GetWCharPathPrePended(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_BACKUP_SEMANTICS, nullptr );
+	// dimhotepus: Posting a watch on INVALID_HANDLE_VALUE.
+	if ( m_hFile == INVALID_HANDLE_VALUE )
+	{
+		Warning( "CDirWatcher: unable to watch '%s'.\n", strPath.GetUTF8Path() );
+		return;
+	}
 
-	// create our buffers
-	m_pFileInfo = malloc( k_cubDirWatchBufferSize );
-	m_pOverlapped = malloc( sizeof( DirWatcherOverlapped ) );
+	// create our buffers (reused when watching another directory)
+	if ( !m_pFileInfo )
+		m_pFileInfo = malloc( k_cubDirWatchBufferSize );
+	if ( !m_pOverlapped )
+		m_pOverlapped = malloc( sizeof( DirWatcherOverlapped ) );
 
 	// post a watch
 	PostDirWatch();
 #elif defined(OSX)
-	CFStringRef mypath = CFStringCreateWithCString( NULL, strPath.GetUTF8Path(), kCFStringEncodingMacRoman );
+	// dimhotepus: Path is UTF-8, not MacRoman (non-ASCII dirs were mangled).
+	CFStringRef mypath = CFStringCreateWithCString( NULL, strPath.GetUTF8Path(), kCFStringEncodingUTF8 );
 	if ( !mypath )
 	{
 		Assert( !"Failed to CFStringCreateWithCString watcher path" );
@@ -415,7 +648,7 @@ void CDirWatcher::SetDirToWatch( const char *pchDir )
 	TIMEVAL_TO_TIMESPEC( &tv, &m_modTime );
 		
 #else
-	Assert( !"Impl me" );
+	CDirWatcherFriend::Start( this, strPath.GetUTF8Path() );
 #endif
 }
 
@@ -461,6 +694,8 @@ bool CDirWatcher::GetChangedFile( CUtlString *psFile )
 	// this will trigger any pending directory reads
 	// this does get hit other places in the code; so the callback can happen at any time
 	::SleepEx( 0, TRUE );
+#elif !defined(OSX)
+	CDirWatcherFriend::Pump( this );
 #endif
 
 	if ( !m_listChangedFiles.Count() )
