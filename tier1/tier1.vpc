@@ -84,7 +84,8 @@ $Project "tier1"
 		$File	"utlstring.cpp"
 		$File	"utlsymbol.cpp"
 		$File	"utlbinaryblock.cpp"
-		$File	"pathmatch.cpp" [$LINUXALL]
+		// dimhotepus: Case-insensitive path shim for all case-sensitive POSIX (Linux, Android, FreeBSD).
+		$File	"pathmatch.cpp" [$POSIX && !$OSXALL]
 	}
 
 	// Select bits from the LZMA SDK to support lzmaDecoder.h

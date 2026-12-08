@@ -32,7 +32,12 @@
 // STEAM3.../src/lib/linux32/release/pathmatch.o - steam3 checked in version
 // STEAM3.../src/devtools/makefile_base_posix.mak - look for the _WRAP references
 
-#ifdef LINUX
+// dimhotepus: Was LINUX only. Needs GNU-style "ld --wrap" (GNU ld, gold, lld)
+// and is only useful on case-sensitive file systems: Linux, Android, FreeBSD.
+// Apple ld64 has no --wrap and APFS / HFS+ are case-insensitive by default.
+#include "tier0/os.h"
+
+#if defined(POSIX) && !defined(PLATFORM_APPLE)
 
 #include <cstdio>
 #include <cstdlib>
@@ -40,7 +45,9 @@
 #include <cstdint>
 #include <strings.h>
 #include <unistd.h>
+#ifdef MAIN_TEST
 #include <getopt.h>
+#endif
 #include <cerrno>
 #include <csignal>
 #include <cctype>
@@ -62,10 +69,12 @@
 #define strcasecmp utf8casecmp
 #endif
 
-static bool s_bShowDiag;
-#define DEBUG_MSG( ... ) if ( s_bShowDiag ) fprintf( stderr, ##__VA_ARGS__ )
-#define DEBUG_BREAK() __asm__ __volatile__ ( "int $3" )
-#define _COMPILE_TIME_ASSERT(pred) switch(0){case 0:case pred:;}
+// dimhotepus: Was a plain global written on every wrapped call from any
+// thread (data race). Diagnostics flag is per calling thread now.
+static thread_local bool s_bShowDiag;
+#define DEBUG_MSG( ... ) do { if ( s_bShowDiag ) fprintf( stderr, ##__VA_ARGS__ ); } while ( false )
+// dimhotepus: Was x86-only "int $3". SIGTRAP works on every POSIX CPU.
+#define DEBUG_BREAK() raise( SIGTRAP )
 
 #define WRAP( fn, ret, ... ) \
 	ret __real_##fn(__VA_ARGS__); \
@@ -78,6 +87,8 @@ extern "C" int __real_access(const char *pathname, int mode);
 extern "C" DIR *__real_opendir(const char *name);
 
 
+// dimhotepus: UTF-8 case folding is only used when UTF8_PATHMATCH is defined.
+#ifdef UTF8_PATHMATCH
 // UTF-8 work from PhysicsFS: https://icculus.org/physfs/
 //  Even if it wasn't under the zlib license, Ryan wrote all this code originally.
 
@@ -300,7 +311,6 @@ inline __attribute__ ((always_inline)) static int utf8casecmp_loop(const uint32_
 	}
 }
 
-#ifdef UTF8_PATHMATCH
 static int utf8casecmp(const char *str1, const char *str2)
 {
 	uint32_t *folded1 = fold_utf8(str1);
@@ -610,6 +620,9 @@ PathMod_t pathmatch( const char *pszIn, char **ppszOut, bool bAllowBasenameMisma
 		else
 		{
 			DEBUG_MSG( "Unmatched %s\n", pszIn );
+			// dimhotepus: Heap copy for long paths leaked on failure.
+			if ( pPath != pszOutBuf )
+				free( pPath );
 		}
 
 #ifndef DO_PATHMATCH_CACHE
@@ -740,6 +753,8 @@ extern "C" {
 	}
 
 
+	// dimhotepus: *64 variants exist only in glibc and bionic.
+#if defined(__GLIBC__) || defined(PLATFORM_ANDROID)
 	WRAP(fopen64, FILE *, const char *path, const char *mode)
 	{
 		// if mode does not have w, a, or +, it's open for read.
@@ -748,6 +763,7 @@ extern "C" {
 
 		return CALL(fopen64)( mpath, mode );
 	}
+#endif
 
 	WRAP(open, int, const char *pathname, int flags, mode_t mode)
 	{
@@ -756,12 +772,14 @@ extern "C" {
 		return CALL(open)( mpath, flags, mode );
 	}
 
+#if defined(__GLIBC__) || defined(PLATFORM_ANDROID)
 	WRAP(open64, int, const char *pathname, int flags, mode_t mode)
 	{
 		bool bAllowBasenameMismatch = ((flags & (O_WRONLY | O_RDWR)) != 0);
 		CWrap mpath( pathname, bAllowBasenameMismatch );
 		return CALL(open64)( mpath, flags, mode );
 	}
+#endif
 
 	int __wrap_creat(const char *pathname, mode_t mode)
 	{
@@ -795,6 +813,8 @@ extern "C" {
 		return CALL(opendir)( CWrap( name, false ) );
 	}
 
+	// dimhotepus: Legacy glibc stat entry points (glibc < 2.33 headers).
+#if defined(__GLIBC__)
     WRAP(__xstat, int, int __ver, __const char *__filename, struct stat *__stat_buf)
     {
         return CALL(__xstat)( __ver, CWrap( __filename, false), __stat_buf );
@@ -814,6 +834,7 @@ extern "C" {
     {
         return CALL(__lxstat64)( __ver, CWrap( __filename, false), __stat_buf );
     }
+#endif
 
 	WRAP(chmod, int, const char *path, mode_t mode)
 	{
@@ -845,12 +866,15 @@ extern "C" {
         return CALL(mknod)( CWrap( pathname, true), mode, dev );
 	}
 
+	// dimhotepus: Linux mount(2) signature, BSD one differs.
+#if defined(__linux__)
 	WRAP(mount, int, const char *source, const char *target,
 		 const char *filesystemtype, unsigned long mountflags,
 		 const void *data)
 	{
 		return CALL(mount)( CWrap( source, false ), CWrap( target, false ), filesystemtype, mountflags, data );
 	}
+#endif
 
 	WRAP(unlink, int, const char *pathname)
 	{
@@ -887,7 +911,8 @@ extern "C" {
 		return CALL(mkdir)( CWrap( pathname, true ), mode );
 	}
 
-	WRAP(rmdir, char *, const char *pathname)
+	// dimhotepus: Was declared returning char *, rmdir(2) returns int.
+	WRAP(rmdir, int, const char *pathname)
 	{
 		return CALL(rmdir)( CWrap( pathname, false ) );
 	}
