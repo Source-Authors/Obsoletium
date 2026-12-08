@@ -980,7 +980,10 @@ bool IntersectRayWithRay( const Ray_t &ray0, const Ray_t &ray1, float &t, float 
 
 	Vector v0xv1 = v0.Cross( v1 );
 	float lengthSq = v0xv1.LengthSqr();
-	if( lengthSq == 0.0f )
+	// dimhotepus: v0, v1 are unit, so lengthSq = sin^2(angle). Was == 0: nearly parallel lines got
+	// t, s = det / lengthSq dominated by rounding (and a denormal lengthSq overflowed). Treat
+	// angles below 1e-6 rad as parallel.
+	if( lengthSq <= 1e-12f )
 	{
 		t = 0; s = 0;
 		return false;		// parallel
@@ -1753,12 +1756,16 @@ void ResolveQuadratic( double tPlus, double tMinus,
 	double sDenomMinus = ( axisU0[projU] * ( 1 - tMinus ) ) + ( axisU1[projU] * tMinus );
 
 	double sPlus = UNINIT, sMinus = UNINIT;
-	if( fabs( sDenomPlus ) >= 1e-5 )
+	// dimhotepus: Was fabs( sDenom ) >= 1e-5 (absolute, in world units): relative to the projected
+	// U edge lengths it interpolates now, so small quads aren't rejected and large ones don't
+	// divide by rounding noise. ">" also rejects 0 when both edges project to 0.
+	const double sDenomEpsilon = 1e-6 * Max( fabs( axisU0[projU] ), fabs( axisU1[projU] ) );
+	if( fabs( sDenomPlus ) > sDenomEpsilon )
 	{
 		sPlus = ( pt[projU] - axisOrigin[projU] - ( axisV0[projU] * tPlus ) ) / sDenomPlus; 
 	}
 
-	if( fabs( sDenomMinus ) >= 1e-5 )
+	if( fabs( sDenomMinus ) > sDenomEpsilon )
 	{
 		sMinus = ( pt[projU] - axisOrigin[projU] - ( axisV0[projU] * tMinus ) ) / sDenomMinus; 
 	}
@@ -1821,7 +1828,6 @@ QuadBarycentricRetval_t PointInQuadToBarycentric( const Vector &v1, const Vector
 	const Vector &v3, const Vector &v4, const Vector &point, Vector2D &uv )
 {
 #define PIQ_TEXTURE_EPSILON		0.001
-#define PIQ_PLANE_EPSILON		0.1
 #define PIQ_DOT_EPSILON			0.99f
 
 	//
@@ -1851,7 +1857,9 @@ QuadBarycentricRetval_t PointInQuadToBarycentric( const Vector &v1, const Vector
 	//
 	if( axisUNorm[0].Dot( axisUNorm[1] ) > PIQ_DOT_EPSILON )
 	{
-		if( FloatMakePositive( lengthU[0] - lengthU[1] ) < PIQ_PLANE_EPSILON )
+		// dimhotepus: Relative (was < 0.1 world units): 1e-3 of the edge length, ~0.1 for the
+		// ~100 unit quads the absolute value was tuned for.
+		if( FloatMakePositive( lengthU[0] - lengthU[1] ) < 1e-3f * Max( lengthU[0], lengthU[1] ) )
 		{
 			return QuadWithParallelEdges( v1, axisUNorm[0], lengthU[0], axisVNorm[0], lengthV[0], point, uv );
 		}
@@ -1933,7 +1941,12 @@ QuadBarycentricRetval_t PointInQuadToBarycentric( const Vector &v1, const Vector
 		  ( axisU[0][projAxes[1]] * axisV[0][projAxes[0]] ) - 
 		  ( axisU[0][projAxes[0]] * axisV[0][projAxes[1]] );
 
-	if( ( A > -PIQ_PLANE_EPSILON ) && ( A < PIQ_PLANE_EPSILON ) )
+	// dimhotepus: A has units length^2 (it is (U0 - U1) x V0 projected), so the absolute
+	// |A| < 0.1 sent small quads (edges < ~0.3 units) to the approximate averaged-parallelogram
+	// path and let near-degenerate large ones through. Relative to the edge lengths now; with the
+	// stable root formula below a small A is solved accurately by the quadratic path anyway.
+	const double scaleA = ( double( axisU[0].Length() ) + axisU[1].Length() ) * axisV[0].Length();
+	if( FloatMakePositive( float( A ) ) <= 1e-6 * scaleA )
 	{
 		// shouldn't be here -- this should have been take care of in the "early out"
 //		Assert( 0 );
@@ -1973,9 +1986,26 @@ QuadBarycentricRetval_t PointInQuadToBarycentric( const Vector &v1, const Vector
 			return BARY_QUADRATIC_NEGATIVE_DISCRIMINANT;
 		}
 
+		// dimhotepus: Stable roots of A x^2 - negB x + C = 0: (negB +- quad) / 2A cancels for the
+		// root near C / negB when |A| is small. q = (negB + sign(negB) quad) / 2 gives q / A and
+		// C / q; QPlus / QMinus keep their meaning (+quad / -quad root).
 		double quad = sqrt( discriminant );
-		double QPlus = ( negB + quad ) / ( 2.0f * A );
-		double QMinus = ( negB - quad ) / ( 2.0f * A );
+		double QPlus, QMinus;
+		const double q = 0.5 * ( negB + copysign( quad, negB ) );
+		if ( q == 0.0 )
+		{
+			QPlus = QMinus = 0.0;	// negB == 0 and discriminant == 0: double root 0
+		}
+		else if ( negB >= 0.0 )
+		{
+			QPlus = q / A;
+			QMinus = C / q;
+		}
+		else
+		{
+			QPlus = C / q;
+			QMinus = q / A;
+		}
 
 		ResolveQuadratic( QPlus, QMinus, axisU[0], axisU[1], axisV[0], axisV[1], v1, point, projAxes[0], s, t );
 	}
@@ -1998,7 +2028,6 @@ QuadBarycentricRetval_t PointInQuadToBarycentric( const Vector &v1, const Vector
 	return BARY_QUADRATIC_TRUE;
 
 #undef PIQ_TEXTURE_EPSILON
-#undef PIQ_PLANE_EPSILON
 // dimhotepus: Was left defined.
 #undef PIQ_DOT_EPSILON
 }
@@ -3070,7 +3099,11 @@ bool RayHasFullyContainedIntersectionWithQuad( const Ray_t &ray,
 		}
 		else //not swept, so this is actually a point on quad question
 		{
-			if( fabs( vQuadNormal.Dot( ray.m_Start ) - fQuadPlaneDist ) < 1e-6 )
+			// dimhotepus: Relative to the magnitudes involved (was < 1e-6 absolute, below the
+			// rounding error of the dot product beyond ~10 units from the origin).
+			const float flScale = Max( Max( 1.0f, fabsf( fQuadPlaneDist ) ),
+				Max( Max( fabsf( ray.m_Start.x ), fabsf( ray.m_Start.y ) ), fabsf( ray.m_Start.z ) ) );
+			if( fabs( vQuadNormal.Dot( ray.m_Start ) - fQuadPlaneDist ) < 1e-6f * flScale )
 			{
 				ptPlaneIntersections[0] = ray.m_Start;
 				iPlaneIntersectionsCount = 1;
