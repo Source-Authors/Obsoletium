@@ -11,6 +11,7 @@
 #include "collisionutils.h"
 
 #include <cmath>    // std::signbit
+#include <utility>  // std::swap
 
 #include "cmodel.h"
 #include "tier0/dbg.h"
@@ -36,6 +37,10 @@ static void Collision_ClearTrace( const Vector &vecRayStart, const Vector &vecRa
 	pTrace->allsolid = false;
 	pTrace->fraction = 1.0f;
 	pTrace->contents = 0;
+	// dimhotepus: plane and dispFlags were left from whatever the trace held before (a reused
+	// trace kept the previous hit's plane on a miss). Clear them like the CBaseTrace constructor.
+	BitwiseClear( pTrace->plane );
+	pTrace->dispFlags = 0;
 }
 
 
@@ -1768,7 +1773,8 @@ QuadBarycentricRetval_t QuadWithParallelEdges( const Vector &vecOrigin,
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
-void ResolveQuadratic( double tPlus, double tMinus, 
+// dimhotepus: static, internal helper (not declared in any header).
+static void ResolveQuadratic( double tPlus, double tMinus,
 					   const Vector axisU0, const Vector axisU1,
 					   const Vector axisV0, [[maybe_unused]] const Vector axisV1,
 					   const Vector axisOrigin, const Vector pt,
@@ -1908,9 +1914,16 @@ QuadBarycentricRetval_t PointInQuadToBarycentric( const Vector &v1, const Vector
 	//
 	// get the "projection" axes
 	//
-	Vector2D projAxes;
-	Vector vNormal = axisU[0].Cross( axisV[0] );
-	GetNonMajorAxes( vNormal, projAxes );
+	// dimhotepus: int indices. GetNonMajorAxes keeps its Vector2D signature, but indexing
+	// with the floats needed a float -> int conversion on each of the ~40 uses below.
+	int projAxes[2];
+	{
+		Vector2D projAxesF;
+		Vector vNormal = axisU[0].Cross( axisV[0] );
+		GetNonMajorAxes( vNormal, projAxesF );
+		projAxes[0] = static_cast<int>( projAxesF[0] );
+		projAxes[1] = static_cast<int>( projAxesF[1] );
+	}
 
 	//
 	// NOTE: axisU[0][projAxes[0]] < axisU[0][projAxes[1]], 
@@ -1918,10 +1931,7 @@ QuadBarycentricRetval_t PointInQuadToBarycentric( const Vector &v1, const Vector
 	//
 	if( FloatMakePositive( axisU[0][projAxes[0]] ) < FloatMakePositive( axisU[0][projAxes[1]] ) )
 	{
-		// dimhotepus: Correct, int here as we use it for indexed :(
-		int tmp = static_cast<int>(projAxes[0]);
-		projAxes[0] = static_cast<int>(projAxes[1]);
-		projAxes[1] = tmp;
+		std::swap( projAxes[0], projAxes[1] );
 	}
 
 	// Here's how we got these equations:
