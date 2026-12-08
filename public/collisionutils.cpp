@@ -967,10 +967,21 @@ bool IntersectRayWithRay( const Ray_t &ray0, const Ray_t &ray1, float &t, float 
 	i1 = v1 * s;
 	i0 += ray0.m_Start;
 	i1 += ray1.m_Start;
-	if( i0.x == i1.x && i0.y == i1.y && i0.z == i1.z )
-		return true;
 
-	return false;
+	// dimhotepus: Was i0 == i1 exactly, which rounding almost never gives even for lines that do
+	// intersect. The closest points of intersecting lines differ by rounding error that grows
+	// with the coordinate magnitude and with 1 / sin(angle between the lines) (measured: up to
+	// ~4.5 * FLT_EPSILON * scale / sin over 3M random intersecting pairs at scales 10..16384).
+	// A fixed ULP count can't express that (ULPs of coordinates near 0 are tiny; the error comes
+	// from the larger inputs), so accept |i0 - i1| <= 16 * FLT_EPSILON * scale / sin, written
+	// without sqrt / division as |i0 - i1|^2 * |v0 x v1|^2 <= (16 * FLT_EPSILON * scale)^2.
+	const auto MaxAbs = []( const Vector &a )
+	{
+		return Max( Max( fabsf( a.x ), fabsf( a.y ) ), fabsf( a.z ) );
+	};
+	const float scale = Max( Max( 1.0f, MaxAbs( i0 ) ), Max( MaxAbs( ray0.m_Start ), MaxAbs( ray1.m_Start ) ) );
+	const float tolerance = 16.0f * FLT_EPSILON * scale;
+	return i0.DistToSqr( i1 ) * lengthSq <= tolerance * tolerance;
 }
 
 //-----------------------------------------------------------------------------

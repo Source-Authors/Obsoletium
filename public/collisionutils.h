@@ -68,6 +68,8 @@ bool ComputeIntersectionBarycentricCoordinates( const Ray_t& ray,
 // Returns whether or not there was an intersection.  The "t" paramter is the
 // distance along ray0 and the "s" parameter is the distance along ray1.  If 
 // the two lines to not intersect the "t" and "s" represent the closest approach.
+// dimhotepus: "Intersect" means the closest points agree within rounding:
+// |i0 - i1| <= 16 * FLT_EPSILON * scale / sin(angle) (was exact float equality).
 // dimhotepus: "t" and "s" are set to 0 if the rays are parallel (the comment said they were left
 // unchanged; the code has always zeroed them). They are distances along the normalized ray
 // directions, not fractions of m_Delta.
