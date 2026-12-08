@@ -2108,7 +2108,9 @@ public:
 	{
 		FourVectors lineDelta = p1;
 		lineDelta -= p0;
-		fltx4 OOlineDirDotlineDir = ReciprocalSIMD( p1 * p1 );
+		// dimhotepus: Was ReciprocalSIMD( p1 * p1 ): t = (P - p0).d / (d.d) needs d = p1 - p0, so the
+		// result was only right for p0 == 0 (DistSqrToLineSegment below always used d.d).
+		fltx4 OOlineDirDotlineDir = ReciprocalSIMD( lineDelta * lineDelta );
 		FourVectors v4OurPnt = *this;
 		v4OurPnt -= p0;
 		return MulSIMD( OOlineDirDotlineDir, v4OurPnt * lineDelta );
