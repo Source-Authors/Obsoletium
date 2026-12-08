@@ -9,13 +9,14 @@
 #define SE_PUBLIC_TIER0_STACKALLOC_H_
 
 #include "basetypes.h"  // AlignValue, uintp
+#include "os.h"         // PLATFORM_APPLE, PLATFORM_FREEBSD, LINUX
 
 // dimhotepus: <malloc.h> doesn't exist on macOS and is an #error on FreeBSD.
 #if defined(_WIN32)
 #include <malloc.h>  // _alloca, _msize
-#elif defined(__APPLE__)
+#elif defined(PLATFORM_APPLE)
 #include <malloc/malloc.h>  // malloc_size
-#elif defined(__FreeBSD__)
+#elif defined(PLATFORM_FREEBSD)
 #include <malloc_np.h>  // malloc_usable_size
 #else
 #include <malloc.h>  // malloc_usable_size
@@ -43,9 +44,9 @@
 
 #if defined( _WIN32 )
 	#define mallocsize( _p )		( _msize( _p ) )
-#elif defined( __APPLE__ )
+#elif defined( PLATFORM_APPLE )
 	#define mallocsize( _p )		( malloc_size( _p ) )
-#elif defined( __linux__ ) || defined( __FreeBSD__ )
+#elif defined( LINUX ) || defined( PLATFORM_FREEBSD )
 	#define mallocsize( _p )		( malloc_usable_size( _p ) )
 #else
 	#error "Please define mallocsize for your platform"

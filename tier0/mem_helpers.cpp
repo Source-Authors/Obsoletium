@@ -11,13 +11,13 @@
 #if defined( _WIN32 )
 #include "winlite.h"
 #include <malloc.h>          // _get_heap_handle
-#elif defined( __APPLE__ )
+#elif defined( PLATFORM_APPLE )
 #include <crt_externs.h>     // _NSGetArgc, _NSGetArgv
 #include <malloc/malloc.h>   // malloc_zone_statistics
 #include <sys/types.h>
 #include <sys/sysctl.h>      // sysctl, kinfo_proc, P_TRACED
 #include <unistd.h>          // getpid
-#elif defined( __linux__ )
+#elif defined( LINUX )
 #include <cerrno>
 #include <fcntl.h>           // open
 #include <malloc.h>          // mallinfo2 / mallinfo
@@ -199,7 +199,7 @@ constexpr char kRandomizeMemory[] = "-RANDOMIZEMEMORY";
 static_assert( IsFirstCharUnique( kNoInitMemory ) );
 static_assert( IsFirstCharUnique( kRandomizeMemory ) );
 
-#if defined( __linux__ )
+#if defined( LINUX )
 // Reads a /proc file into the callback in fixed-size pieces using raw syscalls
 // (fopen/ifstream would malloc).
 template <typename Callback>
@@ -250,7 +250,7 @@ void ForEachCommandLinePiece( Callback &&callback ) noexcept
 	// GetCommandLineA()-backed, valid at any time in the process lifetime.
 	if ( const char *pszCmdLine{ Plat_GetCommandLineA() } )
 		callback( pszCmdLine, std::strlen( pszCmdLine ) );
-#elif defined( __APPLE__ )
+#elif defined( PLATFORM_APPLE )
 	// Filled by dyld before any static initializer runs.
 	const int *pArgc{ _NSGetArgc() };
 	char **const *pArgv{ _NSGetArgv() };
@@ -265,7 +265,7 @@ void ForEachCommandLinePiece( Callback &&callback ) noexcept
 			callback( " ", 1 );
 		}
 	}
-#elif defined( __linux__ )
+#elif defined( LINUX )
 	// NUL-separated argv, available from the first instruction of the process.
 	ReadProcFile( "/proc/self/cmdline", [&callback]( const char *p, size_t n ) noexcept
 	{
@@ -279,9 +279,9 @@ void ForEachCommandLinePiece( Callback &&callback ) noexcept
 
 [[nodiscard, maybe_unused]] bool IsDebuggerAttached() noexcept
 {
-#if defined( _WIN32 ) || defined( __APPLE__ )
+#if defined( _WIN32 ) || defined( PLATFORM_APPLE )
 	return Plat_IsInDebugSession();
-#elif defined( __linux__ )
+#elif defined( LINUX )
 	// "TracerPid:\t<pid>" in /proc/self/status, non-zero when ptrace-attached.
 	// Parsed as a stream, so it does not matter where read() splits the file.
 	CTokenMatcher tracer{ "TRACERPID:" };
@@ -327,7 +327,7 @@ void ForEachCommandLinePiece( Callback &&callback ) noexcept
 // Fill-pattern address reservation
 //-----------------------------------------------------------------------------
 
-#if defined( _WIN32 ) || defined( __linux__ )
+#if defined( _WIN32 ) || defined( LINUX )
 // Zero-extended 32-bit fill values: what a pointer becomes when it went through a
 // DWORD/int (truncation bug) or was loaded from a fill-patterned 32-bit field.
 // On 64-bit the full-width patterns (0xFFEEFFEEFFEEFFEE, 0xCDCDCDCDCDCDCDCD, ...) need
@@ -368,7 +368,7 @@ void ReserveNoAccess( std::uintptr_t address ) noexcept
 		(void)VirtualAlloc( pGranule, kReserveGranularity, MEM_RESERVE, PAGE_NOACCESS );
 	}
 }
-#elif defined( __linux__ )
+#elif defined( LINUX )
 #ifndef MAP_FIXED_NOREPLACE
 #define MAP_FIXED_NOREPLACE 0x100000
 #endif
@@ -388,7 +388,7 @@ void ReserveNoAccess( std::uintptr_t address ) noexcept
 	}
 }
 #endif
-#endif  // _WIN32 || __linux__
+#endif  // _WIN32 || LINUX
 
 //-----------------------------------------------------------------------------
 // One-time, lock-free mode resolution
@@ -456,7 +456,7 @@ static_assert( std::atomic<InitMode>::is_always_lock_free );
 
 void ReserveFillPatternAddresses()
 {
-#if defined( _WIN32 ) || defined( __linux__ )
+#if defined( _WIN32 ) || defined( LINUX )
 	static std::atomic<bool> s_bReserved{ false };
 	if ( s_bReserved.exchange( true, std::memory_order_acq_rel ) )
 		return;
@@ -514,13 +514,13 @@ void DoApplyMemoryInitializations( void *pMem, size_t nSize )
 	const DWORD dwError{ GetLastError() };
 	// Anything but a normal end of walk means the heap is corrupted.
 	return dwError == ERROR_NO_MORE_ITEMS ? nTotal : (std::numeric_limits<size_t>::max)();
-#elif defined( __APPLE__ )
+#elif defined( PLATFORM_APPLE )
 
 	// Aggregated over all malloc zones; takes zone locks internally, no allocation.
 	malloc_statistics_t stats{};
 	malloc_zone_statistics( nullptr, &stats );
 	return stats.size_in_use;
-#elif defined( __linux__ ) && defined( __GLIBC__ )
+#elif defined( LINUX ) && defined( __GLIBC__ )
 
 	// Sums all arenas: in-use chunks + mmap()ed blocks.
 #if __GLIBC_PREREQ( 2, 33 )

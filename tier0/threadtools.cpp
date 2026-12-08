@@ -49,7 +49,7 @@ typedef PTHREAD_START_ROUTINE LPTHREAD_START_ROUTINE;
 #ifdef LINUX
 #include <sys/syscall.h> // dimhotepus: gettid / tgkill.
 #endif
-#if defined(__FreeBSD__)
+#if defined(PLATFORM_FREEBSD)
 // dimhotepus: pthread_setname_np, pthread_setaffinity_np, pthread_timedjoin_np,
 // pthread_suspend_np / pthread_resume_np, cpuset_t.
 #include <pthread_np.h>
@@ -375,7 +375,7 @@ void ThreadSetAffinity( ThreadHandle_t hThread, intp nAffinityMask )
 		if ( ( static_cast<uint64>( nAffinityMask ) >> i ) & 1 )
 			CPU_SET( i, &cpuSet );
 	}
-#if defined(__ANDROID__)
+#if defined(PLATFORM_ANDROID)
 	// dimhotepus: Bionic has no pthread_setaffinity_np; sched_setaffinity
 	// works on the calling thread only.
 	if ( pthread_equal( (pthread_t)hThread, pthread_self() ) )
@@ -383,7 +383,7 @@ void ThreadSetAffinity( ThreadHandle_t hThread, intp nAffinityMask )
 #else
 	pthread_setaffinity_np( (pthread_t)hThread, sizeof( cpuSet ), &cpuSet );
 #endif
-#elif defined(__FreeBSD__)
+#elif defined(PLATFORM_FREEBSD)
 	// dimhotepus: FreeBSD affinity (was no-op).
 	cpuset_t cpuSet;
 	CPU_ZERO( &cpuSet );
@@ -479,7 +479,7 @@ bool ThreadJoin( ThreadHandle_t hThread, unsigned timeout )
 			error.c_str() );
 		return false;
 	}
-#elif ( defined(LINUX) && !defined(__ANDROID__) ) || defined(__FreeBSD__)
+#elif ( defined(LINUX) && !defined(PLATFORM_ANDROID) ) || defined(PLATFORM_FREEBSD)
 	// dimhotepus: Bionic has no pthread_timedjoin_np (Android didn't link);
 	// FreeBSD has it, so it honors the timeout too.
 	if ( timeout != TT_INFINITE )
@@ -507,7 +507,7 @@ bool ThreadJoin( ThreadHandle_t hThread, unsigned timeout )
 static void SetPthreadDebugName( [[maybe_unused]] pthread_t thread, [[maybe_unused]] const char *pszName )
 {
 // dimhotepus: FreeBSD 12.2+ has the Linux-style pthread_setname_np.
-#if defined( LINUX ) || defined( __FreeBSD__ )
+#if defined( LINUX ) || defined( PLATFORM_FREEBSD )
 	// The thread name is a meaningful C language string, whose length is
 	// restricted to 16 characters, including the terminating null byte ('\0').
 	char szThreadName[ 16 ];
@@ -567,7 +567,7 @@ void ThreadSetDebugName( ThreadId_t id, const char *pszName )
 			::SetThreadDescription( handle, description );
 		}
 	}
-#elif defined( _LINUX ) || defined( __FreeBSD__ )
+#elif defined( _LINUX ) || defined( PLATFORM_FREEBSD )
 	// dimhotepus: ThreadId_t is pthread_t on POSIX.
 	SetPthreadDebugName( id == INVALID_THREAD_ID ? pthread_self() : (pthread_t)id, pszName );
 #elif defined( OSX )
@@ -712,7 +712,7 @@ bool CThreadSyncObject::Wait( uint32 dwTimeout )
             // created with: monotonic everywhere but Apple (no
             // pthread_condattr_setclock there).  FreeBSD/Android used wall
             // clock, so a clock change shortened or stretched waits.
-#if !defined( __APPLE__ )
+#if !defined( PLATFORM_APPLE )
             clock_gettime( CLOCK_MONOTONIC, &now );
 #else
             clock_gettime( CLOCK_REALTIME, &now );
@@ -781,7 +781,7 @@ CThreadEvent::CThreadEvent( bool bManualReset )
     pthread_condattr_init( &condAttr );
     // dimhotepus: Monotonic on every POSIX that supports it (FreeBSD, Android
     // too), not only LINUX.  Wait() computes deadlines on the same clock.
-#if !defined( __APPLE__ )
+#if !defined( PLATFORM_APPLE )
     pthread_condattr_setclock( &condAttr, CLOCK_MONOTONIC );
 #endif
     pthread_cond_init( &m_Condition, &condAttr );
@@ -2188,7 +2188,7 @@ unsigned int CThread::Suspend()
 	{
 	};
 	return ( susCount) != 0;
-#elif defined(__FreeBSD__)
+#elif defined(PLATFORM_FREEBSD)
 	// dimhotepus: FreeBSD (was #error).
 	const int susCount = m_nSuspendCount++;
 	pthread_suspend_np( m_threadId );
@@ -2213,7 +2213,7 @@ unsigned int CThread::Resume()
 	{
 	};	
 	return ( susCount - 1) != 0;
-#elif defined(__FreeBSD__)
+#elif defined(PLATFORM_FREEBSD)
 	// dimhotepus: FreeBSD (was #error).
 	const int susCount = m_nSuspendCount--;
 	pthread_resume_np( m_threadId );

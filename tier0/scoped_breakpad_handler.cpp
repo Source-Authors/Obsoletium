@@ -6,10 +6,6 @@
 #include <climits>
 #include <string>
 
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
-
 // dimhotepus: Breakpad has in-process clients only for Windows, Linux (incl.
 // Android) and macOS.  iOS (client/ios is a different API) and FreeBSD (no
 // client) used to hit #error; they now get a no-op handler.
@@ -19,7 +15,7 @@
 #elif defined(_LINUX)
 #define S1_BREAKPAD_LINUX 1
 #include "client/linux/handler/exception_handler.h"
-#elif defined(OSX) && !(defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE)
+#elif defined(PLATFORM_MACOS)  // dimhotepus: tier0/os.h macro instead of TargetConditionals.h here.
 #define S1_BREAKPAD_MAC 1
 #include "client/mac/handler/exception_handler.h"
 #else

@@ -277,7 +277,7 @@
 // Linux had a few areas where it didn't construct objects in the same order that Windows does.
 // So when CVProfile::CVProfile() would access g_pMemAlloc, it would crash because the allocator wasn't initalized yet.
 // dimhotepus: init_priority isn't supported by the Mach-O / Darwin toolchain.
-#if defined(POSIX) && !defined(__APPLE__)
+#if defined(POSIX) && !defined(PLATFORM_APPLE)
 		#define CONSTRUCT_EARLY __attribute__((init_priority(101)))
 #else
 		#define CONSTRUCT_EARLY

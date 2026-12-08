@@ -34,6 +34,28 @@
 #endif
 #endif  // !_WIN32
 
+// dimhotepus: One place that maps compiler OS macros onto PLATFORM_* names, so
+// tier0 stops testing __FreeBSD__ / __ANDROID__ / __APPLE__ / TARGET_OS_* ad hoc
+// in every file.  Linux and macOS keep the existing LINUX / OSX macros (also
+// set on Android and iOS respectively); these only add what had no macro yet.
+// PLATFORM_LINUX is deliberately NOT defined: threadtools.h keys
+// ThreadPriorityEnum_t values on it, defining it would change that ABI.
+#if defined(__ANDROID__)
+#define PLATFORM_ANDROID 1
+#endif
+#if defined(__FreeBSD__)
+#define PLATFORM_FREEBSD 1
+#endif
+#if defined(__APPLE__)
+#define PLATFORM_APPLE 1
+#include <TargetConditionals.h>
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+#define PLATFORM_IOS 1  // iOS, iPadOS, tvOS, watchOS, visionOS
+#else
+#define PLATFORM_MACOS 1
+#endif
+#endif
+
 // dimhotepus: backtrace() / backtrace_symbols() availability.  S1_ prefix:
 // internal macro, must not clash with other projects' PLATFORM_* names.  glibc, macOS,
 // iOS and FreeBSD (-lexecinfo) have <execinfo.h>; musl doesn't, and Bionic

@@ -22,7 +22,7 @@
 
 #if defined( _WIN32 )
 #include <malloc.h>          // _msize
-#elif defined( __APPLE__ )
+#elif defined( PLATFORM_APPLE )
 #include <malloc/malloc.h>   // malloc_size, malloc_zone_pressure_relief
 #include <sys/mman.h>
 #include <unistd.h>
@@ -1319,7 +1319,7 @@ size_t CStdMemAlloc::GetSize( void *pMem )
 
 #if defined( _WIN32 )
 	return _msize( pMem );
-#elif defined( __APPLE__ )
+#elif defined( PLATFORM_APPLE )
 	return malloc_size( pMem );
 #else
 	return malloc_usable_size( pMem );
@@ -1464,7 +1464,7 @@ void CStdMemAlloc::CompactHeap()
 	
 	Msg( "Compacted heap. Largest free block is %zu bytes, optimize heap %s.\n",
 		largestFreeBytes, ok ? "OK" : "FAIL" );
-#elif defined( __APPLE__ )
+#elif defined( PLATFORM_APPLE )
 	// dimhotepus: POSIX used to do nothing here. Return free pages of all zones to the OS.
 	const size_t nReleased = malloc_zone_pressure_relief( nullptr, 0 );
 	Msg( "Compacted heap. Released %zu bytes.\n", nReleased );

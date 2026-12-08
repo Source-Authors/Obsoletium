@@ -20,7 +20,7 @@
 #include <cerrno>
 #include <fcntl.h>
 #include <unistd.h>
-#if defined( __APPLE__ ) || defined( __FreeBSD__ ) || defined( __ANDROID__ )
+#if defined( PLATFORM_APPLE ) || defined( PLATFORM_FREEBSD ) || defined( PLATFORM_ANDROID )
 #include <cstdlib>  // arc4random_buf
 #endif
 #endif
@@ -163,7 +163,7 @@ MUST_CHECK_RETURN bool Plat_GetSecureRandomBytes(
 	if ( pBuffer == nullptr )
 		return false;
 
-#if defined( __APPLE__ ) || defined( __FreeBSD__ ) || defined( __ANDROID__ )
+#if defined( PLATFORM_APPLE ) || defined( PLATFORM_FREEBSD ) || defined( PLATFORM_ANDROID )
 	// dimhotepus: arc4random_buf is the system CSPRNG on Apple / BSD / Bionic.
 	// It can't fail, needs no fd and works inside the iOS / macOS sandbox
 	// where /dev/urandom may be unavailable.
