@@ -67,6 +67,14 @@
 #define INOUT_Z_BYTECAP(x) _Inout_z_bytecap_(x)
 // dimhotepus: Add return may be null annotation.
 #define RET_MAY_BE_NULL _Ret_maybenull_
+// dimhotepus: Element / byte count variants of the SAL 2 buffer annotations,
+// result / analysis annotations (DirectXMath uses the SAL spellings).
+#define IN_READS(x) _In_reads_(x)
+#define OUT_WRITES(x) _Out_writes_(x)
+#define OUT_WRITES_BYTES(x) _Out_writes_bytes_(x)
+#define SUCCESS_IF(expr) _Success_(expr)
+#define USE_DECL_ANNOTATIONS _Use_decl_annotations_
+#define ANALYSIS_ASSUME(expr) _Analysis_assume_(expr)
 // These macros are used for annotating array reference parameters, typically
 // used in functions such as V_strcpy_safe. Because they are array references
 // the capacity is already known.
@@ -131,6 +139,14 @@
 #define INOUT_Z_BYTECAP(x)
 // dimhotepus: Add return may be null annotation.
 #define RET_MAY_BE_NULL
+// dimhotepus: Element / byte count variants of the SAL 2 buffer annotations,
+// result / analysis annotations.
+#define IN_READS(x)
+#define OUT_WRITES(x)
+#define OUT_WRITES_BYTES(x)
+#define SUCCESS_IF(expr)
+#define USE_DECL_ANNOTATIONS
+#define ANALYSIS_ASSUME(expr)
 // These macros are used for annotating array reference parameters, typically
 // used in functions such as V_strcpy_safe. Because they are array references
 // the capacity is already known.
@@ -151,6 +167,42 @@
 // int maxLenInBytes ); int V_snwprintf( OUT_Z_CAP(maxLenInCharacters) wchar_t
 // *pDest, int maxLenInCharacters, PRINTF_FORMAT_STRING const wchar_t *pFormat,
 // ... );
+
+// dimhotepus: Only MSVC ships <sal.h>, but third-party headers written for it
+// (DirectXMath #includes "sal.h" and annotates its whole API) need the SAL
+// spellings.  Map the ones they use onto the macros above.  common/posix/sal.h
+// forwards here.  Keep this list minimal: these names are reserved and only
+// exist for code we don't own.
+#ifndef _In_
+#define _In_ IN_P
+#endif
+#ifndef _Out_
+#define _Out_ OUT_ARG
+#endif
+#ifndef _Out_opt_
+#define _Out_opt_ OUT_OPT_ARG
+#endif
+#ifndef _In_reads_
+#define _In_reads_(x) IN_READS(x)
+#endif
+#ifndef _In_reads_bytes_
+#define _In_reads_bytes_(x) IN_READS_BYTES(x)
+#endif
+#ifndef _Out_writes_
+#define _Out_writes_(x) OUT_WRITES(x)
+#endif
+#ifndef _Out_writes_bytes_
+#define _Out_writes_bytes_(x) OUT_WRITES_BYTES(x)
+#endif
+#ifndef _Success_
+#define _Success_(expr) SUCCESS_IF(expr)
+#endif
+#ifndef _Use_decl_annotations_
+#define _Use_decl_annotations_ USE_DECL_ANNOTATIONS
+#endif
+#ifndef _Analysis_assume_
+#define _Analysis_assume_(expr) ANALYSIS_ASSUME(expr)
+#endif
 
 #endif  // defined(_MSC_VER)
 
