@@ -23,6 +23,7 @@
 // modified to take (and use) a context object, ala Microsoft's qsort_s
 // "extension" to the stdlib
 
+#include <climits>                     /* for CHAR_BIT           */
 #include <cstddef>                     /* for size_t definition  */
 
 /*
@@ -47,11 +48,17 @@ enum {
                           /* be sorted by a simple insertion sort */
                           /* Note!  T must be at least 3          */
 
-extern "C" void qsort_s(void *basep, size_t nelems, size_t size,
+// dimhotepus: Was extern "C" qsort_s, which clashes with C11 Annex K qsort_s
+// exported by FreeBSD libc (different comparator argument order) and would be
+// interposed over it. Internal name, used by V_qsort_s on non-Apple POSIX.
+void S1_qsort_s(void *basep, size_t nelems, size_t size,
            int (*comp)(void *, const void *, const void *),
 	   void *ctx)
 {
-   char *stack[40], **sp;       /* stack and stack pointer        */
+   // dimhotepus: Was stack[40] (20 pending subfiles). Larger subfile is pushed
+   // and smaller one is sorted first, so depth is <= log2(nelems), i.e. up to
+   // bit width of size_t. 40 overflowed the stack for > ~7M elements.
+   char *stack[2 * sizeof(size_t) * CHAR_BIT], **sp; /* stack and stack pointer */
    char *i, *j, *limit;         /* scan and limit pointers        */
    size_t thresh;               /* size of T elements in bytes    */
    char *base;                  /* base pointer as char *         */
@@ -61,7 +68,7 @@ extern "C" void qsort_s(void *basep, size_t nelems, size_t size,
    sp = stack;                  /* init stack pointer             */
    limit = base + nelems * size;/* pointer past end of array      */
    for ( ;; ) {                 /* repeat until break...          */
-      if ( limit - base > thresh ) {  /* if more than T elements  */
+      if ( static_cast<size_t>(limit - base) > thresh ) {  /* if more than T elements  */
                                       /*   swap base with middle  */
          SWAP((((limit-base)/size)/2)*size+base, base);
          i = base + size;             /* i scans left to right    */

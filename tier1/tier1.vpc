@@ -66,7 +66,8 @@ $Project "tier1"
 		}
 		
 		$File	"processor_detect_linux.cpp"	[$POSIX]
-		$File	"qsort_s.cpp"	[$LINUXALL||$PS3]
+		// dimhotepus: Own qsort_s is needed on all non-Apple POSIX (FreeBSD, Android too).
+		$File	"qsort_s.cpp"	[$POSIX && !$OSXALL]
 		$File	"rangecheckedvar.cpp"
 		$File	"reliabletimer.cpp"
 		$File	"stringpool.cpp"

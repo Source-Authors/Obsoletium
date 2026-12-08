@@ -3220,17 +3220,22 @@ size_t Q_URLDecodeRaw( OUT_Z_CAP(nDecodeDestLen) char *pchDecodeDest, intp nDeco
 	return Q_URLDecodeInternal( pchDecodeDest, nDecodeDestLen, pchEncodedSource, nEncodedSourceLen, false );
 }
 
-#if defined( LINUX ) || defined( _PS3 )
-extern "C" void qsort_s( void *base, size_t num, size_t width, int (*compare )(void *, const void *, const void *), void * context );
+// dimhotepus: glibc / bionic / musl have no qsort_s, FreeBSD has C11 qsort_s
+// and GNU-order qsort_r (comparator context last), Apple has BSD qsort_r
+// (context first, as MSVC qsort_s). Use own implementation on non-Apple POSIX.
+#if defined(POSIX) && !defined(PLATFORM_APPLE)
+void S1_qsort_s( void *base, size_t num, size_t width, int (*compare )(void *, const void *, const void *), void * context );
 #endif
 
 void V_qsort_s( INOUT_BYTECAP(num) void *base, size_t num, size_t width, int ( __cdecl *compare )(void *, const void *, const void *), void * context ) 
 {
-#if defined OSX
+#if defined(PLATFORM_APPLE)
 	// the arguments are swapped 'round on the mac - awesome, huh?
-	return qsort_r( base, num, width, context, compare );
+	qsort_r( base, num, width, context, compare );
+#elif defined(POSIX)
+	S1_qsort_s( base, num, width, compare, context );
 #else
-	return qsort_s( base, num, width, compare, context );
+	qsort_s( base, num, width, compare, context );
 #endif
 }
 
