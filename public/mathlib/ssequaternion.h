@@ -43,13 +43,11 @@ FORCEINLINE void XM_CALLCONV StoreAlignedSIMD( QuaternionAligned * RESTRICT pSIM
 [[nodiscard]] FORCEINLINE fltx4 XM_CALLCONV QuaternionAlignSIMD( fltx4 p, fltx4 q )
 {
 	// decide if one of the quaternions is backwards
-	fltx4 a = SubSIMD( p, q );
-	fltx4 b = AddSIMD( p, q );
-	a = Dot4SIMD( a, a );
-	b = Dot4SIMD( b, b );
-	fltx4 cmp = CmpGtSIMD( a, b );
-	fltx4 result = MaskedAssign( cmp, NegSIMD(q), q );
-	return result;
+	// dimhotepus: |p-q|^2 > |p+q|^2 is exactly p.q < 0 (difference is -4 p.q), so one dot product
+	// instead of sub, add and two dots; flip q by xoring the sign bit under the mask instead of
+	// negate + select.
+	const fltx4 backwards = CmpLtSIMD( Dot4SIMD( p, q ), Four_Zeros );
+	return XorSIMD( q, AndSIMD( backwards, DirectX::g_XMNegativeZero ) );
 }
 
 //---------------------------------------------------------------------
@@ -76,12 +74,8 @@ FORCEINLINE void XM_CALLCONV StoreAlignedSIMD( QuaternionAligned * RESTRICT pSIM
 
 [[nodiscard]] FORCEINLINE fltx4 XM_CALLCONV QuaternionNormalizeSIMD( fltx4 q )
 {
-	// dimhotepus: Zero quaternion is zero.
-	if ( DirectX::XMVector4Equal( q, Four_Zeros ) )
-	{
-		return Four_Zeros;
-	}
-
+	// dimhotepus: No early "q == 0" branch (compare + movemask + branch on every call): the zero
+	// mask below already returns q unchanged when the squared radius is 0.
 	fltx4 radiusSq = DirectX::XMVector4Dot( q, q );
 	fltx4 zeroMask = DirectX::XMVectorEqual( radiusSq, Four_Zeros ); // all ones iff radius = 0
 	fltx4 result = DirectX::XMVectorMultiply( ReciprocalSqrtSIMD( radiusSq ), q );
