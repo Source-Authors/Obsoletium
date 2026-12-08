@@ -549,7 +549,8 @@ private:
 		m_bIdle.store( true, std::memory_order_release );
 		// Startup handshake for CThreadPool::Start(), set once.
 		m_IdleEvent.Set();
-		while (!bExit && ( ( waitResult = Wait() ) != WAIT_FAILED ) )
+		// dimhotepus: Compare as unsigned. POSIX WAIT_FAILED is int -1 (-Wsign-compare).
+		while (!bExit && ( ( waitResult = Wait() ) != static_cast<unsigned>( WAIT_FAILED ) ) )
 		{
 			if ( TakeCall() )
 			{
@@ -924,7 +925,7 @@ unsigned CThreadPool::YieldWait( CThreadEvent **pEvents, int nEvents, bool bWait
 	if ( nEvents <= 0 || !pEvents )
 	{
 		// Waiting for all of nothing is trivially satisfied, waiting for any of nothing is not.
-		return bWaitAll ? WAIT_OBJECT_0 : TW_FAILED;
+		return bWaitAll ? static_cast<unsigned>( WAIT_OBJECT_0 ) : static_cast<unsigned>( TW_FAILED );
 	}
 
 	const CYieldDeadline deadline( timeout );
@@ -1384,19 +1385,21 @@ bool CThreadPool::Start( const ThreadPoolStartParams_t &startParams, const char 
 		}
 	}
 
-	int priority = startParams.iThreadPriority;
+	// Applied on Windows only (below).
+	[[maybe_unused]] int priority = startParams.iThreadPriority;
 
 	if ( priority == SHRT_MIN )
 	{
 		if ( startParams.bIOThreads )
 		{
 			// dimhotepus: Highest -> normal. No sense in highest priority for IO threads.
-			priority = THREAD_PRIORITY_NORMAL;
+			// dimhotepus: TP_PRIORITY_* (same values), THREAD_PRIORITY_* is Win32 only and broke POSIX build.
+			priority = TP_PRIORITY_NORMAL;
 		}
 		else
 		{
 			// dimhotepus: Current -> above normal. Compute threads above normal priority for compute threads.
-			priority = THREAD_PRIORITY_ABOVE_NORMAL;
+			priority = TP_PRIORITY_HIGH;
 		}
 	}
 
@@ -1617,6 +1620,10 @@ CJob *CThreadPool::GetDummyJob()
 		}
 
 		JobStatus_t DoExecute() override { return JOB_OK; }
+
+		// dimhotepus: Static object, last Release() must not delete it (unbalanced Release was
+		// operator delete on a static, GCC -Wfree-nonheap-object).
+		bool OnFinalRelease() override { return false; }
 	};
 
 	static CDummyJob dummyJob;

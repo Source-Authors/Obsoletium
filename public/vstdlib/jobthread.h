@@ -594,7 +594,7 @@ public:
 
 	//-----------------------------------------------------
 
-	void SetServiceThread( intp iServicingThread )	{ m_iServicingThread = (char)iServicingThread; }
+	void SetServiceThread( intp iServicingThread )	{ m_iServicingThread = static_cast<signed char>( iServicingThread ); }
 	int GetServiceThread() const					{ return m_iServicingThread; }
 	void ClearServiceThread()						{ m_iServicingThread = -1; }
 
@@ -690,7 +690,9 @@ private:
 	JobPriority_t		m_priority;
 	CThreadMutex		m_mutex;
 	unsigned char		m_flags{ 0 };
-	char				m_iServicingThread{ -1 };
+	// dimhotepus: signed char, plain char is unsigned on arm64 / RISC-V: -1 became 255 (and did not
+	// compile as brace init). Same size, layout unchanged.
+	signed char			m_iServicingThread{ -1 };
 	// dimhotepus: Was unused 'short m_reserved', now lazy completion event state.
 	// Same size and alignment, member offsets of CJob are unchanged.
 	enum : short { EVENT_NONE = 0, EVENT_CREATING = 1, EVENT_READY = 2 };
@@ -1015,7 +1017,8 @@ auto IterRangeParallel(
 		>
 	>
 {
-	int nIdle = g_pThreadPool->NumIdleThreads();
+	// dimhotepus: Explicit, idle count is bounded by MAX_THREADS (-Wshorten-64-to-32).
+	const int nIdle = static_cast<int>( g_pThreadPool->NumIdleThreads() );
 	ITERTYPE1 range = to - from;
 	int nThreads = MIN( nIdle + 1, range );
 	if ( nThreads > MAX_THREADS )
