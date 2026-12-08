@@ -624,13 +624,11 @@ private:
 	{
 		Slot* slot = static_cast<Slot*>( param );
 		slot->owner->MeasureThread( *slot );
-		return 0;
 	}
 
 	static unsigned HeartbeatThreadProc( void* param )
 	{
 		static_cast<CPUMonitor*>( param )->HeartbeatThread();
-		return 0;
 	}
 
 	// Measurement thread, one per logical CPU.
