@@ -54,6 +54,8 @@
 #ifdef POSIX
 #include <iconv.h>
 #include <cctype>
+#include <cerrno>
+#include <cwchar>
 #include <unistd.h>
 #define _getcwd getcwd
 #elif _WIN32
@@ -1483,43 +1485,104 @@ bool Q_AggressiveStripPrecedingAndTrailingWhitespace( INOUT_Z char *pch )
 	return bStrippedWhitespace;
 }
 
+#ifdef POSIX
+namespace
+{
+
+// dimhotepus: iconv() takes "char **" input on glibc / musl / bionic and
+// "const char **" on older BSD / macOS libiconv. Pick right one at compile time.
+[[maybe_unused]] inline size_t S1_IconvCall( size_t (*fn)( iconv_t, char **, size_t *, char **, size_t * ),
+	iconv_t cd, const char **in, size_t *inLeft, char **out, size_t *outLeft )
+{
+	return fn( cd, const_cast<char **>( in ), inLeft, out, outLeft );
+}
+
+[[maybe_unused]] inline size_t S1_IconvCall( size_t (*fn)( iconv_t, const char **, size_t *, char **, size_t * ),
+	iconv_t cd, const char **in, size_t *inLeft, char **out, size_t *outLeft )
+{
+	return fn( cd, in, inLeft, out, outLeft );
+}
+
+// dimhotepus: Single checked converter for all UCS-2 / UTF-8 / UTF-32 helpers.
+// Converts exactly inBytes of input into at most outBytes of output.
+// Returns number of bytes written, or -1 when charset is unsupported or input is
+// invalid. Output which does not fit (E2BIG) is truncated, like on Win32.
+intp S1_IconvConvert( const char *to, const char *from, const void *in, size_t inBytes, void *out, size_t outBytes, bool *pTruncated = nullptr )
+{
+	if ( pTruncated )
+		*pTruncated = false;
+
+	iconv_t cd = iconv_open( to, from );
+	if ( cd == reinterpret_cast<iconv_t>( -1 ) )
+		return -1;
+
+	const char *pIn = static_cast<const char *>( in );
+	char *pOut = static_cast<char *>( out );
+	size_t inLeft = inBytes, outLeft = outBytes;
+
+	const size_t rc = S1_IconvCall( iconv, cd, &pIn, &inLeft, &pOut, &outLeft );
+	const int err = errno;
+	iconv_close( cd );
+
+	if ( rc == static_cast<size_t>( -1 ) )
+	{
+		if ( err != E2BIG )
+			return -1;
+		if ( pTruncated )
+			*pTruncated = true;
+	}
+
+	return static_cast<intp>( outBytes - outLeft );
+}
+
+size_t S1_UCS2Len( const ucs2 *p )
+{
+	size_t n = 0;
+	while ( p[n] ) ++n;
+	return n;
+}
+
+}  // namespace
+#endif
+
 //-----------------------------------------------------------------------------
 // Purpose: Converts a ucs2 string to a unicode (wchar_t) one, no-op on win32
+// Returns number of wide chars written (without terminator).
 //-----------------------------------------------------------------------------
 intp _V_UCS2ToUnicode( const ucs2 *pUCS2, OUT_Z_BYTECAP(cubDestSizeInBytes) wchar_t *pUnicode, intp cubDestSizeInBytes )
 {
 	Assert( cubDestSizeInBytes >= static_cast<intp>(sizeof( *pUnicode )) );
 	AssertValidWritePtr(pUnicode);
 	AssertValidReadPtr(pUCS2);
-	
+
+	const intp cchDest = cubDestSizeInBytes / static_cast<intp>(sizeof(wchar_t));
+	if ( cchDest <= 0 )
+		return 0;
+
 	pUnicode[0] = 0;
 #ifdef _WIN32
-	intp cchResult = V_wcslen( pUCS2 );
-	V_memcpy( pUnicode, pUCS2, cubDestSizeInBytes );
+	// dimhotepus: Was memcpy( dest, src, cubDestSizeInBytes ) which read past
+	// the end of a short source string. Copy only string + terminator.
+	const intp cchSrc = V_wcslen( pUCS2 );
+	const intp cchResult = min( cchSrc, cchDest - 1 );
+	V_memcpy( pUnicode, pUCS2, cchResult * sizeof(wchar_t) );
+	pUnicode[cchResult] = L'\0';
 #else
-	iconv_t conv_t = iconv_open( "UCS-4LE", "UCS-2LE" );
-	size_t cchResult = -1;
-	size_t nLenUnicde = cubDestSizeInBytes;
-	size_t nMaxUTF8 = cubDestSizeInBytes;
-	char *pIn = (char *)pUCS2;
-	char *pOut = (char *)pUnicode;
-	if ( conv_t != (iconv_t)-1 )
-	{
-		cchResult = iconv( conv_t, &pIn, &nLenUnicde, &pOut, &nMaxUTF8 );
-		iconv_close( conv_t );
-		if ( cchResult == -1 )
-			cchResult = 0;
-		else
-			cchResult = nMaxUTF8;
-	}
+	// dimhotepus: Input length was the *destination* size, so iconv read past
+	// the end of the source (heap overflow under ASan), and result was the
+	// number of bytes left in the output buffer instead of chars converted.
+	const intp cubWritten = S1_IconvConvert( "UTF-32LE", "UCS-2LE",
+		pUCS2, S1_UCS2Len( pUCS2 ) * sizeof(ucs2),
+		pUnicode, static_cast<size_t>( cchDest - 1 ) * sizeof(wchar_t) );
+	const intp cchResult = cubWritten < 0 ? 0 : cubWritten / static_cast<intp>(sizeof(wchar_t));
+	pUnicode[cchResult] = L'\0';
 #endif
-	pUnicode[(cubDestSizeInBytes / sizeof(wchar_t)) - 1] = 0;
-	return cchResult;	
-
+	return cchResult;
 }
 
 //-----------------------------------------------------------------------------
 // Purpose: Converts a wchar_t string into a UCS2 string -noop on windows
+// Returns number of UCS-2 chars written including terminator, 0 on failure.
 //-----------------------------------------------------------------------------
 intp _V_UnicodeToUCS2( const wchar_t *pUnicode, intp cubSrcInBytes, OUT_Z_BYTECAP(cubDestSizeInBytes) char *pUCS2, intp cubDestSizeInBytes )
 {
@@ -1527,89 +1590,78 @@ intp _V_UnicodeToUCS2( const wchar_t *pUnicode, intp cubSrcInBytes, OUT_Z_BYTECA
 	// Figure out which buffer is smaller and convert from bytes to character
 	// counts.
 	intp cchResult = min( cubSrcInBytes/(intp)sizeof(wchar_t), cubDestSizeInBytes/(intp)sizeof(wchar_t) );
+	// dimhotepus: cchResult == 0 wrote pDest[-1].
+	if ( cchResult <= 0 )
+		return 0;
 	auto *pDest = (wchar_t*)pUCS2;
 	wcsncpy( pDest, pUnicode, cchResult );
 	// Make sure we NULL-terminate.
 	pDest[ cchResult - 1 ] = L'\0';
 #elif defined (POSIX)
-	iconv_t conv_t = iconv_open( "UCS-2LE", "UTF-32LE" );
-	size_t cchResult = -1;
-	size_t nLenUnicde = cubSrcInBytes;
-	size_t nMaxUCS2 = cubDestSizeInBytes;
-	char *pIn = (char*)pUnicode;
-	char *pOut = pUCS2;
-	if ( conv_t != (iconv_t) -1 )
+	const intp cchDest = cubDestSizeInBytes / static_cast<intp>(sizeof(ucs2));
+	if ( cchDest <= 0 || cubSrcInBytes < 0 )
+		return 0;
+
+	// dimhotepus: Stop at the terminator inside source buffer (was converting
+	// whole cubSrcInBytes incl. garbage after it), always NUL-terminate output
+	// (was never terminated) and return chars written, not source size.
+	const size_t cchSrc = wcsnlen( pUnicode, static_cast<size_t>( cubSrcInBytes ) / sizeof(wchar_t) );
+	const intp cubWritten = S1_IconvConvert( "UCS-2LE", "UTF-32LE",
+		pUnicode, cchSrc * sizeof(wchar_t),
+		pUCS2, static_cast<size_t>( cchDest - 1 ) * sizeof(ucs2) );
+	auto *pDest = reinterpret_cast<ucs2 *>( pUCS2 );
+	if ( cubWritten < 0 )
 	{
-		cchResult = iconv( conv_t, &pIn, &nLenUnicde, &pOut, &nMaxUCS2 );
-		iconv_close( conv_t );
-		if ( cchResult == -1 )
-			cchResult = 0;
-		else
-			cchResult = cubSrcInBytes / sizeof( wchar_t );
+		pDest[0] = 0;
+		return 0;
 	}
+	const intp cchWritten = cubWritten / static_cast<intp>(sizeof(ucs2));
+	pDest[cchWritten] = 0;
+	const intp cchResult = cchWritten + 1;
 #else
 	#error "Please define your platform"
 #endif
-	return cchResult;	
+	return cchResult;
 }
 
 
 //-----------------------------------------------------------------------------
 // Purpose: Converts a ucs-2 (windows wchar_t) string into a UTF8 (standard) string
+// Returns bytes written including terminator, 0 on failure (as WideCharToMultiByte).
 //-----------------------------------------------------------------------------
 int _V_UCS2ToUTF8( const ucs2 *pUCS2, OUT_Z_BYTECAP(cubDestSizeInBytes) char *pUTF8, int cubDestSizeInBytes )
 {
 	AssertValidStringPtr(pUTF8, cubDestSizeInBytes);
 	AssertValidReadPtr(pUCS2);
-	
+
+	// dimhotepus: Zero-sized buffer wrote pUTF8[-1].
+	if ( cubDestSizeInBytes <= 0 )
+		return 0;
+
 	pUTF8[0] = '\0';
 #ifdef _WIN32
 	// under win32 wchar_t == ucs2, sigh
 	int cchResult = WideCharToMultiByte( CP_UTF8, 0, pUCS2, -1, pUTF8, cubDestSizeInBytes, nullptr, nullptr );
 #elif defined(POSIX)
-	iconv_t conv_t = iconv_open( "UTF-8", "UCS-2LE" );
-	size_t cchResult = -1;
-
-	// pUCS2 will be null-terminated so use that to work out the input
-	// buffer size. Note that we shouldn't assume iconv will stop when it
-	// finds a zero, and nLenUnicde should be given in bytes, so we multiply
-	// it by sizeof( ucs2 ) at the end.
-	size_t nLenUnicde = 0;
-	while ( pUCS2[nLenUnicde] )
+	// dimhotepus: Result was the number of *unused* output bytes.
+	const intp cubWritten = S1_IconvConvert( "UTF-8", "UCS-2LE",
+		pUCS2, S1_UCS2Len( pUCS2 ) * sizeof(ucs2),
+		pUTF8, static_cast<size_t>( cubDestSizeInBytes - 1 ) );
+	int cchResult = 0;
+	if ( cubWritten >= 0 )
 	{
-		++nLenUnicde;
-	}
-	nLenUnicde *= sizeof( ucs2 );
-
-	// Calculate number of bytes we want iconv to write, leaving space
-	// for the null-terminator
-	size_t nMaxUTF8 = cubDestSizeInBytes - 1;
-	char *pIn = (char *)pUCS2;
-	char *pOut = (char *)pUTF8;
-	if ( conv_t != (iconv_t) -1 )
-	{
-		const size_t nBytesToWrite = nMaxUTF8;
-		cchResult = iconv( conv_t, &pIn, &nLenUnicde, &pOut, &nMaxUTF8 );
-
-		// Calculate how many bytes were actually written and use that to
-		// null-terminate our output string.
-		const size_t nBytesWritten = nBytesToWrite - nMaxUTF8;
-		pUTF8[nBytesWritten] = 0;
-
-		iconv_close( conv_t );
-		if ( cchResult == -1 )
-			cchResult = 0;
-		else
-			cchResult = nMaxUTF8;
+		pUTF8[cubWritten] = '\0';
+		cchResult = static_cast<int>( cubWritten ) + 1;
 	}
 #endif
 	pUTF8[cubDestSizeInBytes - 1] = '\0';
-	return cchResult;	
+	return cchResult;
 }
 
 
 //-----------------------------------------------------------------------------
 // Purpose: Converts a UTF8 to ucs-2 (windows wchar_t)
+// Returns chars written including terminator, 0 on failure (as MultiByteToWideChar).
 //-----------------------------------------------------------------------------
 int _V_UTF8ToUCS2( const char *pUTF8, [[maybe_unused]] int cubSrcInBytes, OUT_Z_BYTECAP(cubDestSizeInBytes) ucs2 *pUCS2, int cubDestSizeInBytes )
 {
@@ -1617,33 +1669,37 @@ int _V_UTF8ToUCS2( const char *pUTF8, [[maybe_unused]] int cubSrcInBytes, OUT_Z_
 	AssertValidStringPtr(pUTF8, cubDestSizeInBytes);
 	AssertValidReadPtr(pUCS2);
 
+	const int cchDest = cubDestSizeInBytes / static_cast<int>(sizeof(ucs2));
+	if ( cchDest <= 0 )
+		return 0;
+
 	pUCS2[0] = 0;
 #ifdef _WIN32
 	// under win32 wchar_t == ucs2, sigh
-	int cchResult = MultiByteToWideChar( CP_UTF8, 0, pUTF8, -1, pUCS2, cubDestSizeInBytes / (int)sizeof(wchar_t) );
+	int cchResult = MultiByteToWideChar( CP_UTF8, 0, pUTF8, -1, pUCS2, cchDest );
 #elif defined( _PS3 ) // bugbug JLB
 	int cchResult = 0;
 	Assert( 0 );
 #elif defined(POSIX)
-	iconv_t conv_t = iconv_open( "UCS-2LE", "UTF-8" );
-	size_t cchResult = -1;
-	size_t nLenUnicde = cubSrcInBytes;
-	size_t nMaxUTF8 = cubDestSizeInBytes;
-	char *pIn = (char *)pUTF8;
-	char *pOut = (char *)pUCS2;
-	if ( conv_t != (iconv_t) -1 )
+	// dimhotepus: Win32 converts up to terminator, do the same: source size is
+	// an upper bound only (was converting garbage after terminator), result is
+	// chars written (was source byte count), output always NUL-terminated.
+	const size_t cubSrc = cubSrcInBytes > 0
+		? strnlen( pUTF8, static_cast<size_t>( cubSrcInBytes ) )
+		: strlen( pUTF8 );
+	const intp cubWritten = S1_IconvConvert( "UCS-2LE", "UTF-8",
+		pUTF8, cubSrc,
+		pUCS2, static_cast<size_t>( cchDest - 1 ) * sizeof(ucs2) );
+	int cchResult = 0;
+	if ( cubWritten >= 0 )
 	{
-		cchResult = iconv( conv_t, &pIn, &nLenUnicde, &pOut, &nMaxUTF8 );
-		iconv_close( conv_t );
-		if ( cchResult == -1 )
-			cchResult = 0;
-		else
-			cchResult = cubSrcInBytes;
-
+		const int cchWritten = static_cast<int>( cubWritten / static_cast<intp>(sizeof(ucs2)) );
+		pUCS2[cchWritten] = 0;
+		cchResult = cchWritten + 1;
 	}
 #endif
-	pUCS2[ (cubDestSizeInBytes/sizeof(ucs2)) - 1] = 0;
-	return cchResult;	
+	pUCS2[cchDest - 1] = 0;
+	return cchResult;
 }
 
 
@@ -2182,8 +2238,9 @@ bool V_ExtractFilePath ( IN_Z const char *path,  OUT_Z_CAP(destSize) char *dest,
 //-----------------------------------------------------------------------------
 void V_ExtractFileExtension( IN_Z const char *path, OUT_Z_CAP(destSize) char *dest, intp destSize )
 {
+	// dimhotepus: NULL is a pointer constant, not a character.
 	if (destSize)
-		*dest = NULL;
+		*dest = '\0';
 	const char * extension = V_GetFileExtension( path );
 	if ( nullptr != extension )
 		V_strncpy( dest, extension, destSize );
@@ -2802,9 +2859,12 @@ void V_StrRight( IN_Z const char *pStr, intp nChars, OUT_Z_CAP(outSize) char *pO
 //-----------------------------------------------------------------------------
 // Convert multibyte to wchar + back
 //-----------------------------------------------------------------------------
-void V_strtowcs( IN_Z_CAP(nInSize) const char *pString, int nInSize, OUT_Z_BYTECAP(nOutSizeInBytes) wchar_t *pWString, int nOutSizeInBytes )
+void V_strtowcs( IN_Z_CAP(nInSize) const char *pString, [[maybe_unused]] int nInSize, OUT_Z_BYTECAP(nOutSizeInBytes) wchar_t *pWString, int nOutSizeInBytes )
 {
 	Assert( nOutSizeInBytes >= static_cast<intp>(sizeof(pWString[0])) );
+	// dimhotepus: Too small buffer wrote out of bounds.
+	if ( nOutSizeInBytes < static_cast<int>(sizeof(pWString[0])) )
+		return;
 #ifdef _WIN32
 	int nOutSizeInChars = nOutSizeInBytes / sizeof(pWString[0]);
 	int result = MultiByteToWideChar( CP_UTF8, 0, pString, nInSize, pWString, nOutSizeInChars );
@@ -2835,15 +2895,29 @@ void V_strtowcs( IN_Z_CAP(nInSize) const char *pString, int nInSize, OUT_Z_BYTEC
 		pWString[ result ] = L'\0';
 	}
 #elif POSIX
-	if ( mbstowcs( pWString, pString, nOutSizeInBytes / sizeof(pWString[0]) ) <= 0 )
-	{
-		*pWString = 0;
-	}
+	// dimhotepus: mbstowcs() result is size_t, so "<= 0" never caught (size_t)-1
+	// and left buffer unterminated on error / exact fit. It is also locale
+	// dependent (fails on non-ASCII in "C" locale) while Win32 path is UTF-8,
+	// and nInSize was ignored. Convert UTF-8 -> UTF-32 explicitly and mirror
+	// Win32 semantics: empty string when the result does not fit.
+	const size_t cchOut = static_cast<size_t>( nOutSizeInBytes ) / sizeof(pWString[0]);
+	const size_t cubIn = nInSize < 0 ? strlen( pString ) : strnlen( pString, static_cast<size_t>( nInSize ) );
+	bool bTruncated = false;
+	const intp cubWritten = S1_IconvConvert( "UTF-32LE", "UTF-8", pString, cubIn,
+		pWString, ( cchOut - 1 ) * sizeof(pWString[0]), &bTruncated );
+	if ( cubWritten < 0 || bTruncated )
+		*pWString = L'\0';
+	else
+		pWString[ cubWritten / static_cast<intp>(sizeof(pWString[0])) ] = L'\0';
 #endif
 }
 
-void V_wcstostr( IN_Z_CAP(nInSize) const wchar_t *pWString, int nInSize, OUT_Z_CAP(nOutSizeInBytes) char *pString, int nOutSizeInBytes )
+void V_wcstostr( IN_Z_CAP(nInSize) const wchar_t *pWString, [[maybe_unused]] int nInSize, OUT_Z_CAP(nOutSizeInBytes) char *pString, int nOutSizeInBytes )
 {
+	// dimhotepus: Empty buffer wrote out of bounds.
+	if ( nOutSizeInBytes <= 0 )
+		return;
+
 #ifdef _WIN32
 	int result = WideCharToMultiByte( CP_UTF8, 0, pWString, nInSize, pString, nOutSizeInBytes, nullptr, nullptr );
 	// If the string completely fails to fit then MultiByteToWideChar will return 0.
@@ -2872,10 +2946,17 @@ void V_wcstostr( IN_Z_CAP(nInSize) const wchar_t *pWString, int nInSize, OUT_Z_C
 		pString[ result ] = '\0';
 	}
 #elif POSIX
-	if ( wcstombs( pString, pWString, nOutSizeInBytes ) <= 0 )
-	{
+	// dimhotepus: Same issues as V_strtowcs with wcstombs(). Convert UTF-32 ->
+	// UTF-8 explicitly, honor nInSize (chars, -1 for NUL-terminated) and
+	// return empty string when result does not fit (as Win32 path does).
+	const size_t cchIn = nInSize < 0 ? wcslen( pWString ) : wcsnlen( pWString, static_cast<size_t>( nInSize ) );
+	bool bTruncated = false;
+	const intp cubWritten = S1_IconvConvert( "UTF-8", "UTF-32LE", pWString, cchIn * sizeof(wchar_t),
+		pString, static_cast<size_t>( nOutSizeInBytes - 1 ), &bTruncated );
+	if ( cubWritten < 0 || bTruncated )
 		*pString = '\0';
-	}
+	else
+		pString[ cubWritten ] = '\0';
 #endif
 }
 

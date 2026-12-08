@@ -21,7 +21,11 @@ bool Q_IsValidUChar32( uchar32 uVal )
 {
 	// Values > 0x10FFFF are explicitly invalid; ditto for UTF-16 surrogate halves,
 	// values ending in FFFE or FFFF, or values in the 0x00FDD0-0x00FDEF reserved range
-	return ( uVal < 0x110000u ) && ( (uVal - 0x00D800u) > 0x7FFu ) && ( (uVal & 0xFFFFu) < 0xFFFEu ) && ( ( uVal - 0x00FDD0u ) > 0x1Fu );
+	// dimhotepus: uchar32 is wchar_t, signed on Linux/Android and unsigned on
+	// Windows. Do checks on unsigned 32-bit so negative values are rejected
+	// identically everywhere (and no sign-compare warnings).
+	const uint32 u = static_cast<uint32>( uVal );
+	return ( u < 0x110000u ) && ( (u - 0x00D800u) > 0x7FFu ) && ( (u & 0xFFFFu) < 0xFFFEu ) && ( ( u - 0x00FDD0u ) > 0x1Fu );
 }
 
 //-----------------------------------------------------------------------------
