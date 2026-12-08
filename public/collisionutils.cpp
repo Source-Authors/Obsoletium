@@ -9,6 +9,9 @@
 #if !defined(_STATIC_LINKED) || defined(_SHARED_LIB)
 
 #include "collisionutils.h"
+
+#include <cmath>    // std::signbit
+
 #include "cmodel.h"
 #include "tier0/dbg.h"
 #include "mathlib/mathlib.h"
@@ -301,51 +304,76 @@ bool ComputeIntersectionBarycentricCoordinates( const Ray_t& ray,
 // Intersects a plane with a triangle (requires barycentric definition)
 //-----------------------------------------------------------------------------
 
+// dimhotepus: Is num / den in [0, 1]? Decided without dividing: num and den have the same
+// sign (or num is 0) and |num| <= |den|. The old code divided by any den != 0 first, so a
+// nearly parallel edge made inf / huge values and the range test ran on those.
+static inline bool IsRatioInUnitRange( float num, float den )
+{
+	if ( den == 0.0f )
+		return false;
+	if ( num != 0.0f && std::signbit( num ) != std::signbit( den ) )
+		return false;
+	return FloatMakePositive( num ) <= FloatMakePositive( den );
+}
+
+// dimhotepus: Adds a point unless the same point is already there (a plane through a vertex
+// hits both edges meeting at it). Vertex points are computed exactly (0 / x, x / x, 1 - 0), so
+// exact comparison finds them.
+static inline void AddTrianglePlanePoint( Vector2D *pIntersection, int &ptIdx, float u, float v )
+{
+	for ( int i = 0; i < ptIdx; ++i )
+	{
+		if ( pIntersection[i].x == u && pIntersection[i].y == v )
+			return;
+	}
+	pIntersection[ptIdx].x = u;
+	pIntersection[ptIdx].y = v;
+	++ptIdx;
+}
+
 int IntersectTriangleWithPlaneBarycentric( const Vector& org, const Vector& edgeU,
 		const Vector& edgeV, const Vector4D& plane, Vector2D* pIntersection )
 {
 	// This uses a barycentric method, since we need that to determine
 	// interpolated points, alphas, and normals
-	// Given the plane equation P dot N + d = 0
+	// dimhotepus: The plane is N dot P = w (plane.w is the distance, as elsewhere in the
+	// engine), not P dot N + d = 0 as this comment said; the code always used N dot P - w.
+	// Given the plane equation N dot P = w
 	// and the barycentric coodinate equation P = Org + EdgeU * u + EdgeV * v
 	// Plug em in. Intersection occurs at u = 0 or v = 0 or u + v = 1
 
-	float orgDotNormal = DotProduct( org, plane.AsVector3D() );
-	float edgeUDotNormal = DotProduct( edgeU, plane.AsVector3D() );
-	float edgeVDotNormal = DotProduct( edgeV, plane.AsVector3D() );
+	const float orgDist = DotProduct( org, plane.AsVector3D() ) - plane.w;
+	const float edgeUDotNormal = DotProduct( edgeU, plane.AsVector3D() );
+	const float edgeVDotNormal = DotProduct( edgeV, plane.AsVector3D() );
 
+	// dimhotepus: Points are written only when they are on the triangle (the old code also
+	// wrote the out of range candidate into pIntersection[ptIdx]), and duplicates are dropped:
+	// with the plane through vertex (0,0) the u = 0 and v = 0 edges both returned (0,0), the
+	// function returned 2 and the real second point on the u + v = 1 edge was lost.
 	int ptIdx = 0;
 
-	// u = 0
-	if ( edgeVDotNormal != 0.0f )
+	// u = 0: v = -orgDist / edgeVDotNormal
+	if ( IsRatioInUnitRange( -orgDist, edgeVDotNormal ) )
 	{
-		pIntersection[ptIdx].x = 0.0f;
-		pIntersection[ptIdx].y = - ( orgDotNormal - plane.w ) / edgeVDotNormal;
-		if ((pIntersection[ptIdx].y >= 0.0f) && (pIntersection[ptIdx].y <= 1.0f))
-			++ptIdx;
+		AddTrianglePlanePoint( pIntersection, ptIdx, 0.0f, -orgDist / edgeVDotNormal );
 	}
 
-	// v = 0
-	if ( edgeUDotNormal != 0.0f )
+	// v = 0: u = -orgDist / edgeUDotNormal
+	if ( IsRatioInUnitRange( -orgDist, edgeUDotNormal ) )
 	{
-		pIntersection[ptIdx].x = - ( orgDotNormal - plane.w ) / edgeUDotNormal;
-		pIntersection[ptIdx].y = 0.0f;
-		if ((pIntersection[ptIdx].x >= 0.0f) && (pIntersection[ptIdx].x <= 1.0f))
-			++ptIdx;
+		AddTrianglePlanePoint( pIntersection, ptIdx, -orgDist / edgeUDotNormal, 0.0f );
 	}
 
-	// u + v = 1
-	if (ptIdx == 2)
-		return ptIdx;
-
-	if ( edgeVDotNormal != edgeUDotNormal )
+	// u + v = 1: u = -(orgDist + edgeVDotNormal) / (edgeUDotNormal - edgeVDotNormal)
+	if ( ptIdx < 2 )
 	{
-		pIntersection[ptIdx].x = - ( orgDotNormal - plane.w + edgeVDotNormal) / 
-			( edgeUDotNormal - edgeVDotNormal);
-		pIntersection[ptIdx].y = 1.0f - pIntersection[ptIdx].x;
-		if ((pIntersection[ptIdx].x >= 0.0f) && (pIntersection[ptIdx].x <= 1.0f) &&
-			 (pIntersection[ptIdx].y >= 0.0f) && (pIntersection[ptIdx].y <= 1.0f))
-			++ptIdx;
+		const float num = -( orgDist + edgeVDotNormal );
+		const float den = edgeUDotNormal - edgeVDotNormal;
+		if ( IsRatioInUnitRange( num, den ) )
+		{
+			const float u = num / den;
+			AddTrianglePlanePoint( pIntersection, ptIdx, u, 1.0f - u );
+		}
 	}
 
 	Assert( ptIdx < 3 );

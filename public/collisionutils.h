@@ -334,6 +334,8 @@ bool IsPointInCone( const Vector &pt, const Vector &origin, const Vector &axis, 
 // The return value, in pIntersection, is an array of barycentric coordinates 
 // describing at most 2 intersection points. 
 // The return value is the number of intersection points
+// dimhotepus: plane is N dot P = w. A plane through a vertex yields that vertex once;
+// an edge lying in the plane yields its two end points; a coplanar triangle yields 0.
 //-----------------------------------------------------------------------------
 int IntersectTriangleWithPlaneBarycentric( const Vector& org, const Vector& edgeU, const Vector& edgeV, 
 										   const Vector4D& plane, Vector2D* pIntersection );
