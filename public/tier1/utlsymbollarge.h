@@ -79,7 +79,8 @@ public:
 	}
 
 	// Gets at the symbol
-	[[nodiscard]] operator UtlSymLargeId_t const() const 
+	// dimhotepus: const on by-value return type is ignored (-Wignored-qualifiers).
+	[[nodiscard]] operator UtlSymLargeId_t() const
 	{ 
 		return u.m_Id; 
 	}
@@ -113,7 +114,7 @@ private:
 
 using LargeSymbolTableHashDecoration_t = uint32; 
 
-[[nodiscard]] inline LargeSymbolTableHashDecoration_t CUtlSymbolLarge_Hash( bool CASEINSENSITIVE, const char *pString, intp len )
+[[nodiscard]] inline LargeSymbolTableHashDecoration_t CUtlSymbolLarge_Hash( bool CASEINSENSITIVE, const char *pString, [[maybe_unused]] intp len )
 {
 	return ( CASEINSENSITIVE ? HashStringCaseless( pString ) : HashString( pString ) ); 
 }
@@ -150,7 +151,7 @@ template< class TreeType, bool CASEINSENSITIVE >
 class CTreeEntryLess
 {
 public:
-	CTreeEntryLess( int ignored = 0 ) {} // permits default initialization to NULL in CUtlRBTree
+	CTreeEntryLess( [[maybe_unused]] int ignored = 0 ) {} // permits default initialization to NULL in CUtlRBTree
 	[[nodiscard]] bool operator!() const { return false; }
 	[[nodiscard]] bool operator()( CUtlSymbolTableLargeBaseTreeEntry_t * const &left, CUtlSymbolTableLargeBaseTreeEntry_t * const &right ) const
 	{
@@ -197,7 +198,7 @@ public:
 	{
 		return CNonThreadsafeTreeType::InvalidIndex();
 	}
-	inline intp GetElements( intp nFirstElement, intp nCount, CUtlSymbolLarge *pElements ) const
+	inline intp GetElements( [[maybe_unused]] intp nFirstElement, intp nCount, CUtlSymbolLarge *pElements ) const
 	{
 		CUtlVector< CUtlSymbolTableLargeBaseTreeEntry_t * > list;
 		list.EnsureCount( nCount );

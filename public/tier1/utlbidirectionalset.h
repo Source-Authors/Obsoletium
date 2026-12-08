@@ -145,7 +145,7 @@ void CBidirectionalSet<CBucketHandle,CElementHandle,S,I>::Init( FirstElementFunc
 // Adds an element to the bucket
 //-----------------------------------------------------------------------------
 template< class CBucketHandle, class CElementHandle, class S, class I >
-void CBidirectionalSet<CBucketHandle,CElementHandle,S,I>::ValidateAddElementToBucket( CBucketHandlePram bucket, CElementHandlePram element )
+void CBidirectionalSet<CBucketHandle,CElementHandle,S,I>::ValidateAddElementToBucket( [[maybe_unused]] CBucketHandlePram bucket, [[maybe_unused]] CElementHandlePram element )
 {
 #ifndef NDEBUG
 	// Make sure that this element doesn't already exist in the list of elements in the bucket
@@ -230,7 +230,7 @@ bool CBidirectionalSet<CBucketHandle,CElementHandle,S,I>::IsElementInBucket( CBu
 // Remove an element from a particular bucket
 //-----------------------------------------------------------------------------
 template< class CBucketHandle, class CElementHandle, class S, class I >
-void CBidirectionalSet<CBucketHandle,CElementHandle,S,I>::RemoveElementFromBucket( CBucketHandlePram bucket, CElementHandlePram element )
+void CBidirectionalSet<CBucketHandle,CElementHandle,S,I>::RemoveElementFromBucket( [[maybe_unused]] CBucketHandlePram bucket, [[maybe_unused]] CElementHandlePram element )
 {
 	// FIXME: Implement me!
 	Assert(0);

@@ -287,8 +287,8 @@ template <int N>
 struct SimplifyMemFunc 
 {
 	template <class X, class XFuncType, class GenericMemFuncType>
-	inline static GenericClass *Convert(X *pthis, XFuncType function_to_bind, 
-		GenericMemFuncType &bound_func) 
+	inline static GenericClass *Convert([[maybe_unused]] X *pthis, [[maybe_unused]] XFuncType function_to_bind,
+		[[maybe_unused]] GenericMemFuncType &bound_func)
 	{ 
 		// Unsupported member function type -- force a compile failure.
 	    // (it's illegal to have a array with negative size).
@@ -776,7 +776,7 @@ public:
 // support static_cast between void * and function pointers.
 
 	template< class DerivedClass >
-	inline void CopyFrom (DerivedClass *pParent, const CUtlAbstractDelegate &right) 
+	inline void CopyFrom ([[maybe_unused]] DerivedClass *pParent, const CUtlAbstractDelegate &right)
 	{
 		SetMementoFrom(right);
 	}

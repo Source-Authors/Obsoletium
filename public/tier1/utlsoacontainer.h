@@ -317,6 +317,12 @@ public:
 
 };
 
+// dimhotepus: GCC warns that __m128 vector attributes are dropped when used as template argument. Harmless here
+// (only pointers to fltx4 are stored), and changing the type would break the API.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wignored-attributes"
+#endif
 class CFltX4AttributeIterator : public CStridedConstPtr<fltx4>
 {
 	FORCEINLINE CFltX4AttributeIterator( CSOAContainer const *pContainer, int nAttribute, int nRowNumber = 0 )
@@ -335,6 +341,10 @@ class CFltX4AttributeWriteIterator : public CStridedPtr<fltx4>
 	}
 	
 };
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 
 #endif

@@ -71,7 +71,7 @@ protected:
 	class CCompare
 	{
 	public:
-		CCompare( int ignored ) {}
+		CCompare( [[maybe_unused]] int ignored ) {}
 
 		bool operator()( const Entry_t &entry1, const Entry_t &entry2 ) const
 		{
@@ -83,7 +83,7 @@ protected:
 	class CHash
 	{
 	public:
-		CHash( int ignored ) {}
+		CHash( [[maybe_unused]] int ignored ) {}
 
 		unsigned operator()( const Entry_t &entry ) const
 		{

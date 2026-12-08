@@ -233,6 +233,9 @@ class CBitVecT : public BASE_OPS
 public:
 	CBitVecT();
 	CBitVecT(typename BASE_OPS::BitCountType numBits);			// Must be initialized with the number of bits
+	// dimhotepus: Explicit, implicit copy ctor next to user copy assignment is deprecated (-Wdeprecated-copy).
+	// Base copy ctor does deep copy.
+	CBitVecT(const CBitVecT<BASE_OPS> &) = default;
 
 	void	Init(int val = 0);
 
