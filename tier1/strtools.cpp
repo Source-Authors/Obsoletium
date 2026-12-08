@@ -2109,6 +2109,8 @@ void V_FixDoubleSlashes( INOUT_Z char *pStr )
 			// that looks like 'materials\\blah.vmt'
 			V_memmove( &pStr[i], &pStr[i+1], len - i );
 			--len;
+			// dimhotepus: Recheck same position, else "a///b" became "a//b".
+			--i;
 		}
 	}
 }
@@ -2263,7 +2265,8 @@ RET_MAY_BE_NULL const char * V_GetFileExtension( IN_Z const char * path )
 //
 // back up until a . or the start
 //
-	while (src != path && *(src-1) != '.' )
+	// dimhotepus: Stop at path separator too. Was "a.b/c" -> "b/c" as dot in directory name was taken as extension.
+	while (src != path && *(src-1) != '.' && !PATHSEPARATOR( *src ) )
 		src--;
 
 	// check to see if the '.' is part of a pathname
@@ -2728,6 +2731,11 @@ void V_SplitString2( IN_Z const char *pString, const char **pSeparators, intp nS
 		const char *pFirstSeparator = nullptr;
 		for ( intp i=0; i < nSeparators; i++ )
 		{
+			// dimhotepus: Empty separator matched at pCurPos with length 0 and
+			// the loop never advanced (hang).
+			if ( !pSeparators[i] || !pSeparators[i][0] )
+				continue;
+
 			const char *pTest = V_stristr( pCurPos, pSeparators[i] );
 			if ( pTest && (!pFirstSeparator || pTest < pFirstSeparator) )
 			{
@@ -2763,6 +2771,36 @@ void V_SplitString2( IN_Z const char *pString, const char **pSeparators, intp nS
 void V_SplitString( IN_Z const char *pString, IN_Z const char *pSeparator, CUtlVector<char*> &outStrings )
 {
 	V_SplitString2( pString, &pSeparator, 1, outStrings );
+}
+
+// dimhotepus: Declared in strtools.h but never defined (link error for any
+// caller). Same separator matching as the char * overload (case-insensitive),
+// optionally keeping empty fields ("a,,b" -> "a", "", "b").
+void V_SplitString( IN_Z const char *pString, IN_Z const char *pSeparator, CUtlVector< CUtlString, CUtlMemory<CUtlString, intp> > &outStrings, bool bIncludeEmptyStrings )
+{
+	outStrings.Purge();
+
+	const intp nSepLength = pSeparator ? V_strlen( pSeparator ) : 0;
+	const char *pCurPos = pString;
+	while ( true )
+	{
+		const char *pFirstSeparator = nSepLength ? V_stristr( pCurPos, pSeparator ) : nullptr;
+		if ( !pFirstSeparator )
+		{
+			if ( *pCurPos || bIncludeEmptyStrings )
+				outStrings.AddToTail( CUtlString( pCurPos ) );
+			return;
+		}
+
+		const intp nLength = pFirstSeparator - pCurPos;
+		if ( nLength > 0 || bIncludeEmptyStrings )
+		{
+			CUtlString &s = outStrings[ outStrings.AddToTail() ];
+			s.SetDirect( pCurPos, nLength );
+		}
+
+		pCurPos = pFirstSeparator + nSepLength;
+	}
 }
 
 
