@@ -73,6 +73,12 @@ $Configuration
 		// dimhotepus: Non-x86 Linux: GCC emits libatomic calls for 16-byte atomics
 		// (std::atomic<TSLHead_t>), so link it.  Apple clang inlines them.
 		$GCC_ExtraLinkerFlags			"$BASE -latomic"			[$LINUXARM64]
+		// dimhotepus: tier1/pathmatch.cpp (also compiled into tier0) emulates a
+		// case-insensitive file system by defining __wrap_<fn> for these libc
+		// calls. Without --wrap the shim was dead code and __real_<fn> unresolved.
+		// Every Linux module links tier1 (tier0 has its own hidden copy), so the
+		// __wrap_* definitions are always present. Keep in sync with pathmatch.cpp.
+		$GCC_ExtraLinkerFlags			"$BASE -Wl,--wrap=freopen -Wl,--wrap=fopen -Wl,--wrap=fopen64 -Wl,--wrap=open -Wl,--wrap=open64 -Wl,--wrap=creat -Wl,--wrap=access -Wl,--wrap=stat -Wl,--wrap=lstat -Wl,--wrap=scandir -Wl,--wrap=opendir -Wl,--wrap=__xstat -Wl,--wrap=__lxstat -Wl,--wrap=__xstat64 -Wl,--wrap=__lxstat64 -Wl,--wrap=chmod -Wl,--wrap=chown -Wl,--wrap=lchown -Wl,--wrap=symlink -Wl,--wrap=link -Wl,--wrap=mknod -Wl,--wrap=mount -Wl,--wrap=unlink -Wl,--wrap=mkfifo -Wl,--wrap=rename -Wl,--wrap=utime -Wl,--wrap=utimes -Wl,--wrap=realpath -Wl,--wrap=mkdir -Wl,--wrap=rmdir" [$LINUXALL]
 	}
 
 }
