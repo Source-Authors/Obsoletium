@@ -44,25 +44,33 @@
 #include "stdafx.h"
 #include "tier0/cpumonitoring.h"
 
+// dimhotepus: Explicit branch per platform from tier0/os.h macros.  The old
+// #else (macOS) branch also caught FreeBSD and other POSIX, which have no
+// <sys/qos.h> and did not compile; they now get their own / a generic branch.
 #if defined(PLATFORM_WINDOWS_PC)
 #define S1_CPUMON_WINDOWS 1
-#elif defined(LINUX) || defined(_LINUX)
+#elif defined(LINUX) || defined(_LINUX)  // Android included.
 #define S1_CPUMON_LINUX 1
-#elif defined(OSX)
+#elif defined(PLATFORM_APPLE)  // macOS and iOS.
 #define S1_CPUMON_MAC 1
+#elif defined(PLATFORM_FREEBSD)
+#define S1_CPUMON_FREEBSD 1
+#else
+#define S1_CPUMON_GENERIC 1
 #endif
 
-#include "tier0/threadtools.h"  // ThreadSetDebugName
+// dimhotepus: tier0's own threading (CThreadMutex, CThreadEvent,
+// CreateSimpleThread, ThreadSetAffinity, GetCPUInformation) instead of
+// std::mutex / std::condition_variable / std::thread.
+#include "tier0/threadtools.h"
 
 #include <algorithm>
 #include <chrono>
 #include <climits>
-#include <condition_variable>
 #include <cstdint>
-#include <mutex>
+#include <memory>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #if defined(S1_CPUMON_WINDOWS)
@@ -71,11 +79,13 @@
 #pragma comment(lib, "PowrProf.lib")
 #elif defined(S1_CPUMON_LINUX)
 #include <fstream>
-#include <pthread.h>
 #include <sched.h>
-#else
+#elif defined(S1_CPUMON_MAC)
 #include <pthread.h>
 #include <sys/qos.h>
+#include <sys/sysctl.h>
+#elif defined(S1_CPUMON_FREEBSD)
+#include <sys/types.h>
 #include <sys/sysctl.h>
 #endif
 
@@ -90,17 +100,16 @@ constexpr int kMaxCPUs = 128;
 struct SharedState
 {
 	// This lock protects everything below.
-	std::mutex lock;
-	// Wakes the heartbeat when delayMs changes.
-	std::condition_variable settingsChanged;
+	CThreadMutex lock;
+	// Wakes the heartbeat when delayMs changes. Auto-reset; the heartbeat
+	// re-reads the state under the lock after every wakeup.
+	CThreadEvent settingsChanged;
 	CPUFrequencyResults results{};
 	// Highest frequency measured since monitoring was (re)enabled. Baseline for
 	// m_percentage when the OS does not report a clock.
 	double peakHz = 0;
 	// Interval between measurements; 0 means disabled.
 	unsigned delayMs = 0;
-	// Bumped on every SetCPUMonitoringInterval call.
-	std::uint64_t settingsVersion = 0;
 	// Set when monitoring is (re-)enabled: measure without waiting for the interval.
 	bool measureNow = false;
 };
@@ -303,28 +312,26 @@ void RunDelayLoop()
 // Platform: thread placement (no standard equivalent)
 // ---------------------------------------------------------------------------
 
+// dimhotepus: Pinning goes through tier0's ThreadSetAffinity, whose mask is an
+// intp: CPUs past its width are measured unpinned instead.
+constexpr int kMaxPinnableCPU = static_cast<int>( sizeof( intp ) * CHAR_BIT );
+
 // Pins the calling thread to cpu (if >= 0) and raises its priority/QoS.
 void ConfigureCurrentThread( [[maybe_unused]] int cpu )
 {
-#if defined(S1_CPUMON_WINDOWS)
-	if ( cpu >= 0 )
-	{
-		::SetThreadAffinityMask( ::GetCurrentThread(), DWORD_PTR{ 1 } << cpu );
-	}
-	::SetThreadPriority( ::GetCurrentThread(), THREAD_PRIORITY_HIGHEST );
-#elif defined(S1_CPUMON_LINUX)
-	// Priority is left alone: raising it needs CAP_SYS_NICE.
-	if ( cpu >= 0 )
-	{
-		cpu_set_t set;
-		CPU_ZERO( &set );
-		CPU_SET( cpu, &set );
-		pthread_setaffinity_np( pthread_self(), sizeof( set ), &set );
-	}
-#else
-	// No hard affinity on macOS. User-interactive QoS is the highest class an
-	// app can use and steers threads to performance cores on Apple Silicon.
+#if defined(S1_CPUMON_MAC)
+	// No hard affinity on Apple platforms. User-interactive QoS is the highest
+	// class an app can use and steers threads to performance cores.
 	pthread_set_qos_class_self_np( QOS_CLASS_USER_INTERACTIVE, 0 );
+#else
+	if ( cpu >= 0 && cpu < kMaxPinnableCPU )
+	{
+		ThreadSetAffinity( ThreadGetCurrentHandle(), static_cast<intp>( uintp{ 1 } << cpu ) );
+	}
+#if defined(S1_CPUMON_WINDOWS)
+	// Elsewhere priority is left alone: raising it needs privileges (CAP_SYS_NICE).
+	ThreadSetPriority( ThreadGetCurrentHandle(), TP_PRIORITY_HIGHEST );
+#endif
 #endif
 }
 
@@ -333,6 +340,10 @@ void ConfigureCurrentThread( [[maybe_unused]] int cpu )
 {
 	std::vector<int> cpus;
 
+	// dimhotepus: tier0's CPU information instead of std::thread::hardware_concurrency.
+	const CPUInformation *cpuInfo = GetCPUInformation();
+	const int logicalCpus = std::clamp( cpuInfo ? static_cast<int>( cpuInfo->m_nLogicalProcessors ) : 1, 1, kMaxCPUs );
+
 #if defined(S1_CPUMON_WINDOWS)
 	// CPUs of the current processor group: a thread affinity mask cannot address
 	// more than that (32 CPUs in a 32-bit process).
@@ -340,7 +351,7 @@ void ConfigureCurrentThread( [[maybe_unused]] int cpu )
 	::GetSystemInfo( &systemInfo );
 
 	const int winCpuCount = std::min( { static_cast<int>( systemInfo.dwNumberOfProcessors ),
-		static_cast<int>( sizeof( DWORD_PTR ) * CHAR_BIT ), kMaxCPUs } );
+		kMaxPinnableCPU, kMaxCPUs } );
 	for ( int cpu = 0; cpu < winCpuCount; ++cpu )
 	{
 		cpus.push_back( cpu );
@@ -359,13 +370,18 @@ void ConfigureCurrentThread( [[maybe_unused]] int cpu )
 			}
 		}
 	}
+#elif defined(S1_CPUMON_FREEBSD)
+	// ThreadSetAffinity pins on FreeBSD; a CPU outside our cpuset just stays unpinned.
+	for ( int cpu = 0; cpu < std::min( logicalCpus, kMaxPinnableCPU ); ++cpu )
+	{
+		cpus.push_back( cpu );
+	}
 #endif
 
 	if ( cpus.empty() )
 	{
-		// macOS, or the platform query failed: unpinned threads.
-		const int macCpuCount = std::clamp( static_cast<int>( std::thread::hardware_concurrency() ), 1, kMaxCPUs );
-		cpus.assign( static_cast<size_t>( macCpuCount ), -1 );
+		// Apple, other POSIX, or the platform query failed: unpinned threads.
+		cpus.assign( static_cast<size_t>( logicalCpus ), -1 );
 	}
 
 	return cpus;
@@ -473,7 +489,7 @@ private:
 	double m_hz = 0;
 };
 
-#else  // S1_CPUMON_MAC
+#elif defined(S1_CPUMON_MAC)
 
 class ReportedClock
 {
@@ -495,6 +511,40 @@ private:
 	double m_hz = 0;
 };
 
+#elif defined(S1_CPUMON_FREEBSD)
+
+class ReportedClock
+{
+public:
+	// dimhotepus: FreeBSD reports the nominal clock in MHz as hw.clockrate (x86).
+	// Elsewhere it is absent and peakHz is the baseline.
+	explicit ReportedClock( const std::vector<int>& )
+	{
+		int mhz = 0;
+		size_t len = sizeof( mhz );
+		if ( sysctlbyname( "hw.clockrate", &mhz, &len, nullptr, 0 ) == 0 && mhz > 0 )
+		{
+			m_hz = static_cast<double>( mhz ) * 1e6;
+		}
+	}
+
+	[[nodiscard]] double QueryHz() const { return m_hz; }
+
+private:
+	double m_hz = 0;
+};
+
+#else  // S1_CPUMON_GENERIC
+
+class ReportedClock
+{
+public:
+	// dimhotepus: No portable source: report nothing, peakHz is the baseline.
+	explicit ReportedClock( const std::vector<int>& ) {}
+
+	[[nodiscard]] static double QueryHz() { return 0; }
+};
+
 #endif
 
 // ---------------------------------------------------------------------------
@@ -510,26 +560,28 @@ public:
 		const std::vector<int> cpus = EnumerateCpus();
 		m_reportedClock.emplace( cpus );
 
-		// Fixed size before any thread starts: threads hold references into it.
-		m_slots.resize( cpus.size() );
+		// Fixed size before any thread starts: threads hold pointers into it.
+		// dimhotepus: unique_ptr<Slot[]>, CThreadEvent is not movable.
+		m_slots = std::make_unique<Slot[]>( cpus.size() );
 
 		int started = 0;
 		for ( size_t i = 0; i < cpus.size(); ++i )
 		{
 			Slot& slot = m_slots[ static_cast<size_t>( started ) ];
+			slot.owner = this;
 			slot.index = static_cast<int>( i );
 			slot.cpu = cpus[i];
 
 			// Only count threads that actually run, so the heartbeat never waits for a
 			// completion that cannot come.
-			if ( StartDetached( [this, &slot] { MeasureThread( slot ); } ) )
+			if ( StartDetached( &CPUMonitor::MeasureThreadProc, &slot ) )
 			{
 				++started;
 			}
 		}
 
 		{
-			std::lock_guard<std::mutex> lock{ m_syncMutex };
+			AUTO_LOCK( m_syncMutex );
 			m_numSlots = started;
 		}
 
@@ -539,34 +591,50 @@ public:
 		}
 
 		// Create the thread which tells the measurement threads to wake up periodically.
-		return StartDetached( [this] { HeartbeatThread(); } );
+		return StartDetached( &CPUMonitor::HeartbeatThreadProc, this );
 	}
 
 private:
 	struct Slot
 	{
+		CPUMonitor* owner = nullptr;
+		CThreadEvent wake;           // Heartbeat -> this thread, auto-reset: one round per Set().
 		std::int64_t frequency = 0;  // Guarded by m_syncMutex.
 		int index = 0;               // For the thread name.
 		int cpu = -1;                // Logical CPU to pin to, or -1 for unpinned.
 	};
 
-	template <typename F>
-	[[nodiscard]] static bool StartDetached( F&& fn ) noexcept
+	// dimhotepus: tier0's CreateSimpleThread + ThreadDetach / ReleaseThreadHandle
+	// instead of std::thread(...).detach(): same thread setup (VCR hooks, data
+	// breakpoints on Windows) as every other tier0 thread, no exceptions.
+	[[nodiscard]] static bool StartDetached( ThreadFunc_t fn, void* param ) noexcept
 	{
-		try
+		ThreadHandle_t thread = CreateSimpleThread( fn, param );
+		if ( !thread )
 		{
-			std::thread( std::forward<F>( fn ) ).detach();
-			return true;
-		}
-		catch ( ... )
-		{
-			// std::system_error (no resources) or std::bad_alloc.
 			return false;
 		}
+
+		ThreadDetach( thread );
+		ReleaseThreadHandle( thread );
+		return true;
+	}
+
+	static unsigned MeasureThreadProc( void* param )
+	{
+		Slot* slot = static_cast<Slot*>( param );
+		slot->owner->MeasureThread( *slot );
+		return 0;
+	}
+
+	static unsigned HeartbeatThreadProc( void* param )
+	{
+		static_cast<CPUMonitor*>( param )->HeartbeatThread();
+		return 0;
 	}
 
 	// Measurement thread, one per logical CPU.
-	void MeasureThread( Slot& slot )
+	[[noreturn]] void MeasureThread( Slot& slot )
 	{
 		ConfigureCurrentThread( slot.cpu );
 
@@ -574,27 +642,20 @@ private:
 		const std::string threadName = "CPUBurnMon#" + std::to_string( slot.index );
 		ThreadSetDebugName( threadName.c_str() );
 
-		std::uint64_t seenGeneration = 0;
 		for ( ; ; )
 		{
-			// Wait until the heartbeat says it's time to measure. The generation
-			// counter guarantees exactly one measurement per thread per round.
-			{
-				std::unique_lock<std::mutex> lock{ m_syncMutex };
-				m_wakeCv.wait( lock, [&] { return m_generation != seenGeneration; } );
-				seenGeneration = m_generation;
-			}
+			// Wait until the heartbeat says it's time to measure. The per-slot
+			// auto-reset event gives exactly one measurement per thread per round.
+			slot.wake.Wait();
 
 			const std::int64_t frequency = GetSampledFrequency();
 
 			// Tell the heartbeat thread that one thread has completed.
+			AUTO_LOCK( m_syncMutex );
+			slot.frequency = frequency;
+			if ( --m_pending == 0 )
 			{
-				std::lock_guard<std::mutex> lock{ m_syncMutex };
-				slot.frequency = frequency;
-				if ( --m_pending == 0 )
-				{
-					m_doneCv.notify_one();
-				}
+				m_allDone.Set();
 			}
 		}
 	}
@@ -604,20 +665,24 @@ private:
 	{
 		int numSlots;
 		{
-			std::lock_guard<std::mutex> lock{ m_syncMutex };
+			AUTO_LOCK( m_syncMutex );
 			numSlots = m_numSlots;
 			m_pending = numSlots;
-			++m_generation;
 		}
-		m_wakeCv.notify_all();
+
+		for ( int i = 0; i < numSlots; ++i )
+		{
+			m_slots[ static_cast<size_t>( i ) ].wake.Set();
+		}
 
 		// Avoid having the heartbeat thread fighting for cycles. Not strictly necessary.
 		ThreadSleep( kPostMeasureMs );
 
-		// Wait for all of the measurement threads to finish.
-		std::unique_lock<std::mutex> lock{ m_syncMutex };
-		m_doneCv.wait( lock, [this] { return m_pending == 0; } );
+		// Wait for all of the measurement threads to finish. Auto-reset and only
+		// set by the last thread of a round, so it can't carry over a stale signal.
+		m_allDone.Wait();
 
+		AUTO_LOCK( m_syncMutex );
 		std::int64_t maxActualFreq = 0;
 		for ( int i = 0; i < numSlots; ++i )
 		{
@@ -627,7 +692,7 @@ private:
 	}
 
 	// Master control thread to periodically wake the measurement threads.
-	void HeartbeatThread()
+	[[noreturn]] void HeartbeatThread()
 	{
 		// dimhotepus: Add thread name to aid debugging.
 		ThreadSetDebugName( "CPUBurnHeartbeat" );
@@ -638,59 +703,77 @@ private:
 		for ( ; ; )
 		{
 			// While disabled, block until monitoring is enabled again: no periodic
-			// wakeups and no load. Measurement threads are already blocked on m_wakeCv.
+			// wakeups and no load. Measurement threads are already blocked on their events.
+			for ( ; ; )
 			{
-				std::unique_lock<std::mutex> lock{ shared.lock };
-				shared.settingsChanged.wait( lock, [&] { return shared.delayMs != 0; } );
-				shared.measureNow = false;
+				{
+					AUTO_LOCK( shared.lock );
+					if ( shared.delayMs != 0 )
+					{
+						shared.measureNow = false;
+						break;
+					}
+				}
+				shared.settingsChanged.Wait();
 			}
 
 			const double reportedHz = reportedClock.QueryHz();
 			const std::int64_t maxActualFreq = MeasureRound();
 
 			// Read and write all the state that is shared with the main thread while holding the lock.
-			std::unique_lock<std::mutex> lock{ shared.lock };
-
-			// TODO: kFudgeFactor was tuned for the old measurement; recalibrate.
-			constexpr double kFudgeFactor = 1.03;	// Make results match reality better
-			const double actualHz = static_cast<double>( maxActualFreq ) * kFudgeFactor;
-
-			shared.peakHz = std::max( shared.peakHz, actualHz );
-			const double baselineHz = reportedHz > 0 ? reportedHz : shared.peakHz;
-
-			shared.results.m_timeStamp = Plat_FloatTime();
-			shared.results.m_GHz = static_cast<float>( actualHz / 1e9 );
-			shared.results.m_percentage = baselineHz > 0
-				? static_cast<float>( 100.0 * actualHz / baselineHz )
-				: 0.0f;
-
-			if ( shared.results.m_percentage > 0 &&
-				 ( shared.results.m_lowestPercentage == 0 || shared.results.m_percentage < shared.results.m_lowestPercentage ) )
 			{
-				shared.results.m_lowestPercentage = shared.results.m_percentage;
+				AUTO_LOCK( shared.lock );
+
+				// TODO: kFudgeFactor was tuned for the old measurement; recalibrate.
+				constexpr double kFudgeFactor = 1.03;	// Make results match reality better
+				const double actualHz = static_cast<double>( maxActualFreq ) * kFudgeFactor;
+
+				shared.peakHz = std::max( shared.peakHz, actualHz );
+				const double baselineHz = reportedHz > 0 ? reportedHz : shared.peakHz;
+
+				shared.results.m_timeStamp = Plat_FloatTime();
+				shared.results.m_GHz = static_cast<float>( actualHz / 1e9 );
+				shared.results.m_percentage = baselineHz > 0
+					? static_cast<float>( 100.0 * actualHz / baselineHz )
+					: 0.0f;
+
+				if ( shared.results.m_percentage > 0 &&
+					 ( shared.results.m_lowestPercentage == 0 || shared.results.m_percentage < shared.results.m_lowestPercentage ) )
+				{
+					shared.results.m_lowestPercentage = shared.results.m_percentage;
+				}
 			}
 
 			// Wait out the interval, waking early when the settings change:
 			//   disabled          -> leave, then block above until re-enabled;
 			//   (re-)enabled      -> leave and measure right away (measureNow);
 			//   interval changed  -> restart the wait with the new interval.
-			std::uint64_t version = shared.settingsVersion;
-			while ( shared.delayMs != 0 && !shared.measureNow &&
-					shared.settingsChanged.wait_for( lock, std::chrono::milliseconds( shared.delayMs ),
-						[&] { return shared.settingsVersion != version; } ) )
+			for ( ; ; )
 			{
-				version = shared.settingsVersion;
+				unsigned delayMs;
+				{
+					AUTO_LOCK( shared.lock );
+					if ( shared.delayMs == 0 || shared.measureNow )
+					{
+						break;
+					}
+					delayMs = shared.delayMs;
+				}
+
+				// Timed out: the interval elapsed, measure again.
+				if ( !shared.settingsChanged.Wait( delayMs ) )
+				{
+					break;
+				}
 			}
 		}
 	}
 
-	std::vector<Slot> m_slots;
+	std::unique_ptr<Slot[]> m_slots;
 	std::optional<ReportedClock> m_reportedClock;  // Constructed in Start().
 
-	std::mutex m_syncMutex;
-	std::condition_variable m_wakeCv;  // Heartbeat -> measurement threads.
-	std::condition_variable m_doneCv;  // Measurement threads -> heartbeat.
-	std::uint64_t m_generation = 0;    // Bumped once per measurement round.
+	CThreadMutex m_syncMutex;
+	CThreadEvent m_allDone;            // Measurement threads -> heartbeat, auto-reset.
 	int m_pending = 0;                 // Threads still measuring this round.
 	int m_numSlots = 0;                // Threads that started.
 };
@@ -709,7 +792,7 @@ CPUMonitor& GetMonitor()
 PLATFORM_INTERFACE CPUFrequencyResults GetCPUFrequencyResults( bool fGetDisabledResults )
 {
 	SharedState& shared = Shared();
-	std::lock_guard<std::mutex> lock{ shared.lock };
+	AUTO_LOCK( shared.lock );
 
 	// Results of a disabled monitor are stale: only return them when asked to.
 	if ( shared.delayMs != 0 || fGetDisabledResults )
@@ -738,7 +821,7 @@ PLATFORM_INTERFACE bool SetCPUMonitoringInterval( unsigned nDelayMilliseconds )
 
 	SharedState& shared = Shared();
 	{
-		std::lock_guard<std::mutex> lock{ shared.lock };
+		AUTO_LOCK( shared.lock );
 		if ( nDelayMilliseconds && shared.delayMs == 0 )
 		{
 			// If we are enabling/re-enabling then reset the stats and measure right away.
@@ -747,9 +830,8 @@ PLATFORM_INTERFACE bool SetCPUMonitoringInterval( unsigned nDelayMilliseconds )
 			shared.measureNow = true;
 		}
 		shared.delayMs = nDelayMilliseconds;
-		++shared.settingsVersion;
 	}
-	shared.settingsChanged.notify_one();
+	shared.settingsChanged.Set();
 
 	return true;
 }
