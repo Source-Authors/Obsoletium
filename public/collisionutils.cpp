@@ -874,45 +874,15 @@ bool XM_CALLCONV IsBoxIntersectingRayV2( DirectX::FXMVECTOR inBoxMin, DirectX::F
 
 
 bool XM_CALLCONV IsBoxIntersectingRay( DirectX::FXMVECTOR inBoxMin, DirectX::FXMVECTOR inBoxMax, 
-								   DirectX::FXMVECTOR origin, DirectX::GXMVECTOR delta, DirectX::HXMVECTOR invDelta, // ray parameters
+								   DirectX::FXMVECTOR origin, DirectX::GXMVECTOR delta, DirectX::HXMVECTOR, // ray parameters
 								   DirectX::HXMVECTOR vTolerance ///< eg from ReplicateX4(flTolerance)
 								   )
 {
-	// Load the unaligned ray/box parameters into SIMD registers
-	// compute the mins/maxs of the box expanded by the ray extents
-	// relocate the problem so that the ray start is at the origin.
-	fltx4 boxMin = SubSIMD(inBoxMin, origin);
-	fltx4 boxMax = SubSIMD(inBoxMax, origin);
-
-	// Check to see if the origin (start point) and the end point (delta) are on the same side
-	// of any of the box sides - if so there can be no intersection
-	fltx4 startOutMins = AndSIMD( CmpLtSIMD(Four_Zeros, boxMin), CmpLtSIMD(delta,boxMin) );
-	fltx4 startOutMaxs = AndSIMD( CmpGtSIMD(Four_Zeros, boxMax), CmpGtSIMD(delta,boxMax) );
-	if ( IsAnyNegative(SetWToZeroSIMD(OrSIMD(startOutMaxs,startOutMins))))
-		return false;
-
-	// now build the per-axis interval of t for intersections
-	boxMin = SubSIMD(boxMin, vTolerance);
-	boxMax = AddSIMD(boxMax, vTolerance);
-
-	boxMin = MulSIMD( boxMin, invDelta );
-	boxMax = MulSIMD( boxMax, invDelta );
-
-	// now sort the interval per axis
-	fltx4 mint = MinSIMD( boxMin, boxMax );
-	fltx4 maxt = MaxSIMD( boxMin, boxMax );
-
-	// now find the intersection of the intervals on all axes
-	fltx4 firstOut = FindLowestSIMD3(maxt);
-	fltx4 lastIn = FindHighestSIMD3(mint);
-	// NOTE: This is really a scalar quantity now [t0,t1] == [lastIn,firstOut]
-	firstOut = MinSIMD(firstOut, Four_Ones);
-	lastIn = MaxSIMD(lastIn, Four_Zeros);
-
-	// If the final interval is valid lastIn<firstOut, check for separation
-	fltx4 separation = CmpGtSIMD(lastIn, firstOut);
-
-	return IsAllZeros(separation);
+	// dimhotepus: Deprecated overload forwards to IsBoxIntersectingRayV2 like the Vector one. It
+	// multiplied by the caller's invDelta: a zero delta component gives inf, and inf * 0 = NaN
+	// when the start lies on that slab plane, so the result depended on NaN compares. The
+	// tolerance was also applied only after the "same side" early out.
+	return IsBoxIntersectingRayV2( inBoxMin, inBoxMax, origin, delta, vTolerance );
 }
 
 
