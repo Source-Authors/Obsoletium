@@ -32,6 +32,10 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+// dimhotepus: The area bit arrays must hold one bit per area / area portal of a map (see const.h).
+static_assert( MAX_AREA_STATE_BYTES * 8 >= MAX_MAP_AREAS, "Area state bits can not hold all map areas." );
+static_assert( MAX_AREA_PORTAL_STATE_BYTES * 8 >= MAX_MAP_AREAPORTALS, "Area portal state bits can not hold all map area portals." );
+
 CCollisionBSPData g_BSPData;								// the global collision bsp
 #define g_BSPData dont_use_g_BSPData_directly
 
@@ -2452,19 +2456,24 @@ int CM_WriteAreaBits ( byte *buffer, int buflen, int area )
 	bytes = (pBSPData->numareas+7)>>3;
 
 	// dimhotepus: Move this check above as map_noareas now fills 32 areas.
-	if ( buflen < 32 )
+	// dimhotepus: The bits of ALL areas are written below (buffer[i>>3] for i < numareas), but only 32 bytes (256
+	// areas) were checked and cleared, so a map with more areas overflowed the caller's buffer. Maps up to
+	// MAX_MAP_AREAS are allowed, the buffer must hold every area; keep 32 bytes as the minimum, older callers
+	// pass buffers of that size.
+	const int nBytesToWrite = bytes > 32 ? bytes : 32;
+	if ( buflen < nBytesToWrite )
 	{
-		Sys_Error( "CM_WriteAreaBits with buffer size (%d) < 32.", buflen );
+		Sys_Error( "CM_WriteAreaBits with buffer size (%d) < %d needed for %d areas.", buflen, nBytesToWrite, pBSPData->numareas );
 	}
 
 	if ( map_noareas.GetInt() )
 	{	
 		// for debugging, send everything
-		Q_memset( buffer, 255, 32 );
+		Q_memset( buffer, 255, nBytesToWrite );
 	}
 	else
 	{
-		Q_memset( buffer, 0, 32 );
+		Q_memset( buffer, 0, nBytesToWrite );
 
 		floodnum = pBSPData->map_areas[area].floodnum;
 		for (i=0 ; i<pBSPData->numareas ; i++)
