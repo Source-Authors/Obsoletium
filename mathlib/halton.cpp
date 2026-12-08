@@ -16,7 +16,9 @@ HaltonSequenceGenerator_t::HaltonSequenceGenerator_t(int b)
 
 float HaltonSequenceGenerator_t::GetElement(int elem)
 {
-	int tmpseed=seed;
+	// dimhotepus: Use requested element. It was ignored (seed used instead), so GetElement( n ) returned
+	// the current element and NextValue() ( GetElement( seed++ ) ) skipped element 1.
+	int tmpseed=elem;
 	float ret=0.0;
 	float base_inv=1.0f/fbase;
 	while(tmpseed)
