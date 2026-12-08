@@ -14,6 +14,7 @@
 #include "bitvec.h"
 
 #include <atomic>
+#include <climits>
 
 #include "tier0/memdbgon.h"
 
@@ -46,9 +47,11 @@
 
 static std::atomic<BitBufErrorHandler> g_BitBufErrorHandler{nullptr};
 
-[[nodiscard]] static constexpr inline int BitForBitnum(int bitnum)
+// dimhotepus: Was int: bit 31 gave INT_MIN and the mask math below
+// ("- 1", "~") overflowed a signed int (UBSan). Masks are uint32 anyway.
+[[nodiscard]] static constexpr inline uint32 BitForBitnum(unsigned bitnum)
 {
-	return GetBitForBitnum(bitnum);
+	return GetBitForBitnum(static_cast<uint32>(bitnum));
 }
 
 void InternalBitBufErrorHandler( BitBufErrorType errorType, const char *pDebugName )
@@ -1002,7 +1005,8 @@ unsigned int bf_read::ReadUBitVarInternal( int encodingType )
 int32 bf_read::ReadSBitLong( int numbits )
 {
 	uint32 r = ReadUBitLong(numbits);
-	uint32 s = 1 << (numbits-1);
+	// dimhotepus: 1u, 1 << 31 is signed overflow (UB before C++20).
+	uint32 s = 1u << (numbits-1);
 	if (r >= s)
 	{
 		// sign-extend by removing sign bit and then subtracting sign bit again
@@ -1474,24 +1478,28 @@ int bf_read::CompareBitsAt( int offset, bf_read * RESTRICT other, int otherOffse
 
 	constexpr int kUint32Bits = CHAR_BIT * sizeof(uint32);
 
+	// dimhotepus: Was ( next << (32 - start) ) which is UB for start == 0 and on x86 became next << 0, mixing
+	// the following dword into aligned compares. Load 32 bits starting at bit start of p[0].
+	const auto LoadBits = [=]( const unsigned *p0, const unsigned *p1, unsigned start ) -> unsigned
+	{
+		const unsigned lo = LoadLittleDWord( p0, 0 );
+		return start ? ( lo >> start ) | ( LoadLittleDWord( p1, 0 ) << ( kUint32Bits - start ) ) : lo;
+	};
+
 	while ( numbits > kUint32Bits )
 	{
-		x  = LoadLittleDWord( pData1, 0 ) >> iStartBit1;
-		x ^= LoadLittleDWord( pData1, 1 ) << (kUint32Bits - iStartBit1);
-		x ^= LoadLittleDWord( pData2, 0 ) >> iStartBit2;
-		x ^= LoadLittleDWord( pData2, 1 ) << (kUint32Bits - iStartBit2);
-		if ( x != 0 )
+		const unsigned diff = LoadBits( pData1, pData1 + 1, iStartBit1 ) ^ LoadBits( pData2, pData2 + 1, iStartBit2 );
+		if ( diff != 0 )
 		{
-			return x; 
+			// Keep non-zero int result.
+			return diff > INT_MAX ? 1 : static_cast<int>( diff );
 		}
 		++pData1;
 		++pData2;
 		numbits -= kUint32Bits;
 	}
 
-	x  = LoadLittleDWord( pData1, 0 ) >> iStartBit1;
-	x ^= LoadLittleDWord( pData1End, 0 ) << (kUint32Bits - iStartBit1);
-	x ^= LoadLittleDWord( pData2, 0 ) >> iStartBit2;
-	x ^= LoadLittleDWord( pData2End, 0 ) << (kUint32Bits - iStartBit2);
-	return x & g_ExtraMasks[ numbits ];
+	x = static_cast<int>( ( LoadBits( pData1, pData1End, iStartBit1 ) ^ LoadBits( pData2, pData2End, iStartBit2 ) ) & g_ExtraMasks[ numbits ] );
+	// dimhotepus: Bit 31 differing gave negative "difference". Callers test != 0, keep it positive.
+	return x < 0 ? 1 : x;
 }

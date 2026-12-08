@@ -11,6 +11,8 @@
 #ifndef BITBUF_H
 #define BITBUF_H
 
+#include <cstring>
+#include <type_traits>
 #include "mathlib/mathlib.h"
 #include "mathlib/vector.h"
 #include "tier0/basetypes.h"
@@ -107,7 +109,8 @@ namespace bitbuf
 	[[nodiscard]] constexpr inline uint32 ZigZagEncode32(int32 n) 
 	{
 		// Note:  the right-shift must be arithmetic
-		return(n << 1) ^ (n >> 31);
+		// dimhotepus: Left shift of negative signed value is UB before C++20.
+		return( static_cast<uint32>(n) << 1 ) ^ static_cast<uint32>(n >> 31);
 	}
 
 	[[nodiscard]] constexpr inline int32 ZigZagDecode32(uint32 n) 
@@ -118,7 +121,8 @@ namespace bitbuf
 	[[nodiscard]] constexpr inline uint64 ZigZagEncode64(int64 n) 
 	{
 		// Note:  the right-shift must be arithmetic
-		return(n << 1) ^ (n >> 63);
+		// dimhotepus: Left shift of negative signed value is UB before C++20.
+		return( static_cast<uint64>(n) << 1 ) ^ static_cast<uint64>(n >> 63);
 	}
 
 	[[nodiscard]] constexpr inline int64 ZigZagDecode64(uint64 n) 
@@ -148,6 +152,11 @@ public:
 		: bf_write{&data, static_cast<intp>( sizeof(T) * size ), nMaxBits}
 	{
 	}
+	// dimhotepus: Array ctor above takes *bits* as 2nd arg, but Valve idiom bf_write( buf, sizeof(buf) ) passes
+	// *bytes* and silently picked the array ctor (exact match beats T* -> void*), limiting buffer to 1/8. Reject size_t,
+	// use bf_write( buf ) or bf_write( static_cast<void*>( buf ), nBytes ).
+	template<typename T, intp size, typename TSize, std::enable_if_t<std::is_same_v<TSize, size_t>, int> = 0>
+	bf_write( T (&data)[size], TSize nBytes, intp nMaxBits = -1 ) = delete;
 
 	bf_write( const char *pDebugName, void *pData, intp nBytes, intp nMaxBits = -1 );
 	// dimhotepus: Bounds-safe ctor.
@@ -156,6 +165,10 @@ public:
 		: bf_write{debugName, &data, static_cast<intp>( sizeof(T) * size ), nMaxBits}
 	{
 	}
+	// dimhotepus: Array ctor above takes *bits* as 2nd arg, but Valve idiom bf_write( name, buf, sizeof(buf) ) passes
+	// *bytes* and silently picked the array ctor (exact match beats T* -> void*), limiting buffer to 1/8. Reject size_t.
+	template<typename T, intp size, typename TSize, std::enable_if_t<std::is_same_v<TSize, size_t>, int> = 0>
+	bf_write( const char *debugName, T (&data)[size], TSize nBytes, intp nMaxBits = -1 ) = delete;
 
 	// Start writing to the specified buffer.
 	// nMaxBits can be used as the number of bits in the buffer. 
@@ -429,10 +442,12 @@ BITBUF_INLINE void bf_write::WriteUBitLong( uint32 curData, int numbits, [[maybe
 	uint32 * RESTRICT pOut = &m_pData[iDWord];
 
 	// Rotate data into dword alignment
-	curData = (curData << iCurBitMasked) | (curData >> (32 - iCurBitMasked));
+	// dimhotepus: (32 - 0) shift is UB when bit position is dword aligned. Mask to 0..31, rotate by 0 is identity anyway.
+	curData = (curData << iCurBitMasked) | (curData >> ((32 - iCurBitMasked) & 31));
 
 	// Calculate bitmasks for first and second word
-	unsigned temp = 1 << (numbits-1);
+	// dimhotepus: 1u, as 1 << 31 is signed overflow (UB before C++20).
+	unsigned temp = 1u << (numbits-1);
 	unsigned mask1 = (temp*2-1) << iCurBitMasked;
 	unsigned mask2 = (temp-1) >> (31 - iCurBitMasked);
 	
@@ -442,8 +457,10 @@ BITBUF_INLINE void bf_write::WriteUBitLong( uint32 curData, int numbits, [[maybe
 	unsigned dword2 = LoadLittleDWord( pOut, i );
 	
 	// Drop bits into place
-	dword1 ^= ( mask1 & ( curData ^ dword1 ) );
-	dword2 ^= ( mask2 & ( curData ^ dword2 ) );
+	// dimhotepus: Same result as d ^= mask & ( c ^ d ), but written bits no more depend on old (possibly
+	// uninitialized) buffer contents for MSan / Valgrind shadow tracking.
+	dword1 = ( dword1 & ~mask1 ) | ( curData & mask1 );
+	dword2 = ( dword2 & ~mask2 ) | ( curData & mask2 );
 
 	// Note reversed order of writes so that dword1 wins if mask2 == 0 && i == 0
 	StoreLittleDWord( pOut, i, dword2 );
@@ -479,7 +496,9 @@ BITBUF_INLINE void bf_write::WriteBitFloat(float val)
 	static_assert(sizeof(int32) == sizeof(float));
 	static_assert(alignof(int32) == alignof(float));
 
-	int32 intVal = *((int32*)&val);
+	// dimhotepus: memcpy instead of type punning through pointer cast (strict aliasing).
+	uint32 intVal;
+	memcpy( &intVal, &val, sizeof(intVal) );
 	WriteUBitLong( intVal, CHAR_BIT * sizeof(int32) );
 }
 
@@ -516,6 +535,11 @@ public:
 		: bf_read{&data, static_cast<intp>( sizeof(T) * size ), nBits}
 	{
 	}
+	// dimhotepus: Array ctor above takes *bits* as 2nd arg, but Valve idiom bf_read( buf, sizeof(buf) ) passes
+	// *bytes* and silently picked the array ctor (exact match beats T* -> void*), limiting buffer to 1/8. Reject size_t,
+	// use bf_read( buf ) or bf_read( static_cast<void*>( buf ), nBytes ).
+	template<typename T, intp size, typename TSize, std::enable_if_t<std::is_same_v<TSize, size_t>, int> = 0>
+	bf_read( T (&data)[size], TSize nBytes, intp nMaxBits = -1 ) = delete;
 
 	bf_read( const char *pDebugName, const void *pData, intp nBytes, intp nBits = -1 );
 	// dimhotepus: Bounds-safe ctor.
@@ -524,6 +548,10 @@ public:
 		: bf_read{debugName, &data, static_cast<intp>( sizeof(T) * size ), nBits}
 	{
 	}
+	// dimhotepus: Array ctor above takes *bits* as 2nd arg, but Valve idiom bf_read( name, buf, sizeof(buf) ) passes
+	// *bytes* and silently picked the array ctor (exact match beats T* -> void*), limiting buffer to 1/8. Reject size_t.
+	template<typename T, intp size, typename TSize, std::enable_if_t<std::is_same_v<TSize, size_t>, int> = 0>
+	bf_read( const char *debugName, T (&data)[size], TSize nBytes, intp nMaxBits = -1 ) = delete;
 
 	// Start reading from the specified buffer.
 	// pData's start address must be dword-aligned.
@@ -831,14 +859,16 @@ BITBUF_INLINE uint32 bf_read::ReadUBitLong( int numbits )
 	m_iCurBit += numbits;
 	
 #if defined(PLATFORM_X86_32)  // dimhotepus: was __i386__ (faked on MSVC x86)
-	unsigned int bitmask = (2 << (numbits-1)) - 1;
+	// dimhotepus: 2u, 2 << 31 is signed overflow (UB before C++20).
+	unsigned int bitmask = (2u << (numbits-1)) - 1;
 #else
 	extern unsigned g_ExtraMasks[33];
 	unsigned bitmask = g_ExtraMasks[numbits];
 #endif
 
 	unsigned dw1 = LoadLittleDWord( (const unsigned* RESTRICT)m_pData, iWordOffset1 ) >> iStartBit;
-	unsigned dw2 = LoadLittleDWord( (const unsigned* RESTRICT)m_pData, iWordOffset2 ) << (32 - iStartBit);
+	// dimhotepus: (32 - 0) shift is UB. When iStartBit == 0 both words are the same, so shift by 0 and OR is identity.
+	unsigned dw2 = LoadLittleDWord( (const unsigned* RESTRICT)m_pData, iWordOffset2 ) << ((32 - iStartBit) & 31);
 
 	return (dw1 | dw2) & bitmask;
 }
