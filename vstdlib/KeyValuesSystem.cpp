@@ -88,7 +88,9 @@ private:
 	}
 	CUtlRBTree<MemoryLeakTracker_t, intp> m_KeyValuesTrackingList;
 
-	CThreadFastMutex m_mutex;
+	// dimhotepus: Guards symbols, pool, leak list and cache (KeyValues are created on many threads).
+	// Recursive: cache operations free / copy KeyValues, which come back into this system.
+	mutable CThreadFastMutex m_mutex;
 
 	CUtlMap<CUtlString, KeyValues*> m_KeyValueCache;
 };
@@ -203,6 +205,9 @@ static void KVLeak( char const *fmt, ... )
 void *CKeyValuesSystem::AllocKeyValuesMemory(intp size)
 {
 #ifdef KEYVALUES_USE_POOL
+	// dimhotepus: Pool is not thread-safe, lazy creation raced.
+	AUTO_LOCK( m_mutex );
+
 	// allocate, if we don't have one yet
 	if (!m_pMemPool)
 	{
@@ -222,6 +227,7 @@ void *CKeyValuesSystem::AllocKeyValuesMemory(intp size)
 void CKeyValuesSystem::FreeKeyValuesMemory(void *pMem)
 {
 #ifdef KEYVALUES_USE_POOL
+	AUTO_LOCK( m_mutex );
 	m_pMemPool->Free(pMem);
 #else
 	free( pMem );
@@ -304,11 +310,13 @@ const char *CKeyValuesSystem::GetStringForSymbol(HKeySymbol symbol)
 //-----------------------------------------------------------------------------
 // Purpose: adds KeyValues record into global list so we can track memory leaks
 //-----------------------------------------------------------------------------
-void CKeyValuesSystem::AddKeyValuesToMemoryLeakList(void *pMem, HKeySymbol name)
+void CKeyValuesSystem::AddKeyValuesToMemoryLeakList([[maybe_unused]] void *pMem, [[maybe_unused]] HKeySymbol name)
 {
 #ifndef NDEBUG
 	// only track the memory leaks in debug builds
 	MemoryLeakTracker_t item = { name, pMem };
+	// dimhotepus: RB tree was modified from any thread without lock.
+	AUTO_LOCK( m_mutex );
 	m_KeyValuesTrackingList.Insert(item);
 #endif
 }
@@ -316,13 +324,18 @@ void CKeyValuesSystem::AddKeyValuesToMemoryLeakList(void *pMem, HKeySymbol name)
 //-----------------------------------------------------------------------------
 // Purpose: used to track memory leaks
 //-----------------------------------------------------------------------------
-void CKeyValuesSystem::RemoveKeyValuesFromMemoryLeakList(void *pMem)
+void CKeyValuesSystem::RemoveKeyValuesFromMemoryLeakList([[maybe_unused]] void *pMem)
 {
 #ifndef NDEBUG
 	// only track the memory leaks in debug builds
 	MemoryLeakTracker_t item = { 0, pMem };
-	intp index = m_KeyValuesTrackingList.Find(item);
-	m_KeyValuesTrackingList.RemoveAt(index);
+	// dimhotepus: Lock (see Add) and do not RemoveAt( InvalidIndex() ) for untracked memory.
+	AUTO_LOCK( m_mutex );
+	const intp index = m_KeyValuesTrackingList.Find(item);
+	if ( m_KeyValuesTrackingList.IsValidIndex( index ) )
+	{
+		m_KeyValuesTrackingList.RemoveAt(index);
+	}
 #endif
 }
 
@@ -333,6 +346,8 @@ void CKeyValuesSystem::InvalidateCacheForFile(const char *resourceName, const ch
 {
 	CUtlString identString( CFmtStr( "%s::%s", resourceName ? resourceName : "", pathID ? pathID : "" ) );
 
+	// dimhotepus: Cache map was not guarded.
+	AUTO_LOCK( m_mutex );
 	CUtlMap<CUtlString, KeyValues*>::IndexType_t index = m_KeyValueCache.Find( identString );
 	if ( m_KeyValueCache.IsValidIndex( index ) )
 	{
@@ -349,7 +364,18 @@ void CKeyValuesSystem::AddFileKeyValuesToCache(const KeyValues* _kv, const char 
 	CUtlString identString( CFmtStr( "%s::%s", resourceName ? resourceName : "", pathID ? pathID : "" ) );
 	// Some files actually have multiple roots, and if you use regular MakeCopy (without passing true), those 
 	// will be missed. This caused a bug in soundscapes on dedicated servers.
-	m_KeyValueCache.Insert( identString, _kv->MakeCopy( true ) );
+	KeyValues *pCopy = _kv->MakeCopy( true );
+
+	AUTO_LOCK( m_mutex );
+	// dimhotepus: Insert on existing key added a duplicate and the older copy leaked. Replace it.
+	const auto index = m_KeyValueCache.Find( identString );
+	if ( m_KeyValueCache.IsValidIndex( index ) )
+	{
+		m_KeyValueCache[ index ]->deleteThis();
+		m_KeyValueCache[ index ] = pCopy;
+		return;
+	}
+	m_KeyValueCache.Insert( identString, pCopy );
 }
 
 //-----------------------------------------------------------------------------
@@ -364,6 +390,7 @@ bool CKeyValuesSystem::LoadFileKeyValuesFromCache(KeyValues* outKv, const char *
 
 	CUtlString identString(CFmtStr("%s::%s", resourceName ? resourceName : "", pathID ? pathID : ""));
 
+	AUTO_LOCK( m_mutex );
 	CUtlMap<CUtlString, KeyValues*>::IndexType_t index = m_KeyValueCache.Find( identString );
 
 	if ( m_KeyValueCache.IsValidIndex( index ) ) {
@@ -412,6 +439,8 @@ intp CKeyValuesSystem::CaseInsensitiveHash(const char *string, intp iBounds)
 //-----------------------------------------------------------------------------
 void CKeyValuesSystem::DoInvalidateCache()
 {
+	AUTO_LOCK( m_mutex );
+
 	// Cleanup the cache.
 	FOR_EACH_MAP_FAST( m_KeyValueCache, mapIndex )
 	{
