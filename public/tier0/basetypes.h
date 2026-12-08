@@ -6,7 +6,6 @@
 #include "commonmacros.h"
 #include "wchartypes.h"
 
-
 // wchartypes.h ends by turning Valve defines back on, so turn them off again
 // before any standard header can see the malloc/free/char overrides.
 #include "valve_off.h"
@@ -71,7 +70,6 @@ template <typename T>
 		return static_cast<T>( ( static_cast<uintptr_t>(val) + alignment - 1 ) & ~( alignment - 1 ) );
 	}
 }
-
 
 // Pad a number so it lies on an N byte boundary.
 // So PAD_NUMBER(0,4) is 0 and PAD_NUMBER(1,4) is 4
@@ -228,83 +226,8 @@ using vec_t = float;
 #define fpmax max
 #endif
 
-
-//-----------------------------------------------------------------------------
-// look for NANs, infinities, and underflows. 
-// This assumes the ANSI/IEEE 754-1985 standard
-//-----------------------------------------------------------------------------
-static_assert(std::numeric_limits<vec_t>::is_iec559, "vec_t must be IEEE 754 binary32");
-static_assert(sizeof(vec_t) == sizeof(unsigned), "FloatBits assumes 32-bit unsigned"); //-V112
-
-[[nodiscard]] inline unsigned FloatBits( vec_t f )
-{
-#ifdef __cpp_lib_bit_cast
-	return std::bit_cast<unsigned>( f );
-#else
-	unsigned r;
-	memcpy( &r, &f, sizeof(r) );
-	return r;
-#endif
-}
-
-[[nodiscard]] inline vec_t BitsToFloat( unsigned i )
-{
-#ifdef __cpp_lib_bit_cast
-	return std::bit_cast<vec_t>( i );
-#else
-	vec_t r;
-	memcpy( &r, &i, sizeof(r) );
-	return r;
-#endif
-}
-
-[[nodiscard]] inline bool IsNaN( vec_t f )
-{
-	// NaN check.
-	// std::isnan is slower on MSVC due to call to fpclassify.
-
-	// & 0x7FFFFFFF to ignore sign bit.  The sign bit does not matter for NaN.
-	// 0x7F800000 is the mask for the exponent field.
-
-	// > 0x7F800000 because for NaN the exponent is all ones and
-	// "The state/value of the remaining bits [...] are not defined by the standard
-	// except that they must not be all zero."  (== 0x7F800000 is infinity.)
-	return (FloatBits(f) & 0x7FFFFFFFu) > 0x7F800000u; //-V112
-}
-
-// dimhotepus: True for normal, subnormal and zero values; false for NaN and +/-Inf.
-[[nodiscard]] inline bool IsFinite( vec_t f )
-{
-	return (FloatBits(f) & 0x7F800000u) != 0x7F800000u; //-V112
-}
-
-[[nodiscard]] inline unsigned FloatAbsBits( vec_t f )
-{
-	return FloatBits(f) & 0x7FFFFFFFu; //-V112
-}
-
-// Given today's processors, I cannot think of any circumstance
-// where bit tricks would be faster than fabs. henryg 8/16/2011
-[[nodiscard]] inline vec_t FloatMakeNegative( vec_t f )
-{
-	return -std::fabs(f);
-}
-
-[[nodiscard]] inline vec_t FloatMakePositive( vec_t f )
-{
-	return std::fabs(f);
-}
-
-[[nodiscard]] inline vec_t FloatNegate( vec_t f )
-{
-	return -f;
-}
-
-
-constexpr inline unsigned FLOAT32_NAN_BITS{0x7FC00000u};  // not a number!
-constexpr inline float FLOAT32_NAN{std::numeric_limits<float>::quiet_NaN()};
-
-constexpr inline vec_t VEC_T_NAN{std::numeric_limits<vec_t>::quiet_NaN()};
+// dimhotepus: IEEE 754 float bit helpers (FloatBits, IsNaN, ...) are in float_bits.h.
+#include "float_bits.h"
 
 #ifndef NOTE_UNUSED
 #define NOTE_UNUSED(x)	(void)(x)	// for pesky compiler / lint warnings
@@ -316,7 +239,6 @@ struct vrect_t
 	vrect_t			*pnext;
 };
 
-
 //-----------------------------------------------------------------------------
 // Rect_t struct - used for DrawDebugText
 //-----------------------------------------------------------------------------
@@ -325,7 +247,6 @@ struct Rect_t
 	int x, y;
 	int width, height;
 };
-
 
 //-----------------------------------------------------------------------------
 // Interval, used by soundemittersystem + the game
@@ -336,78 +257,9 @@ struct interval_t
 	float range;
 };
 
-
-//-----------------------------------------------------------------------------
-// Declares a type-safe handle type; you can't assign one handle to the next
-//-----------------------------------------------------------------------------
-
-// Typesafe 16-bit and 32-bit handles.
-template< class HandleType >
-class CBaseIntHandle
-{
-public:
-	
-	[[nodiscard]] inline bool			operator==( const CBaseIntHandle &other ) const	{ return m_Handle == other.m_Handle; }
-	[[nodiscard]] inline bool			operator!=( const CBaseIntHandle &other ) const	{ return m_Handle != other.m_Handle; }
-
-	// Only the code that doles out these handles should use these functions.
-	// Everyone else should treat them as a transparent type.
-	[[nodiscard]] inline HandleType	GetHandleValue() const				{ return m_Handle; }
-	inline void			SetHandleValue( HandleType val )	{ m_Handle = val; }
-
-	using HANDLE_TYPE = HandleType;
-
-protected:
-
-	HandleType	m_Handle;
-};
-
-template< class DummyType >
-class CIntHandle16 : public CBaseIntHandle< uint16 >
-{
-public:
-	inline CIntHandle16() = default;
-
-	[[nodiscard]] static inline	CIntHandle16<DummyType> MakeHandle( HANDLE_TYPE val )
-	{
-		return CIntHandle16<DummyType>( val );
-	}
-
-protected:
-	// dimhotepus: Mark explicit.
-	explicit inline CIntHandle16( HANDLE_TYPE val )
-	{
-		m_Handle = val;
-	}
-};
-
-
-template< class DummyType >
-class CIntHandle32 : public CBaseIntHandle< uint32 >
-{
-public:
-	inline			CIntHandle32() = default;
-
-	[[nodiscard]] static inline	CIntHandle32<DummyType> MakeHandle( HANDLE_TYPE val )
-	{
-		return CIntHandle32<DummyType>( val );
-	}
-
-protected:
-	// dimhotepus: Mark explicit.
-	explicit inline CIntHandle32( HANDLE_TYPE val )
-	{
-		m_Handle = val;
-	}
-};
-
-
-// NOTE: This macro is the same as windows uses; so don't change the guts of it
-#define DECLARE_HANDLE_16BIT(name)	using name = CIntHandle16< struct name##__handle * >;
-#define DECLARE_HANDLE_32BIT(name)	using name = CIntHandle32< struct name##__handle * >;
-
-#define DECLARE_POINTER_HANDLE(name) struct name##__ { int unused; }; using name = struct name##__ *
-#define FORWARD_DECLARE_HANDLE(name) using name = struct name##__ *
+// dimhotepus: Type-safe integer handles (CIntHandle16 / 32, DECLARE_*_HANDLE) are
+// in int_handle.h.
+#include "int_handle.h"
 
 // @TODO: Find a better home for this
 #if !defined(_STATIC_LINKED) && !defined(PUBLISH_DLL_SUBSYSTEM)
