@@ -8,6 +8,8 @@
 
 #include "ssemath.h"
 
+#include <cfloat>  // FLT_MIN
+
 // If you compile assuming the presence of SSE2, the MSVC will abandon
 // the traditional x87 FPU operations altogether and make everything use
 // the SSE2 registers, which lessens this problem a little.
@@ -74,12 +76,18 @@ FORCEINLINE void XM_CALLCONV StoreAlignedSIMD( QuaternionAligned * RESTRICT pSIM
 
 [[nodiscard]] FORCEINLINE fltx4 XM_CALLCONV QuaternionNormalizeSIMD( fltx4 q )
 {
-	// dimhotepus: No early "q == 0" branch (compare + movemask + branch on every call): the zero
-	// mask below already returns q unchanged when the squared radius is 0.
-	fltx4 radiusSq = DirectX::XMVector4Dot( q, q );
-	fltx4 zeroMask = DirectX::XMVectorEqual( radiusSq, Four_Zeros ); // all ones iff radius = 0
-	fltx4 result = DirectX::XMVectorMultiply( ReciprocalSqrtSIMD( radiusSq ), q );
-	return MaskedAssign( zeroMask, q, result );	// if radius was 0, just return q
+	// dimhotepus: Branchless, and no 1/sqrt(0): the squared radius is clamped to at least FLT_MIN
+	// (one max) before the reciprocal sqrt, so there is no inf, no inf * 0 = NaN and no divide-by-zero /
+	// invalid FP exception (traps under FPExceptionEnabler; the scalar _XM_NO_INTRINSICS_
+	// estimate is a real 1/sqrt). Such q are returned unchanged, as before for q == 0. The old
+	// early "q == 0" return missed q != 0 whose square underflows (|q| < ~1e-19), which
+	// produced inf/NaN.
+	const fltx4 radiusSq = DirectX::XMVector4Dot( q, q );
+	const fltx4 minRadiusSq = DirectX::XMVectorReplicate( FLT_MIN );
+	const fltx4 tinyMask = DirectX::XMVectorLess( radiusSq, minRadiusSq );
+	const fltx4 safeRadiusSq = DirectX::XMVectorMax( radiusSq, minRadiusSq );
+	const fltx4 result = DirectX::XMVectorMultiply( ReciprocalSqrtSIMD( safeRadiusSq ), q );
+	return MaskedAssign( tinyMask, q, result );	// if radius was ~0, just return q
 	// dimhotepus: DirectX behavior differs here. Returns infinity quaternion when radius is 0.
 	// return DirectX::XMQuaternionNormalize( q );
 }
