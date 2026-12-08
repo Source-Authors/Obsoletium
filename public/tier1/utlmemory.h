@@ -481,12 +481,14 @@ void CUtlMemory<T,I>::ConvertToGrowableMemory( intp nGrowSize )
 		return;
 
 	m_nGrowSize = nGrowSize;
-	if (m_nAllocationCount)
+	// dimhotepus: > 0, signed count may be negative for compiler, memcpy size then "exceeds maximum
+	// object size" (GCC -O2 -Wstringop-overflow).
+	if (m_nAllocationCount > 0)
 	{
 		UTLMEMORY_TRACK_ALLOC();
 		MEM_ALLOC_CREDIT_CLASS();
 
-		intp nNumBytes = m_nAllocationCount * sizeof(T);
+		const size_t nNumBytes = static_cast<size_t>( m_nAllocationCount ) * sizeof(T);
 		T *pMemory = static_cast<T*>( malloc( nNumBytes ) );
 		memcpy( pMemory, m_pMemory, nNumBytes ); 
 		m_pMemory = pMemory;
