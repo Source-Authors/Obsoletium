@@ -396,7 +396,7 @@ CLZMAStream::eHeaderParse CLZMAStream::TryParseHeader( unsigned char *pInput, un
 			return eHeaderParse_Fail;
 		}
 
-		m_nCompressedSize = LittleLong( ((lzma_header_t *)pInput)->lzmaSize ) + sizeof( lzma_header_t );
+		m_nCompressedSize = LittleLong( ((lzma_header_t *)pInput)->lzmaSize ) + static_cast<unsigned>( sizeof( lzma_header_t ) );
 		nBytesConsumed += sizeof( lzma_header_t );
 	}
 

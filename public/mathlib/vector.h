@@ -1113,10 +1113,10 @@ FORCEINLINE  IntVector4D& IntVector4D::operator-=(const IntVector4D& v)
 
 FORCEINLINE  IntVector4D& IntVector4D::operator*=(float fl)
 {
-  x = static_cast<int>(x * fl); //-V2003
-  y = static_cast<int>(y * fl); //-V2003
-  z = static_cast<int>(z * fl); //-V2003
-  w = static_cast<int>(w * fl); //-V2003
+  x = static_cast<int>(static_cast<float>(x) * fl); //-V2003
+  y = static_cast<int>(static_cast<float>(y) * fl); //-V2003
+  z = static_cast<int>(static_cast<float>(z) * fl); //-V2003
+  w = static_cast<int>(static_cast<float>(w) * fl); //-V2003
 	return *this;
 }
 
@@ -1133,10 +1133,10 @@ FORCEINLINE  IntVector4D& IntVector4D::operator/=(float fl)
 {
 	Assert( fl != 0.0f );
 	const float oofl = 1.0f / fl;
-	x = static_cast<int>(x * oofl); //-V2003
-	y = static_cast<int>(y * oofl); //-V2003
-	z = static_cast<int>(z * oofl); //-V2003
-	w = static_cast<int>(w * oofl); //-V2003
+	x = static_cast<int>(static_cast<float>(x) * oofl); //-V2003
+	y = static_cast<int>(static_cast<float>(y) * oofl); //-V2003
+	z = static_cast<int>(static_cast<float>(z) * oofl); //-V2003
+	w = static_cast<int>(static_cast<float>(w) * oofl); //-V2003
 	return *this;
 }
 
@@ -1153,10 +1153,10 @@ FORCEINLINE  IntVector4D& IntVector4D::operator/=(const IntVector4D& v)
 FORCEINLINE void IntVector4DMultiply( const IntVector4D& src, float fl, IntVector4D& res )
 {
 	Assert( IsFinite(fl) );
-	res.x = static_cast<int>(src.x * fl); //-V2003
-	res.y = static_cast<int>(src.y * fl); //-V2003
-	res.z = static_cast<int>(src.z * fl); //-V2003
-	res.w = static_cast<int>(src.w * fl); //-V2003
+	res.x = static_cast<int>(static_cast<float>(src.x) * fl); //-V2003
+	res.y = static_cast<int>(static_cast<float>(src.y) * fl); //-V2003
+	res.z = static_cast<int>(static_cast<float>(src.z) * fl); //-V2003
+	res.w = static_cast<int>(static_cast<float>(src.w) * fl); //-V2003
 }
 
 FORCEINLINE IntVector4D IntVector4D::operator*(float fl) const

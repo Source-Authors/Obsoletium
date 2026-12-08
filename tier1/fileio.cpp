@@ -138,7 +138,7 @@ void CPathString::PopulateWCharPath()
 		m_pwchWideCharPathPrepended = new wchar_t[MAX_UNICODE_PATH+8];
 		Q_memcpy( m_pwchWideCharPathPrepended, L"\\\\?\\UNC\\", 8*sizeof(wchar_t) );
 #ifdef DBGFLAG_ASSERT
-		int cchResult =
+		intp cchResult =
 #endif
 			Q_UTF8ToUnicode( m_pchUTF8Path+2, m_pwchWideCharPathPrepended+8, MAX_UNICODE_PATH*sizeof(wchar_t) );
 		Assert( cchResult );
@@ -151,7 +151,7 @@ void CPathString::PopulateWCharPath()
 		m_pwchWideCharPathPrepended = new wchar_t[MAX_UNICODE_PATH+4];
 		Q_memcpy( m_pwchWideCharPathPrepended, L"\\\\?\\", 4*sizeof(wchar_t) );
 #ifdef DBGFLAG_ASSERT
-		int cchResult =
+		intp cchResult =
 #endif
 			Q_UTF8ToUnicode( m_pchUTF8Path, m_pwchWideCharPathPrepended+4, MAX_UNICODE_PATH*sizeof(wchar_t) );
 		Assert( cchResult );

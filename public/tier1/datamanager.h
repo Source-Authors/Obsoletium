@@ -254,8 +254,8 @@ inline unsigned short CDataManagerBase::FromHandle( memhandle_t handle )
 	Assert((uintp)handle <= std::numeric_limits<unsigned>::max() || handle == INVALID_MEMHANDLE);
 
 	auto fullWord = (unsigned int)(uintp)handle; //-V221
-	unsigned short serial = fullWord>>16;
-	unsigned short index = fullWord & 0xFFFF;
+	unsigned short serial = static_cast<unsigned short>(fullWord>>16);
+	unsigned short index = static_cast<unsigned short>(fullWord & 0xFFFF);
 
 	index--;
 

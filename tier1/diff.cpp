@@ -81,11 +81,12 @@ static void CopyPending(intp len, uint8 const *rawbytes,uint8 * &outbuf, uint8 c
   {
     if (limit-outbuf < len+5)
       Fail("diff buffer overrun");
+    // dimhotepus: Explicit byte stores below and in FindDiffs* (-Wconversion / MSVC C4244).
     *(outbuf++)=0x80;
     *(outbuf++)=0x00;
-    *(outbuf++)=(len & 255);
-    *(outbuf++)=((len>>8) & 255);
-    *(outbuf++)=((len>>16) & 255);
+    *(outbuf++)=static_cast<uint8>(len & 255);
+    *(outbuf++)=static_cast<uint8>((len>>8) & 255);
+    *(outbuf++)=static_cast<uint8>((len>>16) & 255);
     memcpy(outbuf,rawbytes,len);
     outbuf+=len;
   }
@@ -193,10 +194,10 @@ int FindDiffsForLargeFiles(uint8 const *NewBlock, uint8 const *OldBlock,
         if (nremaining<5)
           Fail("diff buff needs increase");
         *(outbuf++)=00;
-        *(outbuf++)=(longest & 255);
-        *(outbuf++)=((longest>>8) & 255);
-        *(outbuf++)=(match_of & 255);
-        *(outbuf++)=((match_of>>8) & 255);
+        *(outbuf++)=static_cast<uint8>(longest & 255);
+        *(outbuf++)=static_cast<uint8>((longest>>8) & 255);
+        *(outbuf++)=static_cast<uint8>(match_of & 255);
+        *(outbuf++)=static_cast<uint8>((match_of>>8) & 255);
         
       }
       else
@@ -205,8 +206,8 @@ int FindDiffsForLargeFiles(uint8 const *NewBlock, uint8 const *OldBlock,
         {
           if (nremaining<2)
             Fail("diff buff needs increase");
-          *(outbuf++)=128+static_cast<uint8>(longest);
-          *(outbuf++)=(match_of&255);
+          *(outbuf++)=static_cast<uint8>(128+longest);
+          *(outbuf++)=static_cast<uint8>(match_of&255);
         }
         else
         {
@@ -215,8 +216,8 @@ int FindDiffsForLargeFiles(uint8 const *NewBlock, uint8 const *OldBlock,
             Fail("diff buff needs increase");
           *(outbuf++)=0x80;          
           *(outbuf++)=static_cast<uint8>(longest);
-          *(outbuf++)=(match_of & 255);
-          *(outbuf++)=((match_of>>8) & 255);
+          *(outbuf++)=static_cast<uint8>(match_of & 255);
+          *(outbuf++)=static_cast<uint8>((match_of>>8) & 255);
         }
       }
       lastmatchend=longest_block->dataptr+longest;
@@ -323,10 +324,10 @@ int FindDiffs(uint8 const *NewBlock, uint8 const *OldBlock,
         if (nremaining<5)
           Fail("diff buff needs increase");
         *(outbuf++)=00;
-        *(outbuf++)=(longest & 255);
-        *(outbuf++)=((longest>>8) & 255);
-        *(outbuf++)=(match_of & 255);
-        *(outbuf++)=((match_of>>8) & 255);
+        *(outbuf++)=static_cast<uint8>(longest & 255);
+        *(outbuf++)=static_cast<uint8>((longest>>8) & 255);
+        *(outbuf++)=static_cast<uint8>(match_of & 255);
+        *(outbuf++)=static_cast<uint8>((match_of>>8) & 255);
       }
       else
       {
@@ -334,8 +335,8 @@ int FindDiffs(uint8 const *NewBlock, uint8 const *OldBlock,
         {
           if (nremaining<2)
             Fail("diff buff needs increase");
-          *(outbuf++)=128+static_cast<uint8>(longest);
-          *(outbuf++)=(match_of&255);
+          *(outbuf++)=static_cast<uint8>(128+longest);
+          *(outbuf++)=static_cast<uint8>(match_of&255);
         }
         else
         {
@@ -344,8 +345,8 @@ int FindDiffs(uint8 const *NewBlock, uint8 const *OldBlock,
             Fail("diff buff needs increase");
           *(outbuf++)=0x80;
           *(outbuf++)=static_cast<uint8>(longest);
-          *(outbuf++)=(match_of & 255);
-          *(outbuf++)=((match_of>>8) & 255);
+          *(outbuf++)=static_cast<uint8>(match_of & 255);
+          *(outbuf++)=static_cast<uint8>((match_of>>8) & 255);
         }
       }
       lastmatchend=longest_block->dataptr+longest;
@@ -387,7 +388,7 @@ int FindDiffsLowMemory(uint8 const *NewBlock, uint8 const *OldBlock,
   {
     while( (oldptr-OldBlock<walk-NewBlock+40) && (oldptr-OldBlock<OldSize-MIN_MATCH_LEN))
     {
-      uint16 hash1=(oldptr[0]+oldptr[1]+oldptr[2]+oldptr[3]) & (std::size(old_data_hash)-1);
+      uint16 hash1=static_cast<uint16>((oldptr[0]+oldptr[1]+oldptr[2]+oldptr[3]) & (std::size(old_data_hash)-1));
       old_data_hash[hash1]=oldptr;
       oldptr++;
     }
@@ -396,7 +397,7 @@ int FindDiffsLowMemory(uint8 const *NewBlock, uint8 const *OldBlock,
     if ((walk-NewBlock)<(NewSize-MIN_MATCH_LEN)) // dimhotepus: no out-of-range pointer when NewSize < MIN_MATCH_LEN
     {
       // check for a match
-      uint16 hash1=(walk[0]+walk[1]+walk[2]+walk[3]) & (std::size(old_data_hash)-1);
+      uint16 hash1=static_cast<uint16>((walk[0]+walk[1]+walk[2]+walk[3]) & (std::size(old_data_hash)-1));
       if (old_data_hash[hash1])
       {
         intp max_bytes_to_compare=min(NewBlock+NewSize-walk,OldBlock+OldSize-old_data_hash[hash1]);
@@ -431,10 +432,10 @@ int FindDiffsLowMemory(uint8 const *NewBlock, uint8 const *OldBlock,
         if (nremaining<5)
           Fail("diff buff needs increase");
         *(outbuf++)=00;
-        *(outbuf++)=(longest & 255);
-        *(outbuf++)=((longest>>8) & 255);
-        *(outbuf++)=(match_of & 255);
-        *(outbuf++)=((match_of>>8) & 255);
+        *(outbuf++)=static_cast<uint8>(longest & 255);
+        *(outbuf++)=static_cast<uint8>((longest>>8) & 255);
+        *(outbuf++)=static_cast<uint8>(match_of & 255);
+        *(outbuf++)=static_cast<uint8>((match_of>>8) & 255);
       }
       else
       {
@@ -442,8 +443,8 @@ int FindDiffsLowMemory(uint8 const *NewBlock, uint8 const *OldBlock,
         {
           if (nremaining<2)
             Fail("diff buff needs increase");
-          *(outbuf++)=128+static_cast<uint8>(longest);
-          *(outbuf++)=(match_of&255);
+          *(outbuf++)=static_cast<uint8>(128+longest);
+          *(outbuf++)=static_cast<uint8>(match_of&255);
         }
         else
         {
@@ -452,8 +453,8 @@ int FindDiffsLowMemory(uint8 const *NewBlock, uint8 const *OldBlock,
             Fail("diff buff needs increase");
           *(outbuf++)=0x80;
           *(outbuf++)=static_cast<uint8>(longest);
-          *(outbuf++)=(match_of & 255);
-          *(outbuf++)=((match_of>>8) & 255);
+          *(outbuf++)=static_cast<uint8>(match_of & 255);
+          *(outbuf++)=static_cast<uint8>((match_of>>8) & 255);
         }
       }
       lastmatchend=longest_block+longest;

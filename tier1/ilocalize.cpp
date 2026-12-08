@@ -15,7 +15,8 @@ int ILocalize::ConvertANSIToUnicode(const char *ansi, OUT_Z_BYTECAP(unicodeBuffe
 {
 #ifdef POSIX
 	// Q_UTF8ToUnicode returns the number of bytes. This function is expected to return the number of chars.
-	return Q_UTF8ToUnicode(ansi, unicode, unicodeBufferSizeInBytes) / sizeof( wchar_t );
+	// dimhotepus: Explicit conversion (-Wconversion / MSVC C4244).
+	return static_cast<int>( Q_UTF8ToUnicode(ansi, unicode, unicodeBufferSizeInBytes) / static_cast<intp>( sizeof( wchar_t ) ) );
 #else
   return V_UTF8ToUCS2(ansi, -1, unicode, unicodeBufferSizeInBytes);
 #endif
@@ -27,7 +28,7 @@ int ILocalize::ConvertANSIToUnicode(const char *ansi, OUT_Z_BYTECAP(unicodeBuffe
 int ILocalize::ConvertUnicodeToANSI(const wchar_t *unicode, OUT_Z_BYTECAP(ansiBufferSize) char *ansi, int ansiBufferSize)
 {
 #ifdef POSIX
-	return Q_UnicodeToUTF8(unicode, ansi, ansiBufferSize);
+	return static_cast<int>( Q_UnicodeToUTF8(unicode, ansi, ansiBufferSize) );
 #else
   return V_UCS2ToUTF8(unicode, ansi, ansiBufferSize);
 #endif

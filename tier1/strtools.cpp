@@ -577,6 +577,7 @@ int V_atoi( IN_Z const char *str )
 	return 0;
 }
 
+// dimhotepus: Explicit int -> float conversions below (-Wconversion / MSVC C4244).
 float V_atof (IN_Z const char *str)
 {
 	AssertValidStringPtr( str );
@@ -618,13 +619,13 @@ float V_atof (IN_Z const char *str)
 		{
 			c = *str++;
 			if (c >= '0' && c <= '9')
-				val = (val*16) + c - '0';
+				val = (val*16) + static_cast<float>( c - '0' );
 			else if (c >= 'a' && c <= 'f')
-				val = (val*16) + c - 'a' + 10;
+				val = (val*16) + static_cast<float>( c - 'a' + 10 );
 			else if (c >= 'A' && c <= 'F')
-				val = (val*16) + c - 'A' + 10;
+				val = (val*16) + static_cast<float>( c - 'A' + 10 );
 			else
-				return val*sign;
+				return val*static_cast<float>(sign);
 		}
 	}
 
@@ -664,7 +665,7 @@ float V_atof (IN_Z const char *str)
 			}
 			break;
 		}
-		val = val*10 + c - '0';
+		val = val*10 + static_cast<float>( c - '0' );
 		total++;
 	}
 
@@ -674,14 +675,14 @@ float V_atof (IN_Z const char *str)
 		val *= powf( 10.0f, static_cast<float>(exponent) );
 	}
 	if (decimal == -1)
-		return val*sign;
+		return val*static_cast<float>(sign);
 	while (total > decimal)
 	{
 		val /= 10;
 		total--;
 	}
 
-	return val*sign;
+	return val*static_cast<float>(sign);
 }
 
 //-----------------------------------------------------------------------------
@@ -1112,7 +1113,7 @@ char *V_pretifymem( double value, int digitsafterdecimal /*= 2*/, bool usebinary
 	digitsafterdecimal = max( digitsafterdecimal, 0 );
 
 	// If it's basically integral, don't do any decimals
-	if ( abs( value - (intp)value ) < 0.00001 )
+	if ( abs( value - static_cast<double>( (intp)value ) ) < 0.00001 )
 	{
 		V_sprintf_safe( val, "%i%s", (int)value, suffix );
 	}
@@ -1776,7 +1777,7 @@ bool V_hextobinary( IN_Z_CAP(numchars) char const *in, intp numchars, OUT_BYTECA
 	{
 		if ( V_nibble( in[i], nibble1 ) && V_nibble( in[i+1], nibble2 ) )
 		{
-			*p = ( nibble1 << 4 ) | nibble2;
+			*p = static_cast<byte>( ( nibble1 << 4 ) | nibble2 );
 		}
 		else
 		{
@@ -3078,13 +3079,39 @@ char *V_AddBackSlashesToSpecialChars( IN_Z const char *pSrc )
 // Purpose: Internal implementation of encode, works in the strict RFC manner, or
 //          with spaces turned to + like HTML form encoding.
 //-----------------------------------------------------------------------------
+// dimhotepus: Valid for unescaped URL char.
+[[nodiscard]] static constexpr bool S1_IsURLUnreserved( char c )
+{
+	return ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ) ||
+		c == '-' || c == '_' || c == '.';
+}
+
 static void Q_URLEncodeInternal( char *pchDest, intp nDestLen, const char *pchSource, intp nSourceLen, bool bUsePlusForSpace )
 {
-	if ( nDestLen < 3*nSourceLen )
+	// dimhotepus: Was 3 * nSourceLen check, but terminator needs one more char: fully escaped input wrote
+	// 1 byte past dest. Buffers below 3 * len + 1 are now accepted when encoded output really fits.
+	// Also pchDest[0] was written when nDestLen == 0.
+	if ( nDestLen <= 0 || nSourceLen < 0 )
 	{
-		pchDest[0] = '\0';
-		AssertMsg( false, "Target buffer for Q_URLEncode needs to be 3 times larger than source to guarantee enough space\n" );
+		AssertMsg( false, "Q_URLEncode needs a non-empty dest buffer\n" );
 		return;
+	}
+
+	if ( nDestLen < 3 * nSourceLen + 1 )
+	{
+		intp nRequired = 1;
+		for ( intp i = 0; i < nSourceLen; ++i )
+		{
+			const char c = pchSource[i];
+			nRequired += S1_IsURLUnreserved( c ) || ( bUsePlusForSpace && c == ' ' ) ? 1 : 3;
+		}
+
+		if ( nDestLen < nRequired )
+		{
+			pchDest[0] = '\0';
+			AssertMsg( false, "Target buffer for Q_URLEncode needs to be 3 times larger than source to guarantee enough space\n" );
+			return;
+		}
 	}
 
 	intp iDestPos = 0;
@@ -3093,41 +3120,27 @@ static void Q_URLEncodeInternal( char *pchDest, intp nDestLen, const char *pchSo
 		// We allow only a-z, A-Z, 0-9, period, underscore, and hyphen to pass through unescaped.
 		// These are the characters allowed by both the original RFC 1738 and the latest RFC 3986.
 		// Current specs also allow '~', but that is forbidden under original RFC 1738.
-		if ( !( pchSource[i] >= 'a' && pchSource[i] <= 'z' ) && !( pchSource[i] >= 'A' && pchSource[i] <= 'Z' ) && !(pchSource[i] >= '0' && pchSource[i] <= '9' )
-			&& pchSource[i] != '-' && pchSource[i] != '_' && pchSource[i] != '.'	
-			)
+		const char c = pchSource[i];
+		if ( S1_IsURLUnreserved( c ) )
 		{
-			if ( bUsePlusForSpace && pchSource[i] == ' ' )
-			{
-				pchDest[iDestPos++] = '+';
-			}
-			else
-			{
-				pchDest[iDestPos++] = '%';
-				uint8 iValue = pchSource[i];
-				if ( iValue == 0 )
-				{
-					pchDest[iDestPos++] = '0';
-					pchDest[iDestPos++] = '0';
-				}
-				else
-				{
-					char cHexDigit1 = cIntToHexDigit( iValue % 16 );
-					iValue /= 16;
-					char cHexDigit2 = cIntToHexDigit( iValue );
-					pchDest[iDestPos++] = cHexDigit2;
-					pchDest[iDestPos++] = cHexDigit1;
-				}
-			}
+			pchDest[iDestPos++] = c;
+		}
+		else if ( bUsePlusForSpace && c == ' ' )
+		{
+			pchDest[iDestPos++] = '+';
 		}
 		else
 		{
-			pchDest[iDestPos++] = pchSource[i];
+			// dimhotepus: Explicit char -> uint8 (was implicit conversion warning).
+			const uint8 iValue = static_cast<uint8>( c );
+			pchDest[iDestPos++] = '%';
+			pchDest[iDestPos++] = cIntToHexDigit( iValue >> 4 );
+			pchDest[iDestPos++] = cIntToHexDigit( iValue & 0xF );
 		}
 	}
 
 	// Null terminate
-	pchDest[iDestPos++] = 0;
+	pchDest[iDestPos] = '\0';
 }
 
 
@@ -3139,62 +3152,50 @@ static void Q_URLEncodeInternal( char *pchDest, intp nDestLen, const char *pchSo
 //-----------------------------------------------------------------------------
 static size_t Q_URLDecodeInternal( char *pchDecodeDest, intp nDecodeDestLen, const char *pchEncodedSource, intp nEncodedSourceLen, bool bUsePlusForSpace )
 {
-	if ( nDecodeDestLen < nEncodedSourceLen )
+	if ( nEncodedSourceLen < 0 || nDecodeDestLen < nEncodedSourceLen )
 	{
 		AssertMsg( false, "Q_URLDecode needs a dest buffer at least as large as the source" );
 		return 0;
 	}
 
+	// Output never gets ahead of input, so in-place decode (dest == source) is safe.
 	intp iDestPos = 0;
 	for( intp i=0; i < nEncodedSourceLen; ++i )
 	{
-		if ( bUsePlusForSpace && pchEncodedSource[i] == '+' )
+		const char c = pchEncodedSource[i];
+		if ( bUsePlusForSpace && c == '+' )
 		{
 			pchDecodeDest[ iDestPos++ ] = ' ';
+			continue;
 		}
-		else if ( pchEncodedSource[i] == '%' )
+
+		// dimhotepus: '%' with less than 2 chars after it (e.g. "50%", "a%4") was silently dropped together
+		// with the tail. Now it is copied as is, like the invalid hex digits case below.
+		if ( c == '%' && i + 2 < nEncodedSourceLen )
 		{
-			// Percent signifies an encoded value, look ahead for the hex code, convert to numeric, and use that
-
-			// First make sure we have 2 more chars
-			if ( i < nEncodedSourceLen - 2 )
+			// Percent signifies an encoded value, look ahead for the hex code, convert to numeric, and use that.
+			// If digits are not valid, we place the % and the following two chars direct into the string,
+			// even though this really shouldn't happen, who knows what bad clients may do with encoding.
+			const int iHigh = iHexCharToInt( pchEncodedSource[i+1] );
+			const int iLow = iHexCharToInt( pchEncodedSource[i+2] );
+			if ( iHigh != -1 && iLow != -1 )
 			{
-				char cHexDigit1 = pchEncodedSource[i+1];
-				char cHexDigit2 = pchEncodedSource[i+2];
-
-				// Turn the chars into a hex value, if they are not valid, then we'll
-				// just place the % and the following two chars direct into the string,
-				// even though this really shouldn't happen, who knows what bad clients
-				// may do with encoding.
-				bool bValid = false;
-				int iValue = iHexCharToInt( cHexDigit1 );
-				if ( iValue != -1 )
-				{
-					iValue *= 16;
-					int iValue2 = iHexCharToInt( cHexDigit2 );
-					if ( iValue2 != -1 )
-					{
-						iValue += iValue2;
-						pchDecodeDest[ iDestPos++ ] = iValue;
-						bValid = true;
-					}
-				}
-
-				if ( !bValid )
-				{
-					pchDecodeDest[ iDestPos++ ] = '%';
-					pchDecodeDest[ iDestPos++ ] = cHexDigit1;
-					pchDecodeDest[ iDestPos++ ] = cHexDigit2;
-				}
+				// dimhotepus: Explicit int -> char via unsigned char (was implicit conversion warning).
+				pchDecodeDest[ iDestPos++ ] = static_cast<char>( static_cast<unsigned char>( iHigh * 16 + iLow ) );
+			}
+			else
+			{
+				pchDecodeDest[ iDestPos++ ] = '%';
+				pchDecodeDest[ iDestPos++ ] = pchEncodedSource[i+1];
+				pchDecodeDest[ iDestPos++ ] = pchEncodedSource[i+2];
 			}
 
 			// Skip ahead
 			i += 2;
+			continue;
 		}
-		else
-		{
-			pchDecodeDest[ iDestPos++ ] = pchEncodedSource[i];
-		}
+
+		pchDecodeDest[ iDestPos++ ] = c;
 	}
 
 	// We may not have extra room to NULL terminate, since this can be used on raw data, but if we do
@@ -3206,6 +3207,7 @@ static size_t Q_URLDecodeInternal( char *pchDecodeDest, intp nDecodeDestLen, con
 
 	return (size_t)iDestPos;
 }
+
 
 //-----------------------------------------------------------------------------
 // Purpose: Encodes a string (or binary data) from URL encoding format, see rfc1738 section 2.2.  

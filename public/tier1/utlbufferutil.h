@@ -115,7 +115,9 @@ template< class T >
 	{
 		bool ok = true;
 
-		buf.PutInt( nCount );
+		// dimhotepus: Binary format stores count as int.
+		Assert( nCount <= INT_MAX );
+		buf.PutInt( static_cast<int>( nCount ) );
 		for ( intp i = 0; i < nCount; ++i )
 		{
 			if ( !::Serialize( buf, src[i] ) )

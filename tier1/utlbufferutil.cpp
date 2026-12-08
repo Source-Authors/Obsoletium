@@ -560,7 +560,8 @@ bool Unserialize( CUtlBuffer &buf, CUtlBinaryBlock &dest )
 		if ( b1 == 0xFF || b2 == 0xFF )
 			return false;
 
-		dest[ nDest++ ] = b2 | ( b1 << 4 );
+		// dimhotepus: Explicit int -> unsigned char (-Wconversion / MSVC C4244).
+		dest[ nDest++ ] = static_cast<unsigned char>( b2 | ( b1 << 4 ) );
 		buf.EatWhiteSpace();
 	}
 

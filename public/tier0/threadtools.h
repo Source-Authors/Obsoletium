@@ -336,7 +336,7 @@ PLATFORM_INTERFACE long ThreadInterlockedCompareExchange( long volatile *, long 
 PLATFORM_INTERFACE bool ThreadInterlockedAssignIf( long volatile *, long value, long comperand );
 #endif
 
-inline unsigned ThreadInterlockedExchangeSubtract( long volatile *p, long value )	{ return ThreadInterlockedExchangeAdd( p, -value ); }
+inline unsigned ThreadInterlockedExchangeSubtract( long volatile *p, long value )	{ return static_cast<unsigned>( ThreadInterlockedExchangeAdd( p, -value ) ); }
 
 #if defined( USE_INTRINSIC_INTERLOCKED ) && !defined( _WIN64 )
 #define TIPTR()

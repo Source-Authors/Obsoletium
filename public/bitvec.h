@@ -210,7 +210,7 @@ GetBitForBitnumByte( T bitNum )
 
 template<typename T>
 constexpr inline std::enable_if_t<sizeof(T) <= sizeof(unsigned), T>
-CalcNumIntsForBits( T numBits )	{ return (numBits + (BITS_PER_INT-1)) / BITS_PER_INT; }
+CalcNumIntsForBits( T numBits )	{ return static_cast<T>( (numBits + (BITS_PER_INT-1)) / BITS_PER_INT ); }
 
 #define BitVec_Bit( bitNum ) ( 1 << ( (bitNum) & (BITS_PER_INT-1) ) )
 #define BitVec_BitInByte( bitNum ) ( 1 << ( (bitNum) & 7 ) )

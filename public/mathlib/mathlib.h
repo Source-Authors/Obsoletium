@@ -1355,7 +1355,7 @@ using RoundedInt4 = DirectX::XMVECTOR;
 
 [[nodiscard]] FORCEINLINE bool XM_CALLCONV IsIntegralValue( float flValue, float flTolerance = 0.001f )
 {
-	return fabsf( RoundFloatToInt( flValue ) - flValue ) < flTolerance;
+	return fabsf( static_cast<float>( RoundFloatToInt( flValue ) ) - flValue ) < flTolerance;
 }
 
 // Fast, accurate ftol:
@@ -1427,7 +1427,7 @@ using RoundedInt4 = DirectX::XMVECTOR;
 [[nodiscard]] inline float XM_CALLCONV ClampToMsec( float in )
 {
 	int msec = Floor2Int( in * 1000.0f + 0.5f );
-	return 0.001f * msec;
+	return 0.001f * static_cast<float>( msec );
 }
 
 // Over 15x faster than: (int)ceil(value)
@@ -2025,8 +2025,9 @@ FORCEINLINE float * XM_CALLCONV UnpackNormal_SHORT2( const unsigned int *pPacked
 	// Unpacks from Jason's 2-short format (fills in a 4th binormal-sign (+1/-1) value, if this is a tangent vector)
 
 	// FIXME: short math is slow on 360 - use ints here instead (bit-twiddle to deal w/ the sign bits)
-	short iX = (*pPackedNormal & 0x0000FFFF);
-	short iY = (*pPackedNormal & 0xFFFF0000) >> 16;
+	// dimhotepus: Explicit reinterpretation of 16-bit halves as signed (-Wconversion).
+	short iX = static_cast<short>(*pPackedNormal & 0x0000FFFF);
+	short iY = static_cast<short>((*pPackedNormal & 0xFFFF0000) >> 16);
 
 	float zSign = +1;
 	if ( iX < 0 )

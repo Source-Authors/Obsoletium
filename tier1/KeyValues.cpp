@@ -1391,7 +1391,11 @@ int KeyValues::GetInt( const char *keyName, int defaultValue )
 			// dimhotepus: atoi -> V_atoi.
 			return V_atoi(dat->m_sValue);
 		case TYPE_WSTRING:
-			return wcstol(dat->m_wsValue, nullptr, 10);
+			{
+				// dimhotepus: wcstol returns long (64-bit on LP64), clamp to int instead of truncating.
+				const long lval = wcstol(dat->m_wsValue, nullptr, 10);
+				return static_cast<int>( clamp( lval, static_cast<long>(INT_MIN), static_cast<long>(INT_MAX) ) );
+			}
 		case TYPE_FLOAT:
 			return (int)dat->m_flValue;
 		case TYPE_UINT64: {

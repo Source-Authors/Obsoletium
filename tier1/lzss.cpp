@@ -156,8 +156,9 @@ unsigned char *CLZSS::CompressNoAlloc(
 		if ( encodedLength >= 3 )
 		{
 			*pCmdByte = ( *pCmdByte >> 1 ) | 0x80;
-			*pOutput++ = ( ( pLookAhead-pEncodedPosition-1 ) >> LZSS_LOOKSHIFT );
-			*pOutput++ = ( ( pLookAhead-pEncodedPosition-1 ) << LZSS_LOOKSHIFT ) | ( encodedLength-1 );
+			// dimhotepus: Explicit conversion (-Wconversion / MSVC C4244).
+			*pOutput++ = static_cast<unsigned char>( ( pLookAhead-pEncodedPosition-1 ) >> LZSS_LOOKSHIFT );
+			*pOutput++ = static_cast<unsigned char>( ( ( pLookAhead-pEncodedPosition-1 ) << LZSS_LOOKSHIFT ) | ( encodedLength-1 ) );
 		} 
 		else 
 		{ 

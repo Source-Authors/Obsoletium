@@ -1110,7 +1110,7 @@ float bf_read::ReadBitCoord ()
 		}
 
 		// Calculate the correct floating point value
-		value = intval + ((float)fractval * COORD_RESOLUTION);
+		value = static_cast<float>(intval) + ((float)fractval * COORD_RESOLUTION);
 
 		// Fixup the sign if negative.
 		if ( signbit )
@@ -1203,7 +1203,7 @@ float bf_read::ReadBitCoordMP( bool bIntegral, bool bLowPrecision )
 		bits = fracbits | intbits;
 	}
 
-	return (int)bits * multiply;
+	return static_cast<float>( (int)bits ) * multiply;
 }
 
 unsigned int bf_read::ReadBitCoordBits ()
