@@ -85,6 +85,10 @@ $Project "vstdlib"
 				$Compiler
 				{
 					$BasicRuntimeChecks			"Default"
+					// dimhotepus: Coroutine stacks are copied over live frames. Distro GCC / NDK default
+					// -fstack-protector-strong then aborts with "stack smashing detected" (coroutine_osx.vpc
+					// already disables it on macOS).
+					$GCC_ExtraCompilerFlags		"-fno-stack-protector"	[$POSIX]
 				}
 			}
 		}

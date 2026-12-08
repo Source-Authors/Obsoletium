@@ -25,6 +25,12 @@
 #define DbgVerifyNot(x) x
 #endif
 
+// dimhotepus: Stack copying overwrites live frames, canary checks abort ("stack smashing detected").
+// Build this file with -fno-stack-protector (vstdlib.vpc / coroutine_osx.vpc do).
+#if defined( __SSP__ ) || defined( __SSP_STRONG__ ) || defined( __SSP_ALL__ ) || defined( __SSP_EXPLICIT__ )
+#error "coroutine.cpp must be compiled with -fno-stack-protector"
+#endif
+
 #include "vstdlib/coroutine.h"
 #include "tier0/vprof.h"
 #include "tier0/minidump.h"
@@ -201,9 +207,9 @@ static constexpr inline int k_cubCoroutineStackGapSmall = 64;
 // In debug builds, we'll end up with much more stack usage in some scenarios that isn't representative of release
 // builds.  We should still warn if we're going way above what we could expect the optimizer to save us from, but the
 // warning is more salient in release.
-static const int k_cubMaxCoroutineStackSize = (48 * 1024);
+[[maybe_unused]] static constexpr int k_cubMaxCoroutineStackSize = (48 * 1024);
 #else
-static const int k_cubMaxCoroutineStackSize = (32 * 1024);
+[[maybe_unused]] static constexpr int k_cubMaxCoroutineStackSize = (32 * 1024);
 #endif // !defined(NDEBUG)
 
 #ifdef _WIN64
@@ -212,15 +218,12 @@ extern "C" byte *GetStackPtr64();
 #else
 #ifdef WIN32
 #define GetStackPtr( pStackPtr )	byte *pStackPtr;	__asm mov pStackPtr, esp	
-#elif defined(GNUC)
-// Apple's version of gcc/g++ doesn't return the expected value using the intrinsic, so 
-// do it the old fashioned way - this will also use asm on linux (since we don't compile
-// with llvm/clang there) but that seems fine.
-#if defined(__llvm__) || defined(__clang__)
+#elif defined(GNUC) || defined(__GNUC__)
+// dimhotepus: GCC used 'register byte *p __asm__( "esp" )'. Reading a local register variable outside of
+// extended asm operands is unspecified in GCC, "esp" is the 32-bit half on x86-64, and there is no "esp" on
+// arm64 / RISC-V (build error). Use the frame address like clang builds always did: callers rely on it being
+// above the function locals (Coroutine_Launch stack high mark).
 #define GetStackPtr( pStackPtr )	byte *pStackPtr = (byte*)__builtin_frame_address(0)
-#else
-#define GetStackPtr( pStackPtr )	register byte *pStackPtr __asm__( "esp" )
-#endif
 #elif defined(__SNC__)
 #define GetStackPtr( pStackPtr )	byte *pStackPtr = (byte*)__builtin_frame_address(0)
 #else
@@ -600,9 +603,19 @@ void Coroutine_ReleaseThreadMemory()
 
 	if ( g_ThreadLocalCoroutineMgr != nullptr )
 	{
-		intp iCoroutineMgr = g_VecPCoroutineMgr.Find( g_ThreadLocalCoroutineMgr );
-		delete g_VecPCoroutineMgr[iCoroutineMgr];
-		g_VecPCoroutineMgr.Remove( iCoroutineMgr );
+		// dimhotepus: Reset thread local pointer. It dangled, so any coroutine call (or second release) on
+		// this thread afterwards used freed manager.
+		Assert( !g_ThreadLocalCoroutineMgr->IsAnyCoroutineActive() );
+
+		const intp iCoroutineMgr = g_VecPCoroutineMgr.Find( g_ThreadLocalCoroutineMgr );
+		Assert( g_VecPCoroutineMgr.IsValidIndex( iCoroutineMgr ) );
+		if ( g_VecPCoroutineMgr.IsValidIndex( iCoroutineMgr ) )
+		{
+			g_VecPCoroutineMgr.Remove( iCoroutineMgr );
+		}
+
+		delete g_ThreadLocalCoroutineMgr;
+		g_ThreadLocalCoroutineMgr = nullptr;
 	}
 }
 
@@ -1050,7 +1063,7 @@ bool Coroutine_Test()
 	while ( vecCoroutineL2.Count() )
 	{
 		if ( hCoroutine && !Coroutine_Continue( hCoroutine, nullptr ) )
-			hCoroutine = NULL;
+			hCoroutine = 0;  // dimhotepus: HCoroutine is int, not pointer.
 
 		FOR_EACH_VEC_BACK( vecCoroutineL2, i )
 		{
