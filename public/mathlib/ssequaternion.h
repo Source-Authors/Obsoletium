@@ -231,9 +231,9 @@ FORCEINLINE void XM_CALLCONV StoreAlignedSIMD( QuaternionAligned * RESTRICT pSIM
 	fltx4 result = DirectX::XMVector4Dot( p, q );
 	float cosom = DirectX::XMVectorGetX( result ); //-V2002
 
-	if ( cosom > -0.099999f )
+	if ( cosom > -0.999999f )
 	{
-		if ( 0.099999f > cosom )
+		if ( 0.999999f > cosom )
 		{
 			float omega = acosf( cosom );
 			float sinom = sinf( omega );
