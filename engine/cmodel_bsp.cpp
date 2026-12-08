@@ -1106,6 +1106,14 @@ void CollisionBSPData_LoadAreaPortals( CCollisionBSPData *pBSPData )
 				lh.GetLoadName(), i, static_cast<int>( portal.otherarea ), pBSPData->numareas );
 		}
 
+		// dimhotepus: The key indexes the client's area portal state bits (R_TestBit( cl.m_chAreaPortalBits, key ))
+		// and was an unchecked 16 bit value from the map.
+		if ( portal.m_PortalKey >= MAX_MAP_AREAPORTALS )
+		{
+			Sys_Error( "Map '%s' area portal %d has key %d. Allowed key range is [0...%d).",
+				lh.GetLoadName(), i, static_cast<int>( portal.m_PortalKey ), MAX_MAP_AREAPORTALS );
+		}
+
 		if ( portal.planenum < 0 || portal.planenum >= pBSPData->numplanes )
 		{
 			Sys_Error( "Map '%s' area portal %d plane %d is out of range. Allowed plane range is [0...%d).",
