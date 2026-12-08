@@ -90,7 +90,8 @@ private:
 	CCommandHashHandle_t Find( const char *name, HashKey_t hash) const RESTRICT;
 
 protected:
-	enum 
+	// dimhotepus: Explicit int, underlying type of this enum was unsigned on some ABIs (sign-compare with intp).
+	enum : int
 	{
 		kNUM_BUCKETS = 256,
 		kBUCKETMASK  = kNUM_BUCKETS - 1,

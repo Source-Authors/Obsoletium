@@ -458,8 +458,12 @@ void CCvar::UnregisterConCommand( ConCommandBase *pCommandToRemove )
 			pPrev->m_pNext = pCommand->m_pNext;
 		}
 		pCommand->m_pNext = nullptr;
-		// dimhotepus: CS:GO backport.
-		m_CommandHash.Remove(m_CommandHash.Find(pCommand));
+		// dimhotepus: CS:GO backport. Do not Remove( InvalidHandle() ) (index out of pool).
+		const auto hHash = m_CommandHash.Find(pCommand);
+		if ( hHash != CConCommandHash::InvalidHandle() )
+		{
+			m_CommandHash.Remove(hHash);
+		}
 		break;
 	}
 }
@@ -729,7 +733,9 @@ void CCvar::DisplayQueuedMessages( )
 
 	Color clr;
 	intp nStringLength;
-	while( m_TempConsoleBuffer.IsValid() )
+	// dimhotepus: Stop when nothing left. Was IsValid() only: it is still valid after the last message, so
+	// GetChar past the end produced one more bogus (uninitialized type / color) print.
+	while( m_TempConsoleBuffer.IsValid() && m_TempConsoleBuffer.GetBytesRemaining() > 0 )
 	{
 		int nType = m_TempConsoleBuffer.GetChar();
 		if ( nType == CONSOLE_COLOR_PRINT )
@@ -806,7 +812,9 @@ void CCvar::ConsolePrintf( PRINTF_FORMAT_STRING const char *pFormat, ... ) const
 	char temp[ 8192 ];
 	va_list argptr;
 	va_start( argptr, pFormat );
-	V_sprintf_safe( temp, pFormat, argptr );
+	// dimhotepus: Was V_sprintf_safe( temp, pFormat, argptr ): va_list passed as variadic argument, so
+	// formatting read garbage (UB). Use v-variant like ConsoleColorPrintf / ConsoleDPrintf.
+	V_vsprintf_safe( temp, pFormat, argptr );
 	va_end( argptr );
 
 	intp c = m_DisplayFuncs.Count();
@@ -868,7 +876,7 @@ void CCvar::Find( const CCommand &args )
 	std::array<const char*, 32> search;
 	if ( searchCount > static_cast<intp>( search.size() ) )
 	{
-		ConMsg( "Too many arguments for find (%d > %zd max), sorry\n", searchCount, search.size() );
+		ConMsg( "Too many arguments for find (%d > %zu max), sorry\n", searchCount, search.size() );
 		return;
 	}
 
@@ -1030,8 +1038,13 @@ void CConCommandHash::Remove( CCommandHashHandle_t hHash ) RESTRICT
 //-----------------------------------------------------------------------------
 void CConCommandHash::RemoveAll()
 {
-	m_aBuckets.RemoveAll();
+	// dimhotepus: Keep kNUM_BUCKETS buckets, just empty them. m_aBuckets.RemoveAll() left zero buckets, so
+	// next Insert / Find indexed out of bounds.
 	m_aDataPool.RemoveAll();
+	for ( auto &bucket : m_aBuckets )
+	{
+		bucket = m_aDataPool.InvalidIndex();
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -1121,7 +1134,7 @@ void CConCommandHash::Report()
 		total += count;
 	}
 
-	Msg("\tAverage: %.1f\n", total / static_cast<float>(to_underlying(kNUM_BUCKETS)));
+	Msg("\tAverage: %.1f\n", static_cast<double>(total) / static_cast<double>(to_underlying(kNUM_BUCKETS)));
 }
 #endif
 

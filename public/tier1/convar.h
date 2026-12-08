@@ -689,21 +689,22 @@ private:
 	static ConCommand name##_command( #name, _funcname, description, flags ); \
 	void _funcname( const CCommand &args )
 
+// dimhotepus: Owner comes from default member initializer ( this ), was GET_OUTER, i.e. offsetof on
+// non-standard-layout (polymorphic) class: conditionally-supported, -Winvalid-offsetof.
 #define CON_COMMAND_MEMBER_F( _thisclass, name, _funcname, description, flags ) \
 	void _funcname( const CCommand &args );						\
 	friend class CCommandMemberInitializer_##_funcname;			\
 	class CCommandMemberInitializer_##_funcname					\
 	{															\
 	public:														\
-		CCommandMemberInitializer_##_funcname() : m_ConCommandAccessor( nullptr, name, &_thisclass::_funcname, description, flags )	\
+		explicit CCommandMemberInitializer_##_funcname( _thisclass *pOwner ) : m_ConCommandAccessor( pOwner, name, &_thisclass::_funcname, description, flags )	\
 		{														\
-			m_ConCommandAccessor.SetOwner( GET_OUTER( _thisclass, m_##_funcname##_register ) );	\
 		}														\
 	private:													\
 		CConCommandMemberAccessor< _thisclass > m_ConCommandAccessor;	\
 	};															\
 																\
-	CCommandMemberInitializer_##_funcname m_##_funcname##_register;		\
+	CCommandMemberInitializer_##_funcname m_##_funcname##_register{ this };		\
 
 
 #endif // CONVAR_H
