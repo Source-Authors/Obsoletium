@@ -27,20 +27,24 @@ void CSIMDVectorMatrix::CreateFromRGBA_FloatImageData(int srcwidth, int srcheigh
 	for(int y=0;y<srcheight;y++)
 	{
 		float const *data_in=srcdata;
-		auto *data_out=reinterpret_cast<float *>( p_write_ptr );
+		FourVectors *block_out=p_write_ptr;
 		// copy full input blocks
+		// dimhotepus: 4 RGBA pixels are a 4x4 matrix; load it, transpose in registers (R, G, B, A
+		// rows) and store 3 aligned vectors, instead of 12 scalar float copies per block.
 		for(int x=0;x<n_vectors_per_source_line;x++)
 		{
-			for(int c=0;c<3;c++)
-			{
-				data_out[0]=data_in[c];					// x0
-				data_out[1]=data_in[4+c];				// x1
-				data_out[2]=data_in[8+c];				// x2
-				data_out[3]=data_in[12+c];				// x3
-				data_out+=4;
-			}
+			fltx4 r = LoadUnalignedSIMD( data_in );
+			fltx4 g = LoadUnalignedSIMD( data_in + 4 );
+			fltx4 b = LoadUnalignedSIMD( data_in + 8 );
+			fltx4 a = LoadUnalignedSIMD( data_in + 12 );
+			TransposeSIMD( r, g, b, a );
+			block_out->x = r;
+			block_out->y = g;
+			block_out->z = b;
+			++block_out;
 			data_in += 16;
 		}
+		auto *data_out=reinterpret_cast<float *>( block_out );
 		// now, copy trailing data and pad with copies
 		if (ntrailing_pixels_per_source_line )
 		{
