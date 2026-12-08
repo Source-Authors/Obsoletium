@@ -7,6 +7,8 @@
 
 #include "tier1/diff.h"
 
+#include <cstring>
+
 #include "tier0/platform.h"
 #include "tier0/dbg.h"
 #include "mathlib/mathlib.h"
@@ -46,6 +48,16 @@ template<class T,class V> static inline void AddToHead(T * & head, V * node)
    node->Next=head;
    head=node;
 }  
+
+// dimhotepus: Was *(uint16 const *) at arbitrary byte offsets: misaligned
+// (UB, traps on some ARM / RISC-V) and aliasing-violating. Same native-endian
+// value through memcpy, so produced diffs are unchanged.
+static inline uint16 S1_Load16( uint8 const *p )
+{
+	uint16 v;
+	memcpy( &v, p, sizeof(v) );
+	return v;
+}
 
 static void Fail([[maybe_unused]] char const *msg)
 {
@@ -110,7 +122,7 @@ int FindDiffsForLargeFiles(uint8 const *NewBlock, uint8 const *OldBlock,
   // now, build the hash table
   uint8 const *walk=OldBlock;
   if (OldBlock && OldSize)
-    while(walk<OldBlock+OldSize-MIN_MATCH_LEN)
+    while((walk-OldBlock)<(OldSize-MIN_MATCH_LEN)) // dimhotepus: no out-of-range pointer when OldSize < MIN_MATCH_LEN
     {
       uint32 hash1=hasher(walk);
       hash1 &=(hashsize-1);
@@ -131,7 +143,7 @@ int FindDiffsForLargeFiles(uint8 const *NewBlock, uint8 const *OldBlock,
   {
     intp longest=0;
     BlockPtr *longest_block=nullptr;
-    if (walk<NewBlock+NewSize-MIN_MATCH_LEN)
+    if ((walk-NewBlock)<(NewSize-MIN_MATCH_LEN)) // dimhotepus: no out-of-range pointer when NewSize < MIN_MATCH_LEN
     {
       // check for a match
       uint32 hash1=hasher(walk);
@@ -246,9 +258,9 @@ int FindDiffs(uint8 const *NewBlock, uint8 const *OldBlock,
   // now, build the hash table
   uint8 const *walk=OldBlock;
   if (OldBlock && OldSize)
-    while(walk<OldBlock+OldSize-MIN_MATCH_LEN)
+    while((walk-OldBlock)<(OldSize-MIN_MATCH_LEN)) // dimhotepus: no out-of-range pointer when OldSize < MIN_MATCH_LEN
     {
-      uint16 hash1=*((uint16 const *) walk)+*((uint16 const *) walk+2);
+      uint16 hash1=static_cast<uint16>( S1_Load16( walk ) + S1_Load16( walk + 4 ) );
       BlockPtr *newnode=FreeList;
       FreeList++;
       newnode->dataptr=walk;
@@ -266,10 +278,10 @@ int FindDiffs(uint8 const *NewBlock, uint8 const *OldBlock,
   {
     intp longest=0;
     BlockPtr *longest_block=nullptr;
-    if (walk<NewBlock+NewSize-MIN_MATCH_LEN)
+    if ((walk-NewBlock)<(NewSize-MIN_MATCH_LEN)) // dimhotepus: no out-of-range pointer when NewSize < MIN_MATCH_LEN
     {
       // check for a match
-      uint16 hash1=*((uint16 const *) walk)+*((uint16 const *) walk+2);
+      uint16 hash1=static_cast<uint16>( S1_Load16( walk ) + S1_Load16( walk + 4 ) );
       // now, find the longest match in the hash table. If we find one >MIN_MATCH_LEN, take it
       for(BlockPtr *b=HashedMatches[hash1];b;b=b->Next)
       {
@@ -381,7 +393,7 @@ int FindDiffsLowMemory(uint8 const *NewBlock, uint8 const *OldBlock,
     }
     intp longest=0;
     uint8 const *longest_block=nullptr;
-    if (walk<NewBlock+NewSize-MIN_MATCH_LEN)
+    if ((walk-NewBlock)<(NewSize-MIN_MATCH_LEN)) // dimhotepus: no out-of-range pointer when NewSize < MIN_MATCH_LEN
     {
       // check for a match
       uint16 hash1=(walk[0]+walk[1]+walk[2]+walk[3]) & (std::size(old_data_hash)-1);

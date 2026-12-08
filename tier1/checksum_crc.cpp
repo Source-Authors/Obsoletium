@@ -6,6 +6,9 @@
 
 #include "tier1/checksum_crc.h"
 
+#include <cstdint>
+#include <cstring>
+
 #include "tier0/basetypes.h"
 #include "tier0/platform.h"
 #include "tier0/commonmacros.h"
@@ -105,6 +108,15 @@ CRC32_t	CRC32_GetTableEntry( unsigned int slot )
 	return pulCRCTable[(unsigned char)slot];
 }
 
+// dimhotepus: Was *(CRC32_t *)pb, a misaligned (UB, traps on some ARM / RISC-V)
+// and aliasing-violating load. memcpy compiles to the same single load.
+static inline CRC32_t S1_LoadLE32( const unsigned char *pb )
+{
+	CRC32_t v;
+	memcpy( &v, pb, sizeof(v) );
+	return LittleLong( v );
+}
+
 void CRC32_ProcessBuffer(CRC32_t *pulCRC, IN_BYTECAP(nBuffer) const void *pBuffer, intp nBuffer)
 {
 	CRC32_t ulCrc = *pulCRC;
@@ -129,7 +141,7 @@ JustAfew:
         [[fallthrough]];
 
     case 4:
-        ulCrc ^= LittleLong( *(CRC32_t *)pb );
+        ulCrc ^= S1_LoadLE32( pb );
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
@@ -160,7 +172,9 @@ JustAfew:
     // The low-order two bits of pb and nBuffer in total control the
     // upfront work.
     //
-    nFront = ((size_t)pb) & 3;
+    // dimhotepus: Was "pb & 3", which is the misalignment, not the number of
+    // bytes needed to reach alignment (e.g. address % 4 == 1 needs 3 bytes).
+    nFront = static_cast<unsigned>( ( 4 - ( reinterpret_cast<uintptr_t>( pb ) & 3 ) ) & 3 );
     nBuffer -= nFront;
     switch (nFront)
     {
@@ -177,12 +191,12 @@ JustAfew:
     nMain = nBuffer >> 3;
     while (nMain--)
     {
-        ulCrc ^= LittleLong( *(CRC32_t *)pb );
+        ulCrc ^= S1_LoadLE32( pb );
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
-        ulCrc ^= LittleLong( *(CRC32_t *)(pb + 4) );
+        ulCrc ^= S1_LoadLE32( pb + 4 );
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);
         ulCrc  = pulCRCTable[(unsigned char)ulCrc] ^ (ulCrc >> 8);

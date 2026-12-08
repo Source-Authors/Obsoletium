@@ -29,14 +29,19 @@
 #include <cstddef>  // std::ptrdiff_t
 #include <memory.h>
 #endif
+#include <cstdint>
 
 // If you're compiling big endian, just comment out the following line
 #define SHA1_LITTLE_ENDIAN
 
+// dimhotepus: SHA-1 works on 32-bit words. Was "unsigned long", which is
+// 64-bit on LP64 (Linux / macOS / Android / FreeBSD): l[16] was 128 bytes laid
+// over the 64-byte m_workspace (heap / stack corruption of m_block), and ROL32
+// on 64-bit values produced wrong digests. Same layout as before on Win32/Win64.
 union SHA1_WORKSPACE_BLOCK
 {
 	unsigned char c[64];
-	unsigned long l[16];
+	uint32_t l[16];
 };
 
 // SHA1 hash
@@ -69,8 +74,8 @@ public:
 	~Minimum_CSHA1() ;	// no virtual destructor's in the minimal builds !
 #endif	
 
-	unsigned long m_state[5];
-	unsigned long m_count[2];
+	uint32_t m_state[5];
+	uint32_t m_count[2];
 	unsigned char m_buffer[64];
 	unsigned char m_digest[k_cubHash];
 
@@ -91,10 +96,11 @@ public:
 
 private:
 	// Private SHA-1 transformation
-	void Transform(unsigned long state[5], const unsigned char buffer[64]);
+	void Transform(uint32_t state[5], const unsigned char buffer[64]);
 
 	// Member variables
-	unsigned char m_workspace[64];
+	// dimhotepus: Accessed as uint32_t words through m_block.
+	alignas(uint32_t) unsigned char m_workspace[64];
 	SHA1_WORKSPACE_BLOCK *m_block; // SHA1 pointer to the byte array above
 };
 

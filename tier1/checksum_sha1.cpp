@@ -97,12 +97,12 @@ void CSHA1::Reset()
 }
 
 #ifdef	_MINIMUM_BUILD_
-void Minimum_CSHA1::Transform(unsigned long state[5], const unsigned char buffer[64])
+void Minimum_CSHA1::Transform(uint32_t state[5], const unsigned char buffer[64])
 #else
-void CSHA1::Transform(unsigned long state[5], const unsigned char buffer[64])
+void CSHA1::Transform(uint32_t state[5], const unsigned char buffer[64])
 #endif
 {
-	unsigned long a = 0, b = 0, c = 0, d = 0, e = 0;
+	uint32_t a = 0, b = 0, c = 0, d = 0, e = 0;
 
 	memcpy(m_block, buffer, 64);
 
@@ -267,7 +267,9 @@ void CSHA1::ReportHash(char *szReport, std::ptrdiff_t nReportSize, unsigned char
 	if(uReportType == REPORT_HEX)
 	{
 		V_sprintf_safe(szTemp, "%02X", m_digest[0]);
-		V_strncat(szReport, szTemp, nReportSize);
+		// dimhotepus: First element was strncat'ed into the caller's buffer, so
+		// an uninitialized buffer was read past its end. Start with a copy.
+		V_strncpy(szReport, szTemp, nReportSize);
 
 		for(i = 1; i < k_cubHash; i++)
 		{
@@ -278,7 +280,7 @@ void CSHA1::ReportHash(char *szReport, std::ptrdiff_t nReportSize, unsigned char
 	else if(uReportType == REPORT_DIGIT)
 	{
 		V_to_chars(szTemp, m_digest[0]);
-		V_strncat(szReport, szTemp, nReportSize);
+		V_strncpy(szReport, szTemp, nReportSize);
 
 		for(i = 1; i < k_cubHash; i++)
 		{
