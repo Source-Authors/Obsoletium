@@ -49,8 +49,10 @@
 
 //-----------------------------------------------------------------------------
 
-#define DebugAlloc	malloc
-#define DebugFree	free
+// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+// with system / SDK / other projects' names.
+#define S1_DebugAlloc	malloc
+#define S1_DebugFree	free
 
 #ifdef WIN32
 static const int g_DefaultHeapFlags = _CrtSetDbgFlag( _CrtSetDbgFlag(_CRTDBG_REPORT_FLAG) | _CRTDBG_ALLOC_MEM_DF );
@@ -141,7 +143,7 @@ int WalkStack( void **ppAddresses, int nMaxAddresses, int nSkip = 0 )
 }
 
 template<size_t size>
-bool GetModuleFromAddress( void *address, char (&pResult)[size] )
+bool S1_GetModuleFromAddress( void *address, char (&pResult)[size] )
 {
 	IMAGEHLP_MODULE   moduleInfo;
 
@@ -158,7 +160,7 @@ bool GetModuleFromAddress( void *address, char (&pResult)[size] )
 }
 
 template<size_t size>
-bool GetCallerModule( char (&pDest)[size] )
+bool S1_GetCallerModule( char (&pDest)[size] )
 {
 	static bool bInit;
 	if ( !bInit )
@@ -172,7 +174,7 @@ bool GetCallerModule( char (&pDest)[size] )
 	void *pCaller;
 	WalkStack( &pCaller, 1, 2 );
 
-	return ( pCaller != 0 && GetModuleFromAddress( pCaller, pDest ) );
+	return ( pCaller != 0 && S1_GetModuleFromAddress( pCaller, pDest ) );
 }
 
 
@@ -251,8 +253,8 @@ inline int WalkStack( void **ppAddresses, int nMaxAddresses, [[maybe_unused]] in
 	memset( ppAddresses, 0, nMaxAddresses * sizeof(*ppAddresses) );
 	return 0;
 }
-#define GetModuleFromAddress( address, pResult ) ( ( *pResult = 0 ), 0)
-#define GetCallerModule( pDest ) false
+#define S1_GetModuleFromAddress( address, pResult ) ( ( *pResult = 0 ), 0)
+#define S1_GetCallerModule( pDest ) false
 #endif
 
 
@@ -319,15 +321,15 @@ static constexpr inline std::uint32_t g_nDbgHeaderMagic{ 0xf00df00dU };
 //-----------------------------------------------------------------------------
 
 #if !defined(NDEBUG) && !defined( POSIX )
-#define GetCrtDbgMemHeader( pMem ) ((CrtDbgMemHeader_t*)((DbgMemHeader_t*)pMem - 1) - 1)
+#define S1_GetCrtDbgMemHeader( pMem ) ((CrtDbgMemHeader_t*)((DbgMemHeader_t*)pMem - 1) - 1)
 #elif defined( OSX )
-DbgMemHeader_t *GetCrtDbgMemHeader( void *pMem );
+DbgMemHeader_t *S1_GetCrtDbgMemHeader( void *pMem );
 #else
-#define GetCrtDbgMemHeader( pMem ) ((DbgMemHeader_t*)pMem - 1)
+#define S1_GetCrtDbgMemHeader( pMem ) ((DbgMemHeader_t*)pMem - 1)
 #endif
 
 #ifdef OSX
-DbgMemHeader_t *GetCrtDbgMemHeader( void *pMem )
+DbgMemHeader_t *S1_GetCrtDbgMemHeader( void *pMem )
 {
 	// The header lives at the END of the block on macOS; malloc_size() is a multiple of 16.
 	size_t msize = malloc_size( pMem );
@@ -383,7 +385,7 @@ static inline void *InternalMalloc( size_t nSize, const char *pFileName, int nLi
 	{
 		return nullptr;
 	}
-	DbgMemHeader_t *pInternalMem = GetCrtDbgMemHeader( pAllocedMem );
+	DbgMemHeader_t *pInternalMem = S1_GetCrtDbgMemHeader( pAllocedMem );
 
 	pInternalMem->m_pFileName = pFileName;
 	pInternalMem->m_nLineNumber = nLine;
@@ -433,7 +435,7 @@ static inline void *InternalRealloc( void *pMem, size_t nNewSize, const char *pF
 	if ( !pNewAllocedMem )
 		return nullptr;
 
-	DbgMemHeader_t *pInternalMem = GetCrtDbgMemHeader( pNewAllocedMem );
+	DbgMemHeader_t *pInternalMem = S1_GetCrtDbgMemHeader( pNewAllocedMem );
 
 	pInternalMem->m_pFileName = pFileName;
 	pInternalMem->m_nLineNumber = nLine;
@@ -486,10 +488,10 @@ static inline size_t InternalMSize( void *pMem )
 {
 	//$ TODO. For Linux, we could use 'int size = malloc_usable_size( pMem )'...
 #if defined(POSIX)
-	DbgMemHeader_t *pInternalMem = GetCrtDbgMemHeader( pMem );
+	DbgMemHeader_t *pInternalMem = S1_GetCrtDbgMemHeader( pMem );
 	return pInternalMem->nLogicalSize;
 #elif defined(NDEBUG)
-	DbgMemHeader_t *pInternalMem = GetCrtDbgMemHeader( pMem );
+	DbgMemHeader_t *pInternalMem = S1_GetCrtDbgMemHeader( pMem );
 	return _msize( pInternalMem ) - sizeof(DbgMemHeader_t);
 #else
 	DbgMemHeader_t *pInternalMem = (DbgMemHeader_t *)pMem - 1;
@@ -500,7 +502,7 @@ static inline size_t InternalMSize( void *pMem )
 static inline size_t InternalLogicalSize( void *pMem )
 {
 #if defined(POSIX)
-	DbgMemHeader_t *pInternalMem = GetCrtDbgMemHeader( pMem );
+	DbgMemHeader_t *pInternalMem = S1_GetCrtDbgMemHeader( pMem );
 #elif defined(NDEBUG)
 	DbgMemHeader_t *pInternalMem = (DbgMemHeader_t *)pMem - 1;
 #else
@@ -535,14 +537,14 @@ public:
 		if ( num > SIZE_MAX / sizeof( T ) )
 			FailAllocation();
 
-		void *p = DebugAlloc( num * sizeof( T ) );
+		void *p = S1_DebugAlloc( num * sizeof( T ) );
 		if ( !p )
 			FailAllocation();
 
 		return static_cast<T *>( p );
 	}
 
-	void deallocate( T *p, std::size_t ) noexcept { DebugFree( p ); }
+	void deallocate( T *p, std::size_t ) noexcept { S1_DebugFree( p ); }
 
 private:
 	[[noreturn]] static void FailAllocation()
@@ -829,7 +831,7 @@ struct DbgInfoStack_t
 };
 
 // dimhotepus: Dropped CONSTRUCT_EARLY on thread_locals.
-// dimhotepus: Fixed-size per-thread array instead of a lazily DebugAlloc()ed one: constant
+// dimhotepus: Fixed-size per-thread array instead of a lazily S1_DebugAlloc()ed one: constant
 // initialized (no TLS constructor/destructor, works before CRT init), never null, and no
 // longer leaked when a thread exits. 32 * 16 bytes of TLS per thread.
 static thread_local DbgInfoStack_t	g_DbgInfoStack[DBG_INFO_STACK_DEPTH];
@@ -842,7 +844,7 @@ static thread_local int				g_nDbgInfoStackDepth{-1};
 //-----------------------------------------------------------------------------
 static CThreadMutex g_DbgMemMutex CONSTRUCT_EARLY;
 
-#define HEAP_LOCK() AUTO_LOCK( g_DbgMemMutex )
+#define S1_HEAP_LOCK() AUTO_LOCK( g_DbgMemMutex )
 
 //-----------------------------------------------------------------------------
 // Singleton...
@@ -995,7 +997,7 @@ void *CDbgMemAlloc::Alloc( size_t nSize )
 	}
 */
 	
-	if ( char szModule[MAX_PATH]; GetCallerModule(szModule) )
+	if ( char szModule[MAX_PATH]; S1_GetCallerModule(szModule) )
 	{
 		return Alloc( nSize, szModule, 0 );
 	}
@@ -1016,7 +1018,7 @@ void *CDbgMemAlloc::Realloc( void *pMem, size_t nSize )
 	}
 */
 	// FIXME: Should these gather stats?
-	if ( char szModule[MAX_PATH]; GetCallerModule( szModule ) )
+	if ( char szModule[MAX_PATH]; S1_GetCallerModule( szModule ) )
 	{
 		return Realloc( pMem, nSize, szModule, 0 );
 	}
@@ -1178,7 +1180,7 @@ const char *CDbgMemAlloc::FindOrCreateFilename( const char *pFileName )
 
 	// If we created it for the first time, actually *allocate* the filename memory
 	// dimhotepus: Lock BEFORE Initialize(): two threads could both create the maps.
-	HEAP_LOCK();
+	S1_HEAP_LOCK();
 	Initialize();
 
 	// This is necessary for shutdown conditions: the file name is stored
@@ -1207,7 +1209,7 @@ const char *CDbgMemAlloc::FindOrCreateFilename( const char *pFileName )
 	{
 		// dimhotepus: Really copy the name now (see Filenames_t).
 		const size_t nSize = strlen( pFileName ) + 1;
-		auto *pCopy = static_cast<char *>( DebugAlloc( nSize ) );
+		auto *pCopy = static_cast<char *>( S1_DebugAlloc( nSize ) );
 		if ( !pCopy )
 			return pFileName;	// Out of memory: degrade to the caller's pointer, don't cache.
 
@@ -1245,7 +1247,7 @@ CDbgMemAlloc::MemInfo_t &CDbgMemAlloc::FindOrCreateEntry( const char *pFileName,
 //-----------------------------------------------------------------------------
 void CDbgMemAlloc::RegisterAllocation( const char *pFileName, int nLine, size_t nLogicalSize, size_t nActualSize, unsigned nTime )
 {
-	HEAP_LOCK();
+	S1_HEAP_LOCK();
 	RegisterAllocation( m_GlobalInfo, nLogicalSize, nActualSize, nTime );
 	MemInfo_t &info{FindOrCreateEntry( pFileName, nLine )};
 	RegisterAllocation( info, nLogicalSize, nActualSize, nTime );
@@ -1253,7 +1255,7 @@ void CDbgMemAlloc::RegisterAllocation( const char *pFileName, int nLine, size_t 
 
 void CDbgMemAlloc::RegisterDeallocation( const char *pFileName, int nLine, size_t nLogicalSize, size_t nActualSize, unsigned nTime )
 {
-	HEAP_LOCK();
+	S1_HEAP_LOCK();
 	RegisterDeallocation( m_GlobalInfo, nLogicalSize, nActualSize, nTime );
 	MemInfo_t &info{FindOrCreateEntry( pFileName, nLine )};
 	RegisterDeallocation( info, nLogicalSize, nActualSize, nTime );
@@ -1341,7 +1343,7 @@ const char *CDbgMemAlloc::GetAllocatonFileName( void *pMem )
 		return "";
 
 #ifndef PLATFORM_HAS_ASAN
-	if ( CrtDbgMemHeader_t *pHeader = GetCrtDbgMemHeader( pMem ); pHeader->m_pFileName )
+	if ( CrtDbgMemHeader_t *pHeader = S1_GetCrtDbgMemHeader( pMem ); pHeader->m_pFileName )
 		return pHeader->m_pFileName;
 
 	return g_pszUnknown;
@@ -1360,7 +1362,7 @@ int CDbgMemAlloc::GetAllocatonLineNumber( void *pMem )
 
 #ifndef PLATFORM_HAS_ASAN
 	// dimhotepus: As for GetAllocatonFileName, line number is valid only if file name is set.
-	if ( CrtDbgMemHeader_t *pHeader = GetCrtDbgMemHeader( pMem ); pHeader->m_pFileName )
+	if ( CrtDbgMemHeader_t *pHeader = S1_GetCrtDbgMemHeader( pMem ); pHeader->m_pFileName )
 		return pHeader->m_nLineNumber;
 
 	return 0;
@@ -1515,7 +1517,7 @@ size_t CDbgMemAlloc::GetSize( void *pMem )
 {
 	if ( !pMem )
 	{
-		HEAP_LOCK();
+		S1_HEAP_LOCK();
 		return CalcHeapUsed();
 	}
 
@@ -1563,11 +1565,11 @@ int CDbgMemAlloc::CrtIsValidPointer( [[maybe_unused]] const void *pMem, [[maybe_
 #endif
 }
 
-#define DBGMEM_CHECKMEMORY 1
+#define S1_DBGMEM_CHECKMEMORY 1
 
 int CDbgMemAlloc::CrtCheckMemory( )
 {
-#if !defined( DBGMEM_CHECKMEMORY ) || defined( POSIX )
+#if !defined( S1_DBGMEM_CHECKMEMORY ) || defined( POSIX )
 	return 1;
 #else
 	if ( !_CrtCheckMemory())
@@ -1705,7 +1707,7 @@ void CDbgMemAlloc::DumpFileStats() const
 
 void CDbgMemAlloc::DumpStatsFileBase( char const *pchFileBase )
 {
-	HEAP_LOCK();
+	S1_HEAP_LOCK();
 
 	char szFileName[MAX_PATH];
 	static unsigned s_FileCount = 0;
@@ -1780,11 +1782,11 @@ size_t CDbgMemAlloc::MemoryAllocFailed()
 // memory is tracked through g_pMemAlloc (memoverride.cpp) as on the other platforms.
 #if defined( LINUX ) && !defined( NO_HOOK_MALLOC ) && defined( __GLIBC__ )
 #if !__GLIBC_PREREQ( 2, 24 )
-#define MEMDBG_USE_LEGACY_GLIBC_HOOKS 1
+#define S1_MEMDBG_USE_LEGACY_GLIBC_HOOKS 1
 #endif
 #endif
 
-#if defined( MEMDBG_USE_LEGACY_GLIBC_HOOKS )
+#if defined( S1_MEMDBG_USE_LEGACY_GLIBC_HOOKS )
 //
 // Under linux we can ask GLIBC to override malloc for us
 //   Base on code from Ryan, https://github.com/icculus/mallocmonitor/blob/fc7c207fb18f61977ba4e46a995f1b9f349246b1/monitor_client/malloc_hook_glibc.c
@@ -1943,7 +1945,7 @@ static void __attribute__((constructor)) override_init_hook(void)
  */
 void (*__MALLOC_HOOK_VOLATILE __malloc_initialize_hook)(void) __attribute__((visibility("default")))= override_init_hook;
 
-#endif // MEMDBG_USE_LEGACY_GLIBC_HOOKS
+#endif // S1_MEMDBG_USE_LEGACY_GLIBC_HOOKS
 
 
 #if defined( OSX ) && !defined( NO_HOOK_MALLOC )

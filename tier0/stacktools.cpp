@@ -292,11 +292,13 @@ intp GetCallStack_Fast( [[maybe_unused]] void **pReturnAddressesOut, [[maybe_unu
 
 
 #if defined(_M_IX86) || defined(_M_X64)
-#	define USE_STACKWALK64
+// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+// with system / SDK / other projects' names.
+#	define S1_USE_STACKWALK64
 #	if defined(_M_IX86)
-#		define STACKWALK64_MACHINETYPE IMAGE_FILE_MACHINE_I386
+#		define S1_STACKWALK64_MACHINETYPE IMAGE_FILE_MACHINE_I386
 #	else
-#		define STACKWALK64_MACHINETYPE IMAGE_FILE_MACHINE_AMD64
+#		define S1_STACKWALK64_MACHINETYPE IMAGE_FILE_MACHINE_AMD64
 #	endif
 #endif
 using PFN_SymGetOptions = decltype(&SymGetOptions);
@@ -410,7 +412,7 @@ public:
 		m_pSymGetLineFromAddr64 = SymGetLineFromAddr64_DummyFn;
 		m_pSymGetModuleInfo64 = SymGetModuleInfo64_DummyFn;
 
-#if defined( USE_STACKWALK64 )
+#if defined( S1_USE_STACKWALK64 )
 		m_pStackWalk64 = StackWalk64_DummyFn;
 #endif
 
@@ -809,7 +811,7 @@ SE_GCC_DISABLE_CAST_FUNCTION_TYPE_STRICT_WARNING()
 		if( m_pSymGetModuleInfo64 == nullptr )
 			m_pSymGetModuleInfo64 = SymGetModuleInfo64_DummyFn;
 
-#if defined( USE_STACKWALK64 )
+#if defined( S1_USE_STACKWALK64 )
 		m_pStackWalk64 = (PFN_StackWalk64) ::GetProcAddress( m_hDbgHelpDll, "StackWalk64" );
 		if( m_pStackWalk64 == nullptr )
 			m_pStackWalk64 = StackWalk64_DummyFn;
@@ -856,7 +858,7 @@ SE_GCC_END_WARNING_OVERRIDE_SCOPE()
 	PFN_SymGetLineFromAddr64 m_pSymGetLineFromAddr64;
 	PFN_SymGetModuleInfo64 m_pSymGetModuleInfo64;
 
-#if defined( USE_STACKWALK64 )
+#if defined( S1_USE_STACKWALK64 )
 	PFN_StackWalk64 m_pStackWalk64;
 #endif
 
@@ -869,7 +871,7 @@ static CHelperFunctionsLoader s_HelperFunctions;
 
 
 
-#if defined( USE_STACKWALK64 ) //most reliable method thanks to boatloads of windows helper functions. Also the slowest.
+#if defined( S1_USE_STACKWALK64 ) //most reliable method thanks to boatloads of windows helper functions. Also the slowest.
 intp CrawlStack_StackWalk64( CONTEXT *pExceptionContext, void **pReturnAddressesOut, intp iArrayCount, intp iSkipCount )
 {
 	s_HelperFunctions.EnsureReady();
@@ -894,7 +896,7 @@ intp CrawlStack_StackWalk64( CONTEXT *pExceptionContext, void **pReturnAddresses
 	intp i;
 	for( i = 0; i != iSkipCount; ++i ) //skip entries that the requesting function thinks are uninformative
 	{
-		if(!s_HelperFunctions.m_pStackWalk64( STACKWALK64_MACHINETYPE, s_HelperFunctions.m_hProcess, hThread, &sfFrame, &currentContext, nullptr, nullptr, nullptr, nullptr ) ||
+		if(!s_HelperFunctions.m_pStackWalk64( S1_STACKWALK64_MACHINETYPE, s_HelperFunctions.m_hProcess, hThread, &sfFrame, &currentContext, nullptr, nullptr, nullptr, nullptr ) ||
 			(sfFrame.AddrFrame.Offset == 0) )
 		{
 			return 0;
@@ -903,7 +905,7 @@ intp CrawlStack_StackWalk64( CONTEXT *pExceptionContext, void **pReturnAddresses
 
 	for( i = 0; i != iArrayCount; ++i )
 	{
-		if(!s_HelperFunctions.m_pStackWalk64( STACKWALK64_MACHINETYPE, s_HelperFunctions.m_hProcess, hThread, &sfFrame, &currentContext, nullptr, nullptr, nullptr, nullptr ) ||
+		if(!s_HelperFunctions.m_pStackWalk64( S1_STACKWALK64_MACHINETYPE, s_HelperFunctions.m_hProcess, hThread, &sfFrame, &currentContext, nullptr, nullptr, nullptr, nullptr ) ||
 			(sfFrame.AddrFrame.Offset == 0) )
 		{
 			break;
@@ -919,7 +921,7 @@ void GetCallStackReturnAddresses_Exception( void **CallStackReturnAddresses, int
 	intp iCount = CrawlStack_StackWalk64( pExceptionInfo->ContextRecord, CallStackReturnAddresses, *pRetCount, iSkipCount + 1 ); //skipping RaiseException()
 	*pRetCount = iCount;
 }
-#endif //#if defined( USE_STACKWALK64 )
+#endif //#if defined( S1_USE_STACKWALK64 )
 
 
 
@@ -937,7 +939,7 @@ intp GetCallStack( void **pReturnAddressesOut, intp iArrayCount, intp iSkipCount
 		return AppendParentStackTrace( pReturnAddressesOut, iArrayCount, iRetVal );
 	}
 #endif
-#if defined( USE_STACKWALK64 )
+#if defined( S1_USE_STACKWALK64 )
 	if( s_HelperFunctions.m_pStackWalk64 != StackWalk64_DummyFn )
 	{
 		intp iInOutArrayCount = iArrayCount; //array count becomes both input and output with exception handler version

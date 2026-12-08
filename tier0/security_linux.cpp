@@ -17,7 +17,9 @@
 
 #ifdef REQUIRE_HARDWARE_KEY
 
-	#define VALVE_DESKEY_ID "uW"	// Uniquely identifies HL2 keys
+	// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+	// with system / SDK / other projects' names.
+	#define S1_VALVE_DESKEY_ID "uW"	// Uniquely identifies HL2 keys
 
 	// Include the key's API:
 	#include "DESKey/algo.h"
@@ -33,7 +35,7 @@ bool Plat_VerifyHardwareKey()
 	#ifdef REQUIRE_HARDWARE_KEY
 		
 		// Ensure that a key with our ID exists:
-		if( FindDK2( VALVE_DESKEY_ID, NULL ) )
+		if( FindDK2( S1_VALVE_DESKEY_ID, NULL ) )
 			return true;
 
 		return false;

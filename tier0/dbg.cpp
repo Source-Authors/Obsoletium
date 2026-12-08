@@ -201,7 +201,8 @@ void ClaimProcessExitOrPark()
 
 // dimhotepus: Thread-safe "warn only once per call site", replaces ExecuteOnce
 // whose thread-safety is not guaranteed.
-#define DBG_WARNING_ONCE( ... )												\
+// dimhotepus: File-local macros carry the S1_ prefix (was DBG_WARNING_ONCE / SE_DBG_SPEW_VARARGS).
+#define S1_DBG_WARNING_ONCE( ... )												\
 	do {																	\
 		static std::atomic<bool> s_bWarned{ false };						\
 		if ( !s_bWarned.exchange( true, std::memory_order_relaxed ) )		\
@@ -736,7 +737,7 @@ DBG_INTERFACE SpewRetval_t DColorSpewMessage( SpewType_t type, const tchar *pGro
 }
 
 // dimhotepus: Shared body for the many "format and spew" entry points below.
-#define SE_DBG_SPEW_VARARGS( _type, _group, _level, _color )					\
+#define S1_DBG_SPEW_VARARGS( _type, _group, _level, _color )					\
 	va_list args;															\
 	va_start( args, pMsgFormat ); /* //-V2018 //-V2019 */					\
 	SpewMessageImpl( _type, _group, _level, _color, pMsgFormat, args );	\
@@ -744,7 +745,7 @@ DBG_INTERFACE SpewRetval_t DColorSpewMessage( SpewType_t type, const tchar *pGro
 
 void Msg( PRINTF_FORMAT_STRING const tchar* pMsgFormat, ... )
 {
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, _T(""), 0, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, _T(""), 0, &s_DefaultOutputColor );
 }
 
 void DMsg( const tchar *pGroupName, int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -752,7 +753,7 @@ void DMsg( const tchar *pGroupName, int level, PRINTF_FORMAT_STRING const tchar 
 	if( !IsSpewActive( pGroupName, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, pGroupName, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, pGroupName, level, &s_DefaultOutputColor );
 }
 
 void MsgV( PRINTF_FORMAT_STRING const tchar *pMsg, va_list arglist )
@@ -763,7 +764,7 @@ void MsgV( PRINTF_FORMAT_STRING const tchar *pMsg, va_list arglist )
 
 void Warning( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 {
-	SE_DBG_SPEW_VARARGS( SPEW_WARNING, _T(""), 0, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_WARNING, _T(""), 0, &s_DefaultOutputColor );
 }
 
 void DWarning( const tchar *pGroupName, int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -771,7 +772,7 @@ void DWarning( const tchar *pGroupName, int level, PRINTF_FORMAT_STRING const tc
 	if( !IsSpewActive( pGroupName, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_WARNING, pGroupName, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_WARNING, pGroupName, level, &s_DefaultOutputColor );
 }
 
 void WarningV( PRINTF_FORMAT_STRING const tchar *pMsg, va_list arglist )
@@ -782,7 +783,7 @@ void WarningV( PRINTF_FORMAT_STRING const tchar *pMsg, va_list arglist )
 
 void Log( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 {
-	SE_DBG_SPEW_VARARGS( SPEW_LOG, _T(""), 0, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_LOG, _T(""), 0, &s_DefaultOutputColor );
 }
 
 void DLog( const tchar *pGroupName, int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -790,7 +791,7 @@ void DLog( const tchar *pGroupName, int level, PRINTF_FORMAT_STRING const tchar 
 	if( !IsSpewActive( pGroupName, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_LOG, pGroupName, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_LOG, pGroupName, level, &s_DefaultOutputColor );
 }
 
 void LogV( PRINTF_FORMAT_STRING const tchar *pMsg, va_list arglist )
@@ -801,7 +802,7 @@ void LogV( PRINTF_FORMAT_STRING const tchar *pMsg, va_list arglist )
 
 void Error( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 {
-	SE_DBG_SPEW_VARARGS( SPEW_ERROR, _T(""), 0, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_ERROR, _T(""), 0, &s_DefaultOutputColor );
 
 	// dimhotepus: Fix UB as ERROR must not return.
 	abort();
@@ -825,7 +826,7 @@ void DevMsg( int level, PRINTF_FORMAT_STRING const tchar* pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_DEVELOPER, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pDeveloper, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pDeveloper, level, &s_DefaultOutputColor );
 }
 
 void DevWarning( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -833,7 +834,7 @@ void DevWarning( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_DEVELOPER, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_WARNING, s_pDeveloper, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_WARNING, s_pDeveloper, level, &s_DefaultOutputColor );
 }
 
 void DevLog( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -841,7 +842,7 @@ void DevLog( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_DEVELOPER, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_LOG, s_pDeveloper, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_LOG, s_pDeveloper, level, &s_DefaultOutputColor );
 }
 
 void DevMsg( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -849,7 +850,7 @@ void DevMsg( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_DEVELOPER, 1 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pDeveloper, 1, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pDeveloper, 1, &s_DefaultOutputColor );
 }
 
 void DevWarning( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -857,7 +858,7 @@ void DevWarning( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_DEVELOPER, 1 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_WARNING, s_pDeveloper, 1, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_WARNING, s_pDeveloper, 1, &s_DefaultOutputColor );
 }
 
 void DevLog( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -865,7 +866,7 @@ void DevLog( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_DEVELOPER, 1 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_LOG, s_pDeveloper, 1, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_LOG, s_pDeveloper, 1, &s_DefaultOutputColor );
 }
 
 
@@ -878,7 +879,7 @@ void ConColorMsg( int level, const Color& clr, PRINTF_FORMAT_STRING const tchar*
 	if( !IsStandardSpewActive( GROUP_CONSOLE, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, level, &clr );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, level, &clr );
 }
 
 void ConMsg( int level, PRINTF_FORMAT_STRING const tchar* pMsgFormat, ... )
@@ -886,7 +887,7 @@ void ConMsg( int level, PRINTF_FORMAT_STRING const tchar* pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_CONSOLE, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, level, &s_DefaultOutputColor );
 }
 
 void ConWarning( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -894,7 +895,7 @@ void ConWarning( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_CONSOLE, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_WARNING, s_pConsole, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_WARNING, s_pConsole, level, &s_DefaultOutputColor );
 }
 
 void ConLog( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -902,7 +903,7 @@ void ConLog( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_CONSOLE, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_LOG, s_pConsole, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_LOG, s_pConsole, level, &s_DefaultOutputColor );
 }
 
 void ConColorMsg( const Color& clr, PRINTF_FORMAT_STRING const tchar* pMsgFormat, ... )
@@ -910,7 +911,7 @@ void ConColorMsg( const Color& clr, PRINTF_FORMAT_STRING const tchar* pMsgFormat
 	if( !IsStandardSpewActive( GROUP_CONSOLE, 1 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, 1, &clr );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, 1, &clr );
 }
 
 void ConMsg( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -918,7 +919,7 @@ void ConMsg( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_CONSOLE, 1 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, 1, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, 1, &s_DefaultOutputColor );
 }
 
 void ConWarning( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -926,7 +927,7 @@ void ConWarning( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_CONSOLE, 1 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_WARNING, s_pConsole, 1, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_WARNING, s_pConsole, 1, &s_DefaultOutputColor );
 }
 
 void ConLog( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -934,7 +935,7 @@ void ConLog( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_CONSOLE, 1 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_LOG, s_pConsole, 1, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_LOG, s_pConsole, 1, &s_DefaultOutputColor );
 }
 
 
@@ -943,7 +944,7 @@ void ConDColorMsg( const Color& clr, PRINTF_FORMAT_STRING const tchar* pMsgForma
 	if( !IsStandardSpewActive( GROUP_CONSOLE, 2 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, 2, &clr );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, 2, &clr );
 }
 
 void ConDMsg( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -951,7 +952,7 @@ void ConDMsg( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_CONSOLE, 2 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, 2, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pConsole, 2, &s_DefaultOutputColor );
 }
 
 void ConDWarning( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -959,7 +960,7 @@ void ConDWarning( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_CONSOLE, 2 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_WARNING, s_pConsole, 2, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_WARNING, s_pConsole, 2, &s_DefaultOutputColor );
 }
 
 void ConDLog( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -967,7 +968,7 @@ void ConDLog( PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_CONSOLE, 2 ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_LOG, s_pConsole, 2, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_LOG, s_pConsole, 2, &s_DefaultOutputColor );
 }
 
 
@@ -980,7 +981,7 @@ void NetMsg( int level, PRINTF_FORMAT_STRING const tchar* pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_NETWORK, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pNetwork, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_MESSAGE, s_pNetwork, level, &s_DefaultOutputColor );
 }
 
 void NetWarning( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -988,7 +989,7 @@ void NetWarning( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_NETWORK, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_WARNING, s_pNetwork, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_WARNING, s_pNetwork, level, &s_DefaultOutputColor );
 }
 
 void NetLog( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
@@ -996,10 +997,10 @@ void NetLog( int level, PRINTF_FORMAT_STRING const tchar *pMsgFormat, ... )
 	if( !IsStandardSpewActive( GROUP_NETWORK, level ) )
 		return;
 
-	SE_DBG_SPEW_VARARGS( SPEW_LOG, s_pNetwork, level, &s_DefaultOutputColor );
+	S1_DBG_SPEW_VARARGS( SPEW_LOG, s_pNetwork, level, &s_DefaultOutputColor );
 }
 
-#undef SE_DBG_SPEW_VARARGS
+#undef S1_DBG_SPEW_VARARGS
 
 #include "tier0/valve_on.h"
 
@@ -1148,9 +1149,9 @@ void* Plat_SimpleLog( const tchar* file, int line )
 	}
 
 	if ( bWriteFailed )
-		DBG_WARNING_ONCE( "Write to '%s' failed.\n", kLogFileName );
+		S1_DBG_WARNING_ONCE( "Write to '%s' failed.\n", kLogFileName );
 	if ( bOpenFailed )
-		DBG_WARNING_ONCE( "Unable to open '%s' as 'at+'.\n", kLogFileName );
+		S1_DBG_WARNING_ONCE( "Unable to open '%s' as 'at+'.\n", kLogFileName );
 
 	return nullptr;
 }
@@ -1267,9 +1268,9 @@ void COM_TimestampedLog( PRINTF_FORMAT_STRING char const *fmt, ... )
 			std::generic_category().message( removeErrno ).c_str() );
 	}
 	if ( bWriteFailed )
-		DBG_WARNING_ONCE( "Write to '%s' failed.\n", kLogFileName );
+		S1_DBG_WARNING_ONCE( "Write to '%s' failed.\n", kLogFileName );
 	if ( bOpenFailed )
-		DBG_WARNING_ONCE( "Unable to open '%s' as 'at+'.\n", kLogFileName );
+		S1_DBG_WARNING_ONCE( "Unable to open '%s' as 'at+'.\n", kLogFileName );
 }
 
 //-----------------------------------------------------------------------------

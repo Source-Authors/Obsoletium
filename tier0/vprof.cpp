@@ -786,29 +786,31 @@ void CVProfile::Term()
 }
 
 
-#define COLORMIN 160
-#define COLORMAX 255
+// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+// with system / SDK / other projects' names.
+#define S1_COLORMIN 160
+#define S1_COLORMAX 255
 
 static int g_ColorLookup[4] = 
 {
-	COLORMIN, 
-	COLORMAX,
-	COLORMIN+(COLORMAX-COLORMIN)/3,
-	COLORMIN+((COLORMAX-COLORMIN)*2)/3, 
+	S1_COLORMIN,
+	S1_COLORMAX,
+	S1_COLORMIN+(S1_COLORMAX-S1_COLORMIN)/3,
+	S1_COLORMIN+((S1_COLORMAX-S1_COLORMIN)*2)/3,
 };
 
-#define GET_BIT( val, bitnum ) ( ( (val) >> (bitnum) ) & 0x1 )
+#define S1_GET_BIT( val, bitnum ) ( ( (val) >> (bitnum) ) & 0x1 )
 
 void CVProfile::GetBudgetGroupColor( int budgetGroupID, int &r, int &g, int &b, int &a )
 {
 	budgetGroupID = budgetGroupID % ( 1 << 6 );
 
 	int index;
-	index = GET_BIT( budgetGroupID, 0 ) | ( GET_BIT( budgetGroupID, 5 ) << 1 );
+	index = S1_GET_BIT( budgetGroupID, 0 ) | ( S1_GET_BIT( budgetGroupID, 5 ) << 1 );
 	r = g_ColorLookup[index];
-	index = GET_BIT( budgetGroupID, 1 ) | ( GET_BIT( budgetGroupID, 4 ) << 1 );
+	index = S1_GET_BIT( budgetGroupID, 1 ) | ( S1_GET_BIT( budgetGroupID, 4 ) << 1 );
 	g = g_ColorLookup[index];
-	index = GET_BIT( budgetGroupID, 2 ) | ( GET_BIT( budgetGroupID, 3 ) << 1 );
+	index = S1_GET_BIT( budgetGroupID, 2 ) | ( S1_GET_BIT( budgetGroupID, 3 ) << 1 );
 	b = g_ColorLookup[index];
 	a = 255;
 }
@@ -970,7 +972,7 @@ CounterGroup_t CVProfile::GetCounterGroup( int index ) const
 #endif // _WIN64
 
 constexpr inline int k_cSTLMapAllocOffset = 4;
-#define GET_INTERNAL_MAP_ALLOC_PTR( pMap ) \
+#define S1_GET_INTERNAL_MAP_ALLOC_PTR( pMap ) \
 	( * ( (void **) ( ( ( byte * ) ( pMap ) ) + k_cSTLMapAllocOffset ) ) )
 //-----------------------------------------------------------------------------
 // Purpose: Ensure that all of our internal structures are consistent, and
@@ -993,8 +995,8 @@ void CVProfile::Validate( CValidator &validator, tchar *pchName )
 	// access to their pointer.  Since this is for debug purposes only and the
 	// std template classes don't change, just look at the well-known offset.  This
 	// is arguably sick and wrong, kind of like marrying a squirrel.
-	validator.ClaimMemory( GET_INTERNAL_MAP_ALLOC_PTR( &g_TimesLessChildren ) );
-	validator.ClaimMemory( GET_INTERNAL_MAP_ALLOC_PTR( &g_TimeSumsMap ) );
+	validator.ClaimMemory( S1_GET_INTERNAL_MAP_ALLOC_PTR( &g_TimesLessChildren ) );
+	validator.ClaimMemory( S1_GET_INTERNAL_MAP_ALLOC_PTR( &g_TimeSumsMap ) );
 
 	validator.Pop( );
 }

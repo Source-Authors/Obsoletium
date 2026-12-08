@@ -32,8 +32,8 @@
 #include <unistd.h>
 #endif
 
-// dimhotepus: Win64 used to define FORCE_PROCESS_HEAP but not ALLOW_PROCESS_HEAP, and
-// all process-heap code is compiled only under ALLOW_PROCESS_HEAP, so on Win64 the
+// dimhotepus: Win64 used to define FORCE_PROCESS_HEAP but not S1_ALLOW_PROCESS_HEAP, and
+// all process-heap code is compiled only under S1_ALLOW_PROCESS_HEAP, so on Win64 the
 // "force" never took effect and -processheap was unavailable. Now every Windows target
 // (x86, x64, ARM64) gets the opt-in switch and the default (small block heap + CRT) is
 // unchanged everywhere.
@@ -44,7 +44,9 @@
 // Normally the command-line option -processheap can be used instead.
 //#define FORCE_PROCESS_HEAP
 
-#define ALLOW_PROCESS_HEAP
+// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+// with system / SDK / other projects' names.
+#define S1_ALLOW_PROCESS_HEAP
 #endif
 
 #if (defined(NDEBUG) && !defined(USE_MEM_DEBUG))
@@ -73,7 +75,7 @@
 }
 #endif
 
-#if (defined(NDEBUG) && !defined(USE_MEM_DEBUG)) && defined(ALLOW_PROCESS_HEAP)
+#if (defined(NDEBUG) && !defined(USE_MEM_DEBUG)) && defined(S1_ALLOW_PROCESS_HEAP)
 // Track this to decide how to handle out-of-memory.
 static bool s_bPageHeapEnabled = false;
 #endif
@@ -83,7 +85,7 @@ CAverageCycleCounter g_MallocCounter;
 CAverageCycleCounter g_ReallocCounter;
 CAverageCycleCounter g_FreeCounter;
 
-#define PrintOne( name ) \
+#define S1_PrintOne( name ) \
 	Msg("%-48s: %6.4f avg (%8.1f total, %7.3f peak, %5d iters)\n",  \
 		#name, \
 		g_##name##Counter.GetAverageMilliseconds(), \
@@ -92,24 +94,24 @@ CAverageCycleCounter g_FreeCounter;
 		g_##name##Counter.GetIters() ); \
 	memset( &g_##name##Counter, 0, sizeof(g_##name##Counter) )
 
-void PrintAllocTimes()
+void S1_PrintAllocTimes()
 {
-	PrintOne( Malloc );
-	PrintOne( Realloc );
-	PrintOne( Free );
+	S1_PrintOne( Malloc );
+	S1_PrintOne( Realloc );
+	S1_PrintOne( Free );
 }
 
-#define PROFILE_ALLOC(name) CAverageTimeMarker name##_ATM( &g_##name##Counter )
+#define S1_PROFILE_ALLOC(name) CAverageTimeMarker name##_ATM( &g_##name##Counter )
 
 #else
-#define PROFILE_ALLOC( name ) ((void)0)
-#define PrintAllocTimes() ((void)0)
+#define S1_PROFILE_ALLOC( name ) ((void)0)
+#define S1_PrintAllocTimes() ((void)0)
 #endif
 
 #if (defined(NDEBUG) && !defined(USE_MEM_DEBUG))
 
 // Support for CHeapMemAlloc for easy switching to using the process heap.
-#ifdef ALLOW_PROCESS_HEAP
+#ifdef S1_ALLOW_PROCESS_HEAP
 
 // dimhotepus: g_pMemAlloc is switched to CHeapMemAlloc during static initialization,
 // after s_StdMemAlloc may already have handed out blocks. CRT blocks are fine (the UCRT
@@ -413,7 +415,7 @@ private:
 	std::atomic_size_t m_nAllocFailures{0};
 };
 
-#endif //ALLOW_PROCESS_HEAP
+#endif //S1_ALLOW_PROCESS_HEAP
 
 //-----------------------------------------------------------------------------
 // Singletons...
@@ -425,7 +427,7 @@ private:
 
 static CStdMemAlloc s_StdMemAlloc CONSTRUCT_EARLY;
 
-#ifdef ALLOW_PROCESS_HEAP
+#ifdef S1_ALLOW_PROCESS_HEAP
 static bool IsStdSmallBlock( [[maybe_unused]] const void *pMem )
 {
 #ifdef MEM_SBH_ENABLED
@@ -452,7 +454,7 @@ IMemAlloc *g_pMemAlloc = &s_StdMemAlloc;
 IMemAlloc *g_pActualAlloc = &s_StdMemAlloc;
 #endif
 
-#if defined(ALLOW_PROCESS_HEAP) && !defined(TIER0_VALIDATE_HEAP)
+#if defined(S1_ALLOW_PROCESS_HEAP) && !defined(TIER0_VALIDATE_HEAP)
 void EnableHeapMemAlloc( bool bZeroMemory )
 {
 	// Place this here to guarantee it is constructed
@@ -621,12 +623,12 @@ CInitGlobalMemAllocPtr sg_InitGlobalMemAllocPtr;
 #ifndef NO_SBH
 #ifdef ALLOW_NOSBH
 static bool g_UsingSBH = true;
-#define UsingSBH() g_UsingSBH
+#define S1_UsingSBH() g_UsingSBH
 #else
-#define UsingSBH() true
+#define S1_UsingSBH() true
 #endif
 #else
-#define UsingSBH() false
+#define S1_UsingSBH() false
 #endif
 
 //-----------------------------------------------------------------------------
@@ -921,7 +923,7 @@ CSmallBlockHeap::CSmallBlockHeap()
 	// Make sure that we return 64-bit addresses in 64-bit builds.
 	ReserveBottomMemory();
 
-	if ( !UsingSBH() )
+	if ( !S1_UsingSBH() )
 	{
 		return;
 	}
@@ -990,12 +992,12 @@ CSmallBlockHeap::CSmallBlockHeap()
 
 bool CSmallBlockHeap::ShouldUse( size_t nBytes ) const
 {
-	return ( UsingSBH() && m_pBase && nBytes <= MAX_SBH_BLOCK );
+	return ( S1_UsingSBH() && m_pBase && nBytes <= MAX_SBH_BLOCK );
 }
 
 bool CSmallBlockHeap::IsOwner( void * p ) const
 {
-	return ( UsingSBH() && m_pBase && p >= m_pBase && p < m_pLimit );
+	return ( S1_UsingSBH() && m_pBase && p >= m_pBase && p < m_pLimit );
 }
 
 // Returns nullptr when the pool is exhausted; the caller then falls back to the CRT.
@@ -1175,7 +1177,7 @@ const CSmallBlockPool *CSmallBlockHeap::FindPool( void *p ) const
 
 void *CStdMemAlloc::Alloc( size_t nSize )
 {
-	PROFILE_ALLOC(Malloc);
+	S1_PROFILE_ALLOC(Malloc);
 	
 	void *pMem;
 
@@ -1218,7 +1220,7 @@ void *CStdMemAlloc::Realloc( void *pMem, size_t nSize )
 		return Alloc( nSize );
 	}
 
-	PROFILE_ALLOC(Realloc);
+	S1_PROFILE_ALLOC(Realloc);
 
 #ifdef MEM_SBH_ENABLED
 	if ( m_SmallBlockHeap.IsOwner( pMem ) )
@@ -1258,7 +1260,7 @@ void CStdMemAlloc::Free( void *pMem )
 		return;
 	}
 
-	PROFILE_ALLOC(Free);
+	S1_PROFILE_ALLOC(Free);
 
 #ifdef MEM_SBH_ENABLED
 	if ( m_SmallBlockHeap.IsOwner( pMem ) )

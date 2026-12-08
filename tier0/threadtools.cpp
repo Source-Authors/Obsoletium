@@ -21,13 +21,15 @@
 	#include <fcntl.h>
 	#include <unistd.h>
 	#define sem_unlink( arg )
-	#define OS_TO_PTHREAD(x) ((pthread_t)(x))
+	// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+	// with system / SDK / other projects' names.
+	#define S1_OS_TO_PTHREAD(x) ((pthread_t)(x))
 #else
 	#define pthread_yield pthread_yield_np
 	#include <mach/thread_act.h>
 	#include <mach/mach.h>
 	// dimhotepus: ThreadId_t is pthread_t on POSIX (was mach port here).
-	#define OS_TO_PTHREAD(x) ((pthread_t)(x))
+	#define S1_OS_TO_PTHREAD(x) ((pthread_t)(x))
 #endif // !OSX
 
 #ifdef LINUX
@@ -75,7 +77,7 @@ typedef void *LPVOID;
 // Must be last header...
 #include "tier0/memdbgon.h"
 
-#define THREADS_DEBUG 1
+#define S1_THREADS_DEBUG 1
 
 // Need to ensure initialized before other clients call in for main thread ID
 #ifdef _WIN32
@@ -280,7 +282,7 @@ ThreadHandle_t ThreadGetCurrentHandle()
 	return (sys_ppu_thread_get_priority( uThreadId, &priority ) == CELL_OK );
 
 #elif defined(POSIX)
-	pthread_t thread = OS_TO_PTHREAD(uThreadId);
+	pthread_t thread = S1_OS_TO_PTHREAD(uThreadId);
 	if ( thread )
 	{
 		int iResult = pthread_kill( thread, 0 );
@@ -673,7 +675,7 @@ bool CThreadSyncObject::operator!() const
 
 void CThreadSyncObject::AssertUseable()
 {
-#ifdef THREADS_DEBUG
+#ifdef S1_THREADS_DEBUG
 #ifdef _WIN32
    AssertMsg( m_hSyncObject, "Thread synchronization object is unuseable" );
 #elif defined(POSIX)
@@ -686,7 +688,7 @@ void CThreadSyncObject::AssertUseable()
 
 bool CThreadSyncObject::Wait( uint32 dwTimeout )
 {
-#ifdef THREADS_DEBUG
+#ifdef S1_THREADS_DEBUG
    AssertUseable();
 #endif
 #ifdef _WIN32
@@ -831,7 +833,7 @@ bool CThreadEvent::Set()
 
 bool CThreadEvent::Reset()
 {
-#ifdef THREADS_DEBUG
+#ifdef S1_THREADS_DEBUG
    AssertUseable();
 #endif
 #ifdef _WIN32
@@ -849,7 +851,7 @@ bool CThreadEvent::Reset()
 
 bool CThreadEvent::Check()
 {
-#ifdef THREADS_DEBUG
+#ifdef S1_THREADS_DEBUG
    AssertUseable();
 #endif
 	return Wait( 0 );
@@ -1005,42 +1007,42 @@ void CThreadLocalBase::Set( void *value )
 
 #ifdef _WIN32
 #ifdef _X360
-#define TO_INTERLOCK_PARAM(p)		((long *)p)
-#define TO_INTERLOCK_PTR_PARAM(p)	((void **)p)
+#define S1_TO_INTERLOCK_PARAM(p)		((long *)p)
+#define S1_TO_INTERLOCK_PTR_PARAM(p)	((void **)p)
 #else
-#define TO_INTERLOCK_PARAM(p)		(p)
-#define TO_INTERLOCK_PTR_PARAM(p)	(p)
+#define S1_TO_INTERLOCK_PARAM(p)		(p)
+#define S1_TO_INTERLOCK_PTR_PARAM(p)	(p)
 #endif
 
 #ifndef USE_INTRINSIC_INTERLOCKED
 long ThreadInterlockedIncrement( long volatile *pDest )
 {
 	Assert( (size_t)pDest % 4 == 0 );
-	return InterlockedIncrement( TO_INTERLOCK_PARAM(pDest) );
+	return InterlockedIncrement( S1_TO_INTERLOCK_PARAM(pDest) );
 }
 
 long ThreadInterlockedDecrement( long volatile *pDest )
 {
 	Assert( (size_t)pDest % 4 == 0 );
-	return InterlockedDecrement( TO_INTERLOCK_PARAM(pDest) );
+	return InterlockedDecrement( S1_TO_INTERLOCK_PARAM(pDest) );
 }
 
 long ThreadInterlockedExchange( long volatile *pDest, long value )
 {
 	Assert( (size_t)pDest % 4 == 0 );
-	return InterlockedExchange( TO_INTERLOCK_PARAM(pDest), value );
+	return InterlockedExchange( S1_TO_INTERLOCK_PARAM(pDest), value );
 }
 
 long ThreadInterlockedExchangeAdd( long volatile *pDest, long value )
 {
 	Assert( (size_t)pDest % 4 == 0 );
-	return InterlockedExchangeAdd( TO_INTERLOCK_PARAM(pDest), value );
+	return InterlockedExchangeAdd( S1_TO_INTERLOCK_PARAM(pDest), value );
 }
 
 long ThreadInterlockedCompareExchange( long volatile *pDest, long value, long comperand )
 {
 	Assert( (size_t)pDest % 4 == 0 );
-	return InterlockedCompareExchange( TO_INTERLOCK_PARAM(pDest), value, comperand );
+	return InterlockedCompareExchange( S1_TO_INTERLOCK_PARAM(pDest), value, comperand );
 }
 
 bool ThreadInterlockedAssignIf( long volatile *pDest, long value, long comperand )
@@ -1058,7 +1060,7 @@ bool ThreadInterlockedAssignIf( long volatile *pDest, long value, long comperand
 		setz al
 	}
 #else
-	return ( InterlockedCompareExchange( TO_INTERLOCK_PARAM(pDest), value, comperand ) == comperand );
+	return ( InterlockedCompareExchange( S1_TO_INTERLOCK_PARAM(pDest), value, comperand ) == comperand );
 #endif
 }
 
@@ -1068,13 +1070,13 @@ bool ThreadInterlockedAssignIf( long volatile *pDest, long value, long comperand
 void *ThreadInterlockedExchangePointer( void * volatile *pDest, void *value )
 {
 	Assert( (size_t)pDest % 4 == 0 );
-	return InterlockedExchangePointer( TO_INTERLOCK_PARAM(pDest), value );
+	return InterlockedExchangePointer( S1_TO_INTERLOCK_PARAM(pDest), value );
 }
 
 void *ThreadInterlockedCompareExchangePointer( void * volatile *pDest, void *value, void *comperand )
 {
 	Assert( (size_t)pDest % 4 == 0 );
-	return InterlockedCompareExchangePointer( TO_INTERLOCK_PTR_PARAM(pDest), value, comperand );
+	return InterlockedCompareExchangePointer( S1_TO_INTERLOCK_PTR_PARAM(pDest), value, comperand );
 }
 
 bool ThreadInterlockedAssignPointerIf( void * volatile *pDest, void *value, void *comperand )
@@ -1091,7 +1093,7 @@ bool ThreadInterlockedAssignPointerIf( void * volatile *pDest, void *value, void
 		setz al
 	}
 #else
-	return ( InterlockedCompareExchangePointer( TO_INTERLOCK_PTR_PARAM(pDest), value, comperand ) == comperand );
+	return ( InterlockedCompareExchangePointer( S1_TO_INTERLOCK_PTR_PARAM(pDest), value, comperand ) == comperand );
 #endif
 }
 #endif
@@ -1434,17 +1436,17 @@ bool ThreadInterlockedAssignIf( long volatile *pDest, long value, long comperand
 #if defined(_WIN32) && defined(THREAD_PROFILER)
 void ThreadNotifySyncNoop(void *p) {}
 
-#define MAP_THREAD_PROFILER_CALL( from, to ) \
+#define S1_MAP_THREAD_PROFILER_CALL( from, to ) \
 	void from(void *p) \
 	{ \
 		static CDynamicFunction<void (*)(void *)> dynFunc( "libittnotify.dll", #to, ThreadNotifySyncNoop ); \
 		(*dynFunc)(p); \
 	}
 
-MAP_THREAD_PROFILER_CALL( ThreadNotifySyncPrepare, __itt_notify_sync_prepare );
-MAP_THREAD_PROFILER_CALL( ThreadNotifySyncCancel, __itt_notify_sync_cancel );
-MAP_THREAD_PROFILER_CALL( ThreadNotifySyncAcquired, __itt_notify_sync_acquired );
-MAP_THREAD_PROFILER_CALL( ThreadNotifySyncReleasing, __itt_notify_sync_releasing );
+S1_MAP_THREAD_PROFILER_CALL( ThreadNotifySyncPrepare, __itt_notify_sync_prepare );
+S1_MAP_THREAD_PROFILER_CALL( ThreadNotifySyncCancel, __itt_notify_sync_cancel );
+S1_MAP_THREAD_PROFILER_CALL( ThreadNotifySyncAcquired, __itt_notify_sync_acquired );
+S1_MAP_THREAD_PROFILER_CALL( ThreadNotifySyncReleasing, __itt_notify_sync_releasing );
 
 #endif
 

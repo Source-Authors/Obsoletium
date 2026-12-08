@@ -11,23 +11,25 @@
 #include "winlite.h"
 
 using LibraryHandle = HMODULE;
-	#define LoadLibraryHandle(libname) LoadLibrary(libname)
-	#define CloseLibraryHandle(handle) FreeLibrary(handle)
-	#define LookupInLibraryHandle(handle, fn) GetProcAddress(handle, fn)
+	// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+	// with system / SDK / other projects' names.
+	#define S1_LoadLibraryHandle(libname) LoadLibrary(libname)
+	#define S1_CloseLibraryHandle(handle) FreeLibrary(handle)
+	#define S1_LookupInLibraryHandle(handle, fn) GetProcAddress(handle, fn)
 #elif defined(POSIX)
 	#include <dlfcn.h>
 	using LibraryHandle = void *;
-	#define LoadLibraryHandle(libname) dlopen(libname, RTLD_NOW)
-	#define CloseLibraryHandle(handle) dlclose(handle)
-	#define LookupInLibraryHandle(handle, fn) dlsym(handle, fn)
+	#define S1_LoadLibraryHandle(libname) dlopen(libname, RTLD_NOW)
+	#define S1_CloseLibraryHandle(handle) dlclose(handle)
+	#define S1_LookupInLibraryHandle(handle, fn) dlsym(handle, fn)
 #else
 	#error "Please define your platform."
 #endif
 
 #if 1
-static inline void dbgdynfn(const char *, ...) {}
+static inline void S1_dbgdynfn(const char *, ...) {}
 #else
-#define dbgdynfn Msg
+#define S1_dbgdynfn Msg
 #endif
 
 // NOTE: This has to be the last file included!
@@ -54,8 +56,8 @@ public:
 
 		~CSharedLibraryItem()
 		{
-			dbgdynfn("CDynamicFunction: Closing library '%s' (%p)\n", m_name, static_cast<void *>(m_handle));
-			CloseLibraryHandle(m_handle);
+			S1_dbgdynfn("CDynamicFunction: Closing library '%s' (%p)\n", m_name, static_cast<void *>(m_handle));
+			S1_CloseLibraryHandle(m_handle);
 			delete[] m_name;
 			// dimhotepus: Don't delete m_next here - let the cache handle it
 		}
@@ -75,8 +77,8 @@ public:
 		CSharedLibraryItem *item = GetCacheItem(name);
 		if (item == nullptr)
 		{
-			LibraryHandle lib = LoadLibraryHandle(name);
-			dbgdynfn("CDynamicFunction: Loading library '%s' (%p)\n", name, static_cast<void *>(lib));
+			LibraryHandle lib = S1_LoadLibraryHandle(name);
+			S1_dbgdynfn("CDynamicFunction: Loading library '%s' (%p)\n", name, static_cast<void *>(lib));
 			if (lib == nullptr)
 				return nullptr;
 
@@ -157,8 +159,8 @@ void *VoidFnPtrLookup_Tier0(const char *libname, const char *fn, void *fallback)
 	void *retval = nullptr;
 	if (lib != nullptr)
 	{
-		retval = reinterpret_cast<void *>(LookupInLibraryHandle(lib, fn));
-		dbgdynfn("CDynamicFunction: Lookup of '%s' in '%s': %p\n", fn, libname, retval);
+		retval = reinterpret_cast<void *>(S1_LookupInLibraryHandle(lib, fn));
+		S1_dbgdynfn("CDynamicFunction: Lookup of '%s' in '%s': %p\n", fn, libname, retval);
 	}
 
 	if (retval == nullptr)

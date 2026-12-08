@@ -19,7 +19,9 @@
 // FIXME: We totally have a bad tier dependency here
 #include "inputsystem/InputEnums.h"
 
-#define VCR_RuntimeAssert(x)	VCR_RuntimeAssertFn(x, #x)
+// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+// with system / SDK / other projects' names.
+#define S1_VCR_RuntimeAssert(x)	VCR_RuntimeAssertFn(x, #x)
 #define PvAlloc malloc
 
 static IVCRHelpers	*g_pHelpers = nullptr;
@@ -83,7 +85,7 @@ static void VCR_Read(void *pDest, int size)
 	
 	g_CurFilePos += size;
 	
-	VCR_RuntimeAssert(g_CurFilePos <= g_FileLen);
+	S1_VCR_RuntimeAssert(g_CurFilePos <= g_FileLen);
 	
 	if(g_CurFilePos >= g_FileLen)
 	{
@@ -134,7 +136,7 @@ void OutputDebugStringFormat( const char *pMsg, ... )
 		// dimhotepus: Length comes from the file.  tempLen == 4096 wrote
 		// tempData[4096] (one past the end), a negative one was passed to
 		// fread / memset as a huge size_t.  Clamp to the buffer.
-		VCR_RuntimeAssert( tempLen >= 0 && tempLen < static_cast<int>( sizeof( tempData ) ) );
+		S1_VCR_RuntimeAssert( tempLen >= 0 && tempLen < static_cast<int>( sizeof( tempData ) ) );
 		if ( tempLen < 0 )
 			tempLen = 0;
 		if ( tempLen >= static_cast<int>( sizeof( tempData ) ) )
@@ -144,7 +146,7 @@ void OutputDebugStringFormat( const char *pMsg, ... )
 		fprintf( stderr, "FILE: " );
 		fprintf( stderr, "%s", tempData );
 
-		VCR_RuntimeAssert( memcmp( msg, tempData, len ) == 0 );
+		S1_VCR_RuntimeAssert( memcmp( msg, tempData, len ) == 0 );
 	}
 	else
 	{
@@ -195,7 +197,7 @@ static void VCR_Event(VCREvent type)
 	else
 	{
 		VCREvent currentEvent = VCR_ReadEvent();
-		VCR_RuntimeAssert( currentEvent == type );
+		S1_VCR_RuntimeAssert( currentEvent == type );
 	}
 }
 
@@ -310,13 +312,13 @@ static void VCR_SetEnabled(int bEnabled)
 {
 	if(bEnabled)
 	{
-		VCR_RuntimeAssert(g_OldVCRMode != (VCRMode_t)-1);
+		S1_VCR_RuntimeAssert(g_OldVCRMode != (VCRMode_t)-1);
 		g_VCRMode = g_OldVCRMode;
 		g_OldVCRMode = (VCRMode_t)-1;
 	}
 	else
 	{
-		VCR_RuntimeAssert(g_OldVCRMode == (VCRMode_t)-1);
+		S1_VCR_RuntimeAssert(g_OldVCRMode == (VCRMode_t)-1);
 		g_OldVCRMode = g_VCRMode;
 		g_VCRMode = VCR_Disabled;
 	}
@@ -346,8 +348,8 @@ static void VCR_SyncToken(char const *pToken)
 		VCR_Read(&len, 1);
 		VCR_Read(test, len);
 		
-		VCR_RuntimeAssert( len == (unsigned char)strlen(pToken) );
-		VCR_RuntimeAssert( memcmp(pToken, test, len) == 0 );
+		S1_VCR_RuntimeAssert( len == (unsigned char)strlen(pToken) );
+		S1_VCR_RuntimeAssert( memcmp(pToken, test, len) == 0 );
 	}
 }
 

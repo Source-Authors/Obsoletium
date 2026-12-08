@@ -22,7 +22,9 @@
 
 #define PvAlloc malloc
 
-#define VCR_RuntimeAssert(x)	VCR_RuntimeAssertFn(x, #x)
+// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+// with system / SDK / other projects' names.
+#define S1_VCR_RuntimeAssert(x)	VCR_RuntimeAssertFn(x, #x)
 
 static IVCRHelpers	*g_pHelpers = nullptr;
 
@@ -103,7 +105,7 @@ void VCR_Debug( const char *pMsg, ... )
 // and it wakes up that thread.
 // ------------------------------------------------------------------------------------------ //
 
-#define MAX_VCR_THREADS	512
+#define S1_MAX_VCR_THREADS	512
 class CVCRThreadInfo
 {
 public:
@@ -111,7 +113,7 @@ public:
 	HANDLE m_hWaitEvent;	// Used to get the signal that there is an event for this thread.
 	bool m_bEnabled;		// By default, this is true, but it can be set to false to temporarily disable a thread's VCR usage.
 };
-CVCRThreadInfo *g_pVCRThreads = nullptr;	// This gets allocated to MAX_VCR_THREADS size if we're doing any VCR recording or playback.
+CVCRThreadInfo *g_pVCRThreads = nullptr;	// This gets allocated to S1_MAX_VCR_THREADS size if we're doing any VCR recording or playback.
 int g_nVCRThreads = 0;
 
 // Used to avoid writing the thread ID into events that are for the main thread.
@@ -200,7 +202,7 @@ public:
 	}
 } g_VCRThreadSafeInitter;
 
-#define VCR_THREADSAFE CVCRThreadSafe vcrThreadSafe
+#define S1_VCR_THREADSAFE CVCRThreadSafe vcrThreadSafe
 
 
 
@@ -262,7 +264,7 @@ static void VCR_Read(void *pDest, size_t size)
 	
 	g_CurFilePos += size;
 	
-	VCR_RuntimeAssert(g_CurFilePos <= g_FileLen);
+	S1_VCR_RuntimeAssert(g_CurFilePos <= g_FileLen);
 	
 	if(g_CurFilePos >= g_FileLen)
 	{
@@ -368,7 +370,7 @@ static void VCR_Event(VCREvent type)
 	else
 	{
 		VCREvent currentEvent = VCR_ReadEvent();
-		VCR_RuntimeAssert( currentEvent == type );
+		S1_VCR_RuntimeAssert( currentEvent == type );
 	}
 }
 
@@ -422,7 +424,7 @@ static int VCR_Start( char const *pFilename, bool bRecord, IVCRHelpers *pHelpers
 		g_pVCRThreads = nullptr;
 		g_nVCRThreads = 0;
 	}
-	g_pVCRThreads = new CVCRThreadInfo[MAX_VCR_THREADS];
+	g_pVCRThreads = new CVCRThreadInfo[S1_MAX_VCR_THREADS];
 	g_pVCRThreads[0].m_ThreadID = GetCurrentThreadId();
 	g_pVCRThreads[0].m_hWaitEvent = CreateEvent( nullptr, false, false, nullptr );
 	g_pVCRThreads[0].m_bEnabled = true;
@@ -548,7 +550,7 @@ static void VCR_SyncToken(char const *pToken)
 
 	unsigned char len;
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_SyncToken);
 
 	if(g_VCRMode == VCR_Record)
@@ -568,8 +570,8 @@ static void VCR_SyncToken(char const *pToken)
 		VCR_Read(&len, 1);
 		VCR_Read(test, len);
 		
-		VCR_RuntimeAssert( len == (unsigned char)strlen(pToken) );
-		VCR_RuntimeAssert( memcmp(pToken, test, len) == 0 );
+		S1_VCR_RuntimeAssert( len == (unsigned char)strlen(pToken) );
+		S1_VCR_RuntimeAssert( memcmp(pToken, test, len) == 0 );
 	}
 }
 
@@ -580,7 +582,7 @@ static double VCR_Hook_Sys_FloatTime(double time)
 	if ( !IsVCRModeEnabledForThisThread() )
 		return time;
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_Sys_FloatTime);
 
 	if(g_VCRMode == VCR_Record)
@@ -609,7 +611,7 @@ static int VCR_Hook_PeekMessage(
 	if ( !IsVCRModeEnabledForThisThread() )
 		return PeekMessage((MSG*)msg, (HWND)hWnd, wMsgFilterMin, wMsgFilterMax, wRemoveMsg);
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 
 	if( g_VCRMode == VCR_Record )
 	{
@@ -650,7 +652,7 @@ void VCR_Hook_RecordGameMsg( const InputEvent_t& event )
 	if ( !IsVCRModeEnabledForThisThread() )
 		return;
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 
 	if ( g_VCRMode == VCR_Record )
 	{
@@ -672,7 +674,7 @@ void VCR_Hook_RecordEndGameMsg()
 	if ( !IsVCRModeEnabledForThisThread() )
 		return;
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 
 	if ( g_VCRMode == VCR_Record )
 	{
@@ -689,7 +691,7 @@ bool VCR_Hook_PlaybackGameMsg( InputEvent_t* pEvent )
 	if ( !IsVCRModeEnabledForThisThread() )
 		return false;
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 
 	if ( g_VCRMode == VCR_Playback )
 	{
@@ -720,7 +722,7 @@ static void VCR_Hook_GetCursorPos(struct tagPOINT *pt)
 		return;
 	}
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 
 	VCR_Event(VCREvent_GetCursorPos);
 
@@ -749,7 +751,7 @@ static void VCR_Hook_ScreenToClient(void *hWnd, struct tagPOINT *pt)
 		return;
 	}
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_ScreenToClient);
 
 	if(g_VCRMode == VCR_Playback)
@@ -776,7 +778,7 @@ static int VCR_Hook_recvfrom(socket_handle s, char *buf, int len, int flags, str
 		return recvfrom(s, buf, len, flags, from, fromlen);
 	}
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_recvfrom);
 
 	int ret;
@@ -845,7 +847,7 @@ static int VCR_Hook_recv(socket_handle s, char *buf, int len, int flags)
 		return recv( s, buf, len, flags );
 	}
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_recv);
 
 	int ret;
@@ -902,7 +904,7 @@ static int VCR_Hook_send(socket_handle s, const char *buf, int len, int flags)
 		return send( s, buf, len, flags );
 	}
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_send);
 
 	int ret;
@@ -943,7 +945,7 @@ static void VCR_Hook_Cmd_Exec(char **f)
 	if ( !IsVCRModeEnabledForThisThread() )
 		return;
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_Cmd_Exec);
 
 	if(g_VCRMode == VCR_Playback)
@@ -997,7 +999,7 @@ static char* VCR_Hook_GetCommandLine()
 	if ( !IsVCRModeEnabledForThisThread() )
 		return GetCommandLine();
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_CmdLine);
 
 	size_t len;
@@ -1031,7 +1033,7 @@ static long VCR_Hook_RegOpenKeyEx( void *hKey, const char *lpSubKey, unsigned lo
 	if ( !IsVCRModeEnabledForThisThread() )
 		return RegOpenKeyEx( (HKEY)hKey, lpSubKey, ulOptions, samDesired, (PHKEY)pHKey );
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_RegOpenKeyEx);
 
 	long ret;
@@ -1057,7 +1059,7 @@ static long VCR_Hook_RegSetValueEx(void *hKey, tchar const *lpValueName, unsigne
 	if ( !IsVCRModeEnabledForThisThread() )
 		return RegSetValueEx((HKEY)hKey, lpValueName, 0, dwType, lpData, cbData);
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_RegSetValueEx);
 
 	long ret;
@@ -1083,7 +1085,7 @@ static long VCR_Hook_RegQueryValueEx(void *hKey, tchar const *lpValueName, unsig
 	if ( !IsVCRModeEnabledForThisThread() )
 		return RegQueryValueEx((HKEY)hKey, lpValueName, lpReserved, lpType, lpData, lpcbData);
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_RegQueryValueEx);
 
 	// Doesn't support this being null right now (although it would be trivial to add support).
@@ -1133,7 +1135,7 @@ static long VCR_Hook_RegCreateKeyEx(void *hKey, char const *lpSubKey, unsigned l
 	if ( !IsVCRModeEnabledForThisThread() )
 		return RegCreateKeyEx((HKEY)hKey, lpSubKey, 0, lpClass, dwOptions, samDesired, (LPSECURITY_ATTRIBUTES)lpSecurityAttributes, (HKEY*)phkResult, lpdwDisposition);
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_RegCreateKeyEx);
 
 	long ret;
@@ -1162,7 +1164,7 @@ static void VCR_Hook_RegCloseKey(void *hKey)
 		return;
 	}
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event(VCREvent_RegCloseKey);
 
 	if(g_VCRMode == VCR_Playback)
@@ -1181,7 +1183,7 @@ int VCR_Hook_GetNumberOfConsoleInputEvents( void *hInput, unsigned long *pNumEve
 	if ( !IsVCRModeEnabledForThisThread() )
 		return GetNumberOfConsoleInputEvents( (HANDLE)hInput, pNumEvents );
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_GetNumberOfConsoleInputEvents );
 
 	char ret;
@@ -1211,7 +1213,7 @@ int	VCR_Hook_ReadConsoleInput( void *hInput, void *pRecs, int nMaxRecs, unsigned
 	if ( !IsVCRModeEnabledForThisThread() )
 		return ReadConsoleInput( (HANDLE)hInput, (INPUT_RECORD*)pRecs, nMaxRecs, pNumRead );
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_ReadConsoleInput );
 
 	char ret;
@@ -1261,7 +1263,7 @@ void VCR_Hook_LocalTime( struct tm *today )
 	if ( !IsVCRModeEnabledForThisThread() )
 		return;
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	
 	VCR_Event( VCREvent_LocalTime );
 	if ( g_VCRMode == VCR_Playback )
@@ -1290,7 +1292,7 @@ void VCR_Hook_Time( long *today )
 		return;
 	}
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	
 	VCR_Event( VCREvent_Time );
 	if ( g_VCRMode == VCR_Playback )
@@ -1312,7 +1314,7 @@ short VCR_Hook_GetKeyState( int nVirtKey )
 	if ( !IsVCRModeEnabledForThisThread() )
 		return ::GetKeyState( nVirtKey );
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_GetKeyState );
 
 	short ret;
@@ -1337,7 +1339,7 @@ void VCR_GenericRecord( const char *pEventName, const void *pData, int len )
 	if ( !IsVCRModeEnabledForThisThread() )
 		return;
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_Generic );
 
 	if ( g_VCRMode != VCR_Record )
@@ -1366,7 +1368,7 @@ int VCR_GenericPlaybackInternal( const char *pEventName, void *pOutData, int max
 	if ( !IsVCRModeEnabledForThisThread() || g_VCRMode != VCR_Playback )
 		Error( "VCR_Playback( %s ): not playing back a VCR file", pEventName );
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_Generic );
 
 	unsigned char nameLen;
@@ -1514,7 +1516,7 @@ void VCR_GenericRecordString( const char *pEventName, const char *pString )
 	if ( !IsVCRModeEnabledForThisThread() )
 		return;
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_GenericString );
 
 	if ( g_VCRMode != VCR_Record )
@@ -1532,7 +1534,7 @@ void VCR_GenericPlaybackString( const char *pEventName, const char *pString )
 	if ( !IsVCRModeEnabledForThisThread() || g_VCRMode != VCR_Playback )
 		Error( "VCR_GenericPlaybackString( %s ): not playing back a VCR file", pEventName );
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_GenericString );
 
 	ReadAndVerifyShortString( pEventName );
@@ -1614,14 +1616,14 @@ void* VCR_CreateThread(
 		Error( "VCR_CreateThread called outside main thread." );
 	}
 
-	if ( g_nVCRThreads >= MAX_VCR_THREADS )
+	if ( g_nVCRThreads >= S1_MAX_VCR_THREADS )
 	{
 		// This is easy to fix if we ever hit it.. just allow more threads.
-		Error( "VCR_CreateThread: g_nVCRThreads >= MAX_VCR_THREADS." );
+		Error( "VCR_CreateThread: g_nVCRThreads >= S1_MAX_VCR_THREADS." );
 	}
 
 	// Write out the VCR event saying this thread is being created.
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_CreateThread );
 
 	// Create the thread.
@@ -1678,7 +1680,7 @@ unsigned long VCR_WaitForSingleObject(
 		 ret = Wrap_WaitForSingleObject( handle, dwMilliseconds );
 	}
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_WaitForSingleObject );
 
 	char val = 1;
@@ -1748,7 +1750,7 @@ void VCR_EnterCriticalSection( void *pInputCS )
 		 Wrap_EnterCriticalSection( pCS );
 	}
 
-	VCR_THREADSAFE;
+	S1_VCR_THREADSAFE;
 	VCR_Event( VCREvent_EnterCriticalSection );
 
 	if ( g_VCRMode == VCR_Playback )

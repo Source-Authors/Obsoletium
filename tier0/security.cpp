@@ -27,8 +27,10 @@
 
 #ifdef REQUIRE_HARDWARE_KEY
 	// This is the previous key, which was compromised.
-	//#define VALVE_DESKEY_ID "uW"	// Identity Password, Uniquely identifies HL2 keys
-	#define VALVE_DESKEY_ID "u$"	// Identity Password, Uniquely identifies HL2 keys
+	//#define S1_VALVE_DESKEY_ID "uW"	// Identity Password, Uniquely identifies HL2 keys
+	// dimhotepus: File-local macros carry the S1_ prefix so they cannot clash
+	// with system / SDK / other projects' names.
+	#define S1_VALVE_DESKEY_ID "u$"	// Identity Password, Uniquely identifies HL2 keys
 
 	// Include the key's API:
 	#include "DESKey/algo.h"
@@ -43,7 +45,7 @@ MUST_CHECK_RETURN bool Plat_VerifyHardwareKey()
 #ifdef REQUIRE_HARDWARE_KEY
 		
 	// Ensure that a key with our ID exists:
-	if ( FindDK2( VALVE_DESKEY_ID, NULL ) )
+	if ( FindDK2( S1_VALVE_DESKEY_ID, NULL ) )
 		return true;
 
 	return false;
