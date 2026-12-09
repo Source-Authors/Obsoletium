@@ -115,8 +115,8 @@ public:
 		SetCommand( "increment" );
 		AddActionSignalTarget( this );
 
-		// dimhotepus: -9999.0f -> min.
-		m_flPreviousValue = std::numeric_limits<decltype(m_flPreviousValue)>::min();
+		// dimhotepus: -9999.0f -> lowest.
+		m_flPreviousValue = std::numeric_limits<decltype(m_flPreviousValue)>::lowest();
 
 		OnTick();
 	}

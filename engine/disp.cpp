@@ -103,7 +103,7 @@ inline CVertIndex CDispInfo::IndexToVert( int index ) const
 void CDispInfo::UpdateBoundingBox()
 {
 	m_BBoxMin.Init( std::numeric_limits<vec_t>::max(), std::numeric_limits<vec_t>::max(), std::numeric_limits<vec_t>::max() );
-	m_BBoxMax.Init( std::numeric_limits<vec_t>::min(), std::numeric_limits<vec_t>::min(), std::numeric_limits<vec_t>::min() );
+	m_BBoxMax.Init( std::numeric_limits<vec_t>::lowest(), std::numeric_limits<vec_t>::lowest(), std::numeric_limits<vec_t>::lowest() );
 
 	for( int i=0; i < NumVerts(); i++ )
 	{
