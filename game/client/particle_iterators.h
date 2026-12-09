@@ -129,7 +129,7 @@ inline CParticleRenderIterator::CParticleRenderIterator()
 	m_bBucketSort = false;
 
 	m_MinZ = std::numeric_limits<decltype(m_MinZ)>::max();
-	m_MaxZ = std::numeric_limits<decltype(m_MaxZ)>::min();
+	m_MaxZ = std::numeric_limits<decltype(m_MaxZ)>::lowest();
 	BitwiseClear(m_zCoords);
 	m_nZCoords = 0;
 
