@@ -123,7 +123,7 @@ static inline bool GetPortalScreenExtents( dareaportal_t *pPortal,
 	portalclip_t * RESTRICT clip, CPortalRect &portalRect , float *pReflectionWaterHeight )
 {
 	portalRect.left = portalRect.bottom = std::numeric_limits<decltype(portalRect.bottom)>::max();
-	portalRect.right = portalRect.top   = std::numeric_limits<decltype(portalRect.top)>::min();
+	portalRect.right = portalRect.top   = std::numeric_limits<decltype(portalRect.top)>::lowest();
 	bool bValidExtents = false;
 	
 	int nStartVerts = min( (int)pPortal->m_nClipPortalVerts, MAX_PORTAL_VERTS );
