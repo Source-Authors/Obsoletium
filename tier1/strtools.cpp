@@ -1115,7 +1115,8 @@ char *V_pretifymem( double value, int digitsafterdecimal /*= 2*/, bool usebinary
 	digitsafterdecimal = max( digitsafterdecimal, 0 );
 
 	// If it's basically integral, don't do any decimals
-	if ( abs( value - static_cast<double>( (intp)value ) ) < 0.00001 )
+	// dimhotepus: abs -> std::abs to use abs for double.
+	if ( std::abs( value - static_cast<double>( (intp)value ) ) < 0.00001 )
 	{
 		V_sprintf_safe( val, "%i%s", (int)value, suffix );
 	}
