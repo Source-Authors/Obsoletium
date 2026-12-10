@@ -435,7 +435,7 @@ void Plat_ExitProcess( int nCode )
 {
 	// We don't want global destructors in our process OR in any DLL to get executed.
 	// _exit() avoids calling global destructors in our module, but not in other DLLs.
-	// dimhotepus: Drop UB on gc.
+	// dimhotepus: Drop UB on gc + do not crash and write minidump.
 	// const char *pchCmdLineA = Plat_GetCommandLineA();
 	// if ( nCode || ( strstr( pchCmdLineA, "gc.exe" ) && strstr( pchCmdLineA, "gc.dll" ) && strstr( pchCmdLineA, "-gc" ) ) )
 	// {
