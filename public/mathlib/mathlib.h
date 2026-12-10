@@ -484,8 +484,6 @@ template<class T>
 
 // return the smallest power of two >= x.
 // returns 0 if x == 0 or x > 0x80000000 (ie numbers that would be negative if x was signed)
-// NOTE: the old code took an int, and if you pass in an int of 0x80000000 casted to a uint,
-//       you'll get 0x80000000, which is correct for uints, instead of 0, which was correct for ints
 [[nodiscard]] FORCEINLINE constexpr uint XM_CALLCONV SmallestPowerOfTwoGreaterOrEqual( uint x )
 {
 	x -= 1;
@@ -497,25 +495,15 @@ template<class T>
 	return x + 1;
 }
 
-// return the smallest power of two >= x.
-// returns 0 if x == 0 or x > 0x80000000 (ie numbers that would be negative if x was signed)
-// NOTE: the old code took an int, and if you pass in an int of 0x80000000 casted to a uint,
-//       you'll get 0x80000000, which is correct for uints, instead of 0, which was correct for ints
+// dimhotepus: Bit math on the unsigned value, signed x - 1 / x + 1 overflowed (UB) at INT_MIN /
+// INT_MAX. Same result as the original uint-only function called with static_cast<uint>( x ).
 [[nodiscard]] FORCEINLINE constexpr uint XM_CALLCONV SmallestPowerOfTwoGreaterOrEqual( int x )
 {
-	x -= 1;
-	x |= x >> 1;
-	x |= x >> 2;
-	x |= x >> 4;
-	x |= x >> 8;
-	x |= x >> 16;
-	return x + 1;
+	return SmallestPowerOfTwoGreaterOrEqual( static_cast< uint >( x ) );
 }
 
 // return the smallest power of two >= x.
 // returns 0 if x == 0 or x > 0x8000000000000000 (ie numbers that would be negative if x was signed)
-// NOTE: the old code took an int, and if you pass in an int of 0x8000000000000000 casted to a uint64,
-//       you'll get 0x8000000000000000, which is correct for uints, instead of 0, which was correct for ints
 [[nodiscard]] FORCEINLINE constexpr uint64 XM_CALLCONV SmallestPowerOfTwoGreaterOrEqual( uint64 x )
 {
 	x -= 1;
@@ -528,20 +516,10 @@ template<class T>
 	return x + 1;
 }
 
-// return the smallest power of two >= x.
-// returns 0 if x == 0 or x > 0x8000000000000000 (ie numbers that would be negative if x was signed)
-// NOTE: the old code took an int, and if you pass in an int of 0x8000000000000000 casted to a uint64,
-//       you'll get 0x8000000000000000, which is correct for uints, instead of 0, which was correct for ints
+// dimhotepus: See int overload. Note 0x8000000000000000 does not fit int64 (wraps to INT64_MIN).
 [[nodiscard]] FORCEINLINE constexpr int64 XM_CALLCONV SmallestPowerOfTwoGreaterOrEqual( int64 x )
 {
-	x -= 1;
-	x |= x >> 1;
-	x |= x >> 2;
-	x |= x >> 4;
-	x |= x >> 8;
-	x |= x >> 16;
-	x |= x >> 32; //-V112
-	return x + 1;
+	return static_cast< int64 >( SmallestPowerOfTwoGreaterOrEqual( static_cast< uint64 >( x ) ) );
 }
 
 // return the largest power of two <= x. Will return 0 if passed 0
@@ -550,16 +528,13 @@ template<class T>
 	if ( x >= 0x80000000 ) //-V112
 		return 0x80000000; //-V112
 
-	return SmallestPowerOfTwoGreaterOrEqual( x + 1 ) >> 1;
+	return SmallestPowerOfTwoGreaterOrEqual( x + 1 ) >> 1; // x + 1 <= 0x80000000, no wrap
 }
 
-// return the largest power of two <= x. Will return 0 if passed 0
+// dimhotepus: Signed x + 1 overflowed (UB) for x == INT_MAX. Delegate to the unsigned version.
 [[nodiscard]] FORCEINLINE constexpr uint XM_CALLCONV LargestPowerOfTwoLessThanOrEqual( int x )
 {
-	if ( static_cast<uint>( x ) >= 0x80000000 ) //-V112
-		return 0x80000000; //-V112
-
-	return SmallestPowerOfTwoGreaterOrEqual( x + 1 ) >> 1;
+	return LargestPowerOfTwoLessThanOrEqual( static_cast< uint >( x ) );
 }
 
 // return the largest power of two <= x. Will return 0 if passed 0
@@ -571,13 +546,10 @@ template<class T>
 	return SmallestPowerOfTwoGreaterOrEqual( x + 1 ) >> 1;
 }
 
-// return the largest power of two <= x. Will return 0 if passed 0
+// dimhotepus: Signed x + 1 overflowed (UB) for x == INT64_MAX. Delegate to the unsigned version.
 [[nodiscard]] FORCEINLINE constexpr int64 XM_CALLCONV LargestPowerOfTwoLessThanOrEqual( int64 x )
 {
-	if ( static_cast<uint64>( x ) >= 0x8000000000000000 )
-		return 0x8000000000000000;
-
-	return SmallestPowerOfTwoGreaterOrEqual( x + 1 ) >> 1;
+	return static_cast< int64 >( LargestPowerOfTwoLessThanOrEqual( static_cast< uint64 >( x ) ) );
 }
 
 // Math routines for optimizing division
