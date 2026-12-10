@@ -83,7 +83,7 @@ bool UniqueIdFromString( UniqueId_t *pDest, IN_CAP(nMaxLen) const char *pBuf, in
 		--nMaxLen;
 	}
 
-	pTemp[ nMaxLen ] = '\0';
+	pTemp[ nMaxLen + 1 ] = '\0';
 
 	while( *pTemp && V_isspace( *pTemp ) )
 	{
