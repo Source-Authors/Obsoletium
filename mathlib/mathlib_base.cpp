@@ -1513,6 +1513,10 @@ bool XM_CALLCONV SolveInverseQuadraticMonotonic( float x1, float y1, float x2, f
 	// this code is not fast. what it does is when the curve would be non-monotonic, slowly shifts
 	// the center point closer to the linear line between the endpoints. Should anyone need htis
 	// function to be actually fast, it would be fairly easy to change it to be so.
+	// dimhotepus: The 21st pass is a real fix. At blend 1.0 the middle point is exactly on the line
+	// through the endpoints, so the fit is linear and monotonic. With Valve's 20 passes, if every
+	// blend failed, the function returned true with the 0.95 coefficients, which may not be monotonic.
+	// That breaks the function's own promise.
 	for(int factor=0;factor<=100.0;factor+=5)
 	{
 		const float blend_to_linear_factor = factor/100.f;
