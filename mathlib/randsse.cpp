@@ -50,6 +50,7 @@ struct SIMDRandStreamContext
 			seed = GetNextStepSeed( seed );
 
 			float r4 = GetStepRand( seed );
+			seed = GetNextStepSeed( seed );
 
 			r = DirectX::XMVectorSet( r1, r2, r3, r4 );
 		}
