@@ -321,7 +321,7 @@ extern bool s_bMathlibInitialized;
 constexpr inline Vector vec3_origin{0, 0, 0, 0};
 constexpr inline QAngle vec3_angle{0, 0, 0, 0};
 constexpr inline Vector vec3_invalid{FLT_MAX, FLT_MAX, FLT_MAX, FLT_MAX};
-constexpr inline Quaternion quat_identity{0, 0, 0, 0, 0};
+constexpr inline Quaternion quat_identity{0, 0, 0, 1, 0};
 
 constexpr inline int nanmask = 255 << 23;
 
