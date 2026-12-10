@@ -581,7 +581,9 @@ int V_atoi( IN_Z const char *str )
 float V_atof (IN_Z const char *str)
 {
 	AssertValidStringPtr( str );
-	float           val;
+	// dimhotepus: Do not change to float as we lost precision then.
+	// Must match strtof as original code does.
+	double          val;
 	int             sign;
 	int             c;
 	int             decimal, total;
@@ -625,7 +627,7 @@ float V_atof (IN_Z const char *str)
 			else if (c >= 'A' && c <= 'F')
 				val = (val*16) + static_cast<float>( c - 'A' + 10 );
 			else
-				return val*static_cast<float>(sign);
+				return static_cast<float>(val * sign);
 		}
 	}
 
@@ -672,17 +674,17 @@ float V_atof (IN_Z const char *str)
 	if ( exponent != 0 )
 	{
 		// dimhotepus: Safe to cast as exponent within float range.
-		val *= powf( 10.0f, static_cast<float>(exponent) );
+		val *= pow( 10.0, exponent );
 	}
 	if (decimal == -1)
-		return val*static_cast<float>(sign);
+		return static_cast<float>(val * sign);
 	while (total > decimal)
 	{
 		val /= 10;
 		total--;
 	}
 
-	return val*static_cast<float>(sign);
+	return static_cast<float>(val * sign);
 }
 
 //-----------------------------------------------------------------------------
