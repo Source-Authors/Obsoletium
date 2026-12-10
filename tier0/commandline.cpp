@@ -613,12 +613,57 @@ void CCommandLine::SetParm( int nIndex, char const *pParm )
 namespace
 {
 
-[[nodiscard]] bool CanBeCommandArg( const char value )
+[[nodiscard]] constexpr bool CanBeCommandArg( const char value )
 {
 	return value == '-' || value == '+';
 }
 
+[[nodiscard]] constexpr bool IsAsciiDigit( const char c )
+{
+	return c >= '0' && c <= '9';
 }
+
+// dimhotepus: True only if the whole token is a plain decimal number with an
+// optional sign: "-16", "+5", "-1.5", "-.5", "-2e3".  "-16bpp", "-1x", "-inf",
+// "-nan", "-0x10" are not.  Locale-independent, unlike strtod.
+[[nodiscard]] bool IsSignedDecimalNumber( const char *p )
+{
+	if ( *p == '-' || *p == '+' )
+		++p;
+
+	bool hasDigits = false;
+	while ( IsAsciiDigit( *p ) ) { ++p; hasDigits = true; }
+
+	if ( *p == '.' )
+	{
+		++p;
+		while ( IsAsciiDigit( *p ) ) { ++p; hasDigits = true; }
+	}
+
+	if ( !hasDigits )
+		return false;
+
+	if ( *p == 'e' || *p == 'E' )
+	{
+		++p;
+		if ( *p == '-' || *p == '+' )
+			++p;
+		if ( !IsAsciiDigit( *p ) )
+			return false;
+		while ( IsAsciiDigit( *p ) ) ++p;
+	}
+
+	return *p == '\0';
+}
+
+// Probably another cmdline parameter instead of a valid arg if it starts with
+// '+' or '-', unless the whole token is a signed number ("-16", not "-16bpp").
+[[nodiscard]] bool IsParmValue( const char *arg )
+{
+	return !CanBeCommandArg( arg[0] ) || IsSignedDecimalNumber( arg );
+}
+
+}  // namespace
 
 //-----------------------------------------------------------------------------
 // Returns the argument after the one specified, or the default if not found
@@ -629,16 +674,9 @@ const char *CCommandLine::ParmValue( const char *psz, const char *pDefaultVal ) 
 	if ( nIndex == 0 || nIndex == m_nParmCount - 1 )
 		return pDefaultVal;
 
-	// Probably another cmdline parameter instead of a valid arg if it starts with '+' or '-'
-	if ( CanBeCommandArg( m_ppParms[nIndex + 1][0] ) )
-	{
-		// dimhotepus: Allow negative numbers: "-5", "-1.5" should be valid values if they follow a parameter
-		if ( !isdigit( static_cast< unsigned char >( m_ppParms[nIndex + 1][1] ) ) )
-		{
-			return pDefaultVal;
-		}
-	}
-	return m_ppParms[nIndex + 1];
+	const char *arg = m_ppParms[nIndex + 1];
+	// dimhotepus: Use parm value detection which support negative numbers now.
+	return IsParmValue( arg ) ? arg : pDefaultVal;
 }
 
 int CCommandLine::ParmValue( const char *psz, int nDefaultVal ) const
@@ -647,17 +685,13 @@ int CCommandLine::ParmValue( const char *psz, int nDefaultVal ) const
 	if ( nIndex == 0 || nIndex == m_nParmCount - 1 )
 		return nDefaultVal;
 
-	// Probably another cmdline parameter instead of a valid arg if it starts with '+' or '-'
-	if ( CanBeCommandArg( m_ppParms[nIndex + 1][0] ) )
-	{
-		// dimhotepus: Allow negative numbers: "-5", "-1.5" should be valid values if they follow a parameter
-		if ( !isdigit( static_cast< unsigned char >( m_ppParms[nIndex + 1][1] ) ) )
-		{
-			return nDefaultVal;
-		}
-	}
+	const char *arg = m_ppParms[nIndex + 1];
+	// dimhotepus: Use parm value detection which support negative numbers now.
+	if ( !IsParmValue( arg ) )
+		return nDefaultVal;
+
 	// dimhotepus: atoi -> strtol with clamping, atoi overflow is UB.
-	const long value = strtol( m_ppParms[nIndex + 1], nullptr, 10 );
+	const long value = strtol( arg, nullptr, 10 );
 	if ( value > INT_MAX )
 		return INT_MAX;
 	if ( value < INT_MIN )
@@ -671,33 +705,22 @@ float CCommandLine::ParmValue( const char *psz, float flDefaultVal ) const
 	if ( nIndex == 0 || nIndex == m_nParmCount - 1 )
 		return flDefaultVal;
 
-	// Probably another cmdline parameter instead of a valid arg if it starts with '+' or '-'
-	if ( CanBeCommandArg( m_ppParms[nIndex + 1][0] ) )
-	{
-		// dimhotepus: Allow negative numbers: "-5", "-1.5" should be valid values if they follow a parameter
-		if ( !isdigit( static_cast< unsigned char >( m_ppParms[nIndex + 1][1] ) ) )
-		{
-			return flDefaultVal;
-		}
-	}
+	const char *arg = m_ppParms[nIndex + 1];
+	// dimhotepus: Use parm value detection which support negative numbers now.
+	if ( !IsParmValue( arg ) )
+		return flDefaultVal;
+
 	// dimhotepus: atof -> strtof
-	return strtof( m_ppParms[nIndex + 1], nullptr );
+	return strtof( arg, nullptr );
 }
 
 const char *CCommandLine::ParmValueByIndex( int nIndex, const char *pDefaultVal ) const
 {
-	// dimhotepus: Fixed bounds checking - must validate both nIndex and nIndex+1
-	if ( nIndex < 0 || nIndex >= m_nParmCount - 1 )
+	// dimhotepus: Also reject out-of-range indices.
+	if ( nIndex <= 0 || nIndex >= m_nParmCount - 1 )
 		return pDefaultVal;
 
-	// Probably another cmdline parameter instead of a valid arg if it starts with '+' or '-'
-	if ( CanBeCommandArg( m_ppParms[nIndex + 1][0] ) )
-	{
-		// dimhotepus: Allow negative numbers: "-5", "-1.5" should be valid values if they follow a parameter
-		if ( !isdigit( static_cast< unsigned char >( m_ppParms[nIndex + 1][1] ) ) )
-		{
-			return pDefaultVal;
-		}
-	}
-	return m_ppParms[nIndex + 1];
+	const char *arg = m_ppParms[nIndex + 1];
+	// dimhotepus: Use parm value detection which support negative numbers now.
+	return IsParmValue( arg ) ? arg : pDefaultVal;
 }
