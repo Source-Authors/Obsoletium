@@ -2069,69 +2069,53 @@ FORCEINLINE unsigned int * XM_CALLCONV PackNormal_SHORT2( const float *pNormal, 
 }
 
 // Unpacks a UBYTE4 normal (for a tangent, the result's fourth component receives the binormal 'sign')
-FORCEINLINE float * XM_CALLCONV UnpackNormal_UBYTE4( const unsigned int *pPackedNormal, float *pNormal, bool bIsTangent = false )
+// dimhotepus: No zero-vector special case. 0xC0C0 is the encoding of +Z (PackNormal_UBYTE4( 0, 0, 1 )),
+// and the zero vector packs to the same bits, so it cannot be told apart and decodes as +Z, like Valve.
+FORCEINLINE float *XM_CALLCONV UnpackNormal_UBYTE4( const unsigned int *pPackedNormal, float *pNormal, bool bIsTangent = false )
 {
-	unsigned int packedVal = *pPackedNormal;
-
-	// Isolate relevant 16-bit block via architecture-neutral masking
-	unsigned int activeBits = ( bIsTangent ) ? ( packedVal & 0xFFFF0000 ) : ( packedVal & 0x0000FFFF );
-	unsigned int zeroMask   = ( bIsTangent ) ? 0xC0C00000 : 0x0000C0C0;
-
-	// Highly predictable branch: compiler structures this cleanly across x86/ARM
-	if ( activeBits == zeroMask )
-	{
-		pNormal[0] = 0.0f;
-		pNormal[1] = 0.0f;
-		pNormal[2] = 0.0f;
-		if ( bIsTangent )
-		{
-			unsigned char cY = static_cast<unsigned char>(packedVal >> 24);
-			float tSignBit = ( cY - 128.0f ) < 0 ? 1.0f : 0.0f;
-			pNormal[3] = -( 2.0f * tSignBit - 1.0f );
-		}
-		return pNormal;
-	}
+	const unsigned int packedVal = *pPackedNormal;
 
 	unsigned char cX, cY;
 	if ( bIsTangent )
 	{
-		cX = static_cast<unsigned char>(packedVal >> 16);
-		cY = static_cast<unsigned char>(packedVal >> 24);
+		cX = static_cast< unsigned char >( packedVal >> 16 ); // Unpack Z
+		cY = static_cast< unsigned char >( packedVal >> 24 ); // Unpack W
 	}
 	else
 	{
-		cX = static_cast<unsigned char>(packedVal >>  0);
-		cY = static_cast<unsigned char>(packedVal >>  8);
+		cX = static_cast< unsigned char >( packedVal >> 0 ); // Unpack X
+		cY = static_cast< unsigned char >( packedVal >> 8 ); // Unpack Y
 	}
 
 	float x = cX - 128.0f;
 	float y = cY - 128.0f;
 	float z;
 
-	float zSignBit = x < 0 ? 1.0f : 0.0f;
+	float zSignBit = x < 0 ? 1.0f : 0.0f; // z and t negative bits (like slt asm instruction)
 	float tSignBit = y < 0 ? 1.0f : 0.0f;
-	float zSign    = -( 2.0f * zSignBit - 1.0f );
-	float tSign    = -( 2.0f * tSignBit - 1.0f );
+	float zSign = -( 2.0f * zSignBit - 1.0f ); // z and t signs
+	float tSign = -( 2.0f * tSignBit - 1.0f );
 
-	x = x * zSign - zSignBit;
+	x = x * zSign - zSignBit; // 0..127
 	y = y * tSign - tSignBit;
-	x = x - 64.0f;
+	x = x - 64.0f; // -64..63
 	y = y - 64.0f;
 
-	float xSignBit = x < 0 ? 1.0f : 0.0f;
+	float xSignBit = x < 0 ? 1.0f : 0.0f; // x and y negative bits (like slt asm instruction)
 	float ySignBit = y < 0 ? 1.0f : 0.0f;
-	float xSign    = -( 2.0f * xSignBit - 1.0f );
-	float ySign    = -( 2.0f * ySignBit - 1.0f );
+	float xSign = -( 2.0f * xSignBit - 1.0f ); // x and y signs
+	float ySign = -( 2.0f * ySignBit - 1.0f );
 
-	x = ( x * xSign - xSignBit ) / 63.0f;
+	x = ( x * xSign - xSignBit ) / 63.0f; // 0..1 range
 	y = ( y * ySign - ySignBit ) / 63.0f;
 	z = 1.0f - x - y;
 
-	// Safe Math: Safeguarded loop ensures 1.0f / sqrtf won't produce an FPU fault
-	float oolen	 = 1.0f / sqrtf( x * x + y * y + z * z );
-	x			*= oolen * xSign;
-	y			*= oolen * ySign;
-	z			*= oolen * zSign;
+	// x, y in [0, 1] and z = 1 - x - y, so x^2 + y^2 + z^2 >= 1/3 for every input (minimum at
+	// x = y = z = 1/3, verified over all 65536 encodings): no division by zero is possible here.
+	float oolen = 1.0f / sqrtf( x * x + y * y + z * z ); // Normalize and
+	x *= oolen * xSign;                                  // Recover signs
+	y *= oolen * ySign;
+	z *= oolen * zSign;
 
 	pNormal[0] = x;
 	pNormal[1] = y;
@@ -2156,50 +2140,57 @@ FORCEINLINE float * XM_CALLCONV UnpackNormal_UBYTE4( const unsigned int *pPacked
 // bIsTangent is used to specify which WORD of the output to store the data
 // The expected usage is to call once with the normal and once with
 // the tangent and binormal sign flag, bitwise OR'ing the returned DWORDs
-FORCEINLINE unsigned int * XM_CALLCONV PackNormal_UBYTE4( float nx, float ny, float nz, unsigned int *pPackedNormal, bool bIsTangent = false, float binormalSign = +1.0f )
+FORCEINLINE unsigned int *XM_CALLCONV PackNormal_UBYTE4( float nx, float ny, float nz, unsigned int *pPackedNormal, bool bIsTangent = false, float binormalSign = +1.0f )
 {
-	float xSign = nx < 0.0f ? -1.0f : 1.0f;
+	float xSign = nx < 0.0f ? -1.0f : 1.0f; // -1 or 1 sign
 	float ySign = ny < 0.0f ? -1.0f : 1.0f;
 	float zSign = nz < 0.0f ? -1.0f : 1.0f;
 	float tSign = binormalSign;
 	Assert( ( binormalSign == +1.0f ) || ( binormalSign == -1.0f ) );
 
-	float xSignBit = 0.5f * ( 1.0f - xSign );
-	float ySignBit = 0.5f * ( 1.0f - ySign );
+	float xSignBit = 0.5f * ( 1.0f - xSign ); // [-1,+1] -> [1,0]
+	float ySignBit = 0.5f * ( 1.0f - ySign ); // 1 is negative bit (like slt instruction)
 	float zSignBit = 0.5f * ( 1.0f - zSign );
-	float tSignBit = 0.5f * ( 1.0f - binormalSign );		
+	float tSignBit = 0.5f * ( 1.0f - binormalSign );
 
-	float absX = xSign * nx;
+	float absX = xSign * nx; // 0..1 range (abs)
 	float absY = ySign * ny;
 	float absZ = zSign * nz;
 
-	float sum = absX + absY + absZ;
-	
-	// Math Guard: Branchless calculation mapping to 0.0f if sum is near 0
-	float invSum = ( sum > 1e-6f ) ? ( 1.0f / sum ) : 0.0f;
-	float xbits = absX * invSum;
-	float ybits = absY * invSum;
+	// dimhotepus: Valve divided by the sum unguarded, so the zero vector gave 0/0 = NaN and an
+	// undefined float -> unsigned char cast. Guard only sum == 0 and keep the division (not
+	// x * (1/sum)) so every nonzero input packs bit-identically to the original. The zero vector
+	// packs as 0xC0C0, the same code as +Z (the encoding has no zero).
+	const float sum = absX + absY + absZ;
 
-	xbits *= 63.0f;
+	// NaN in any component makes sum NaN; inf makes abs / sum = inf / inf = NaN. Either way the
+	// float -> unsigned char casts below would be undefined.
+	Assert( std::isfinite( sum ) );
+
+	float xbits = sum > 0.0f ? absX / sum : 0.0f; // Project onto x+y+z=1 plane
+	float ybits = sum > 0.0f ? absY / sum : 0.0f;
+
+	xbits *= 63.0f; // 0..63
 	ybits *= 63.0f;
 
-	xbits  = xbits * xSign - xSignBit;
-	ybits  = ybits * ySign - ySignBit;
-	xbits += 64.0f;
+	xbits = xbits * xSign - xSignBit; // -64..63 range
+	ybits = ybits * ySign - ySignBit;
+	xbits += 64.0f; // 0..127 range
 	ybits += 64.0f;
 
-	xbits  = xbits * zSign - zSignBit;
-	ybits  = ybits * tSign - tSignBit;
+	xbits = xbits * zSign - zSignBit; // Negate based on z and t
+	ybits = ybits * tSign - tSignBit; // -128..127 range
 
-	xbits += 128.0f;
+	xbits += 128.0f; // 0..255 range
 	ybits += 128.0f;
 
-	auto cX = static_cast<unsigned char>(xbits);
-	auto cY = static_cast<unsigned char>(ybits);
+	const auto cX = static_cast< unsigned char >( xbits );
+	const auto cY = static_cast< unsigned char >( ybits );
 
-	// Architecture-neutral bit manipulation
-	unsigned int packed = ( bIsTangent ) ? ((cX << 16) | (cY << 24)) : ((cX <<  0) | (cY <<  8));
-	*pPackedNormal = packed;
+	if ( !bIsTangent )
+		*pPackedNormal = ( cX << 0 ) | ( cY << 8 ); // xy for normal
+	else
+		*pPackedNormal = ( cX << 16 ) | ( cY << 24 ); // zw for tangent
 
 	return pPackedNormal;
 }
