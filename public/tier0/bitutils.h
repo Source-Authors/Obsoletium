@@ -133,6 +133,9 @@ template <typename T, std::enable_if_t<
   std::is_enum_v<std::remove_cv_t<T>>,
   int> = 0>
 [[nodiscard]] constexpr inline bool IsPowerOfTwo(T value) noexcept {
+  // dimhotepus: Detect behavior change. IsPowerOfTwo(0) was true, become false.
+  assert(value != T{});
+
   if constexpr (std::is_enum_v<std::remove_cv_t<T>>) {
     using U = std::underlying_type_t<std::remove_cv_t<T>>;
     const U n = static_cast<U>(value);
