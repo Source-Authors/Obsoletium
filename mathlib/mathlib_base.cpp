@@ -365,7 +365,7 @@ bool XM_CALLCONV MatricesAreEqual( const matrix3x4_t &src1, const matrix3x4_t &s
 
 	for ( int i = 0; i < 3; ++i )
 	{
-		if ( !DirectX::XMVector3NearEqual
+		if ( !DirectX::XMVector4NearEqual
 			(
 				DirectX::XMLoadFloat4( src1.XmBase() + i ),
 				DirectX::XMLoadFloat4( src2.XmBase() + i ),
