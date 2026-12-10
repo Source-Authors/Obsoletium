@@ -1259,7 +1259,8 @@ void CUtlVector<T, A>::Sort( int (__cdecl *pfnCompare)(const T *, const T *) )
 
 	if constexpr ( IsContiguous )
 	{
-		std::sort( begin(), end(), [=](const T& a, const T&b) { return pfnCompare(&a, &b) < 0; } );
+		// dimhotepus: qsort tolerates comparators that never return 0; std::sort does not (UB, OOB reads in libstdc++).
+		qsort( Base(), Count(), sizeof( T ), (int( __cdecl * )( const void *, const void * ))pfnCompare );
 	}
 	else
 	{
