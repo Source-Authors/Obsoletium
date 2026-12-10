@@ -442,9 +442,9 @@ void V_strcpy_safe( OUT_Z_ARRAY char (&pDest)[maxLenInChars], IN_Z const char *p
 
 // dimhotepus: V_wcsdup on stack.
 #define V_wcsdup_stack( src, name ) \
-  const intp V_wcsdup_stack_len_{V_wcslen(src) + 1};     \
-  char *name{stackallocT(wchar_t, V_wcsdup_stack_len_)}; \
-  V_wcsncpy( name, src, V_wcsdup_stack_len_ )
+  const intp V_wcsdup_stack_##name##_len_{V_wcslen(src) + 1}; \
+  wchar_t *name{stackallocT(wchar_t, V_wcsdup_stack_##name##_len_)}; \
+  V_wcsncpy( name, src, V_wcsdup_stack_##name##_len_ * static_cast<intp>(sizeof(wchar_t)) )
 
 void V_wcsncpy( OUT_Z_BYTECAP(maxLenInBytes) wchar_t *pDest, IN_Z wchar_t const *pSrc, intp maxLenInBytes );
 template <intp maxLenInChars>
