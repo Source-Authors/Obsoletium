@@ -2657,17 +2657,18 @@ FORCEINLINE DirectX::XMVECTOR XM_CALLCONV VectorNormalize( DirectX::XMVECTOR& va
 {
 	DirectX::XMVECTOR len = DirectX::XMVector3Length( val );
 
-	constexpr DirectX::XMVECTORF32 epsilon = { { { 1.0e-10f, 1.0e-10f, 1.0e-10f, 1.0e-10f } } };
+	// dimhotepus: FLT_EPSILON added to the radius like Valve's _VectorNormalize (x64 and all
+	// debug builds), so near-zero vectors shrink toward zero instead of becoming unit length in a
+	// random direction. 1e-10 differed from every shipped PC path.
+	constexpr DirectX::XMVECTORF32 epsilon = { { { FLT_EPSILON, FLT_EPSILON, FLT_EPSILON, FLT_EPSILON } } };
 
 	// Prevent division on zero.
-	DirectX::XMVECTOR den = DirectX::XMVectorDivide
-	(
-		DirectX::g_XMOne,
-		DirectX::XMVectorAdd( len, epsilon )
-	);
+	DirectX::XMVECTOR den = DirectX::XMVectorDivide(
+	DirectX::g_XMOne,
+	DirectX::XMVectorAdd( len, epsilon ) );
 
 	val = DirectX::XMVectorMultiply( val, den );
-	
+
 	return len;
 }
 
