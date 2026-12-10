@@ -711,7 +711,8 @@ inline const Vector2D& Vector::AsVector2D() const
 
 inline bool Vector::IsValid() const
 {
-	return !DirectX::XMVector3IsNaN( DirectX::XMLoadFloat3( XmBase() ) );
+	const auto vec = DirectX::XMLoadFloat3( XmBase() );
+	return !DirectX::XMVector3IsNaN( vec ) && !DirectX::XMVector3IsInfinite( vec );
 }
 
 //-----------------------------------------------------------------------------
@@ -1991,7 +1992,8 @@ inline Quaternion::Quaternion(RadianEuler const &angle) //-V730
 
 inline bool Quaternion::IsValid() const
 {
-	return !DirectX::XMVector4IsNaN( DirectX::XMLoadFloat4( XmBase() ) );
+	const auto quat = DirectX::XMLoadFloat4( XmBase() );
+	return !DirectX::XMVector4IsNaN( quat ) && !DirectX::XMVector4IsInfinite( quat );
 }
 
 inline void Quaternion::Invalidate()
@@ -2030,7 +2032,8 @@ inline void XM_CALLCONV VectorScale( RadianEuler const& src, float b, RadianEule
 
 inline bool RadianEuler::IsValid() const
 {
-	return !DirectX::XMVector3IsNaN( DirectX::XMLoadFloat3( XmBase() ) );
+	const auto re = DirectX::XMLoadFloat3( XmBase() );
+	return !DirectX::XMVector3IsNaN( re ) && !DirectX::XMVector3IsInfinite( re );
 }
 
 inline void RadianEuler::Invalidate()
@@ -2358,7 +2361,8 @@ inline vec_t const* QAngle::Base() const
 //-----------------------------------------------------------------------------
 inline bool QAngle::IsValid() const
 {
-	return !DirectX::XMVector3IsNaN( DirectX::XMLoadFloat3( XmBase() ) );
+	const auto qa = DirectX::XMLoadFloat3( XmBase() );
+	return !DirectX::XMVector3IsNaN( qa ) && !DirectX::XMVector3IsInfinite( qa );
 }
 
 //-----------------------------------------------------------------------------

@@ -334,7 +334,8 @@ inline vec_t const* Vector2D::Base() const
 
 inline bool Vector2D::IsValid() const
 {
-	return !DirectX::XMVector2IsNaN( DirectX::XMLoadFloat2( XmBase() ) );
+	const auto vec = DirectX::XMLoadFloat2( XmBase() );
+	return !DirectX::XMVector2IsNaN( vec ) && !DirectX::XMVector2IsInfinite( vec );
 }
 
 //-----------------------------------------------------------------------------

@@ -400,7 +400,8 @@ inline vec_t const* Vector4D::Base() const
 
 inline bool Vector4D::IsValid() const
 {
-	return !DirectX::XMVector4IsNaN( DirectX::XMLoadFloat4( XmBase() ) );
+	const auto vec = DirectX::XMLoadFloat4( XmBase() );
+	return !DirectX::XMVector4IsNaN( vec ) && !DirectX::XMVector4IsInfinite( vec );
 }
 
 //-----------------------------------------------------------------------------
