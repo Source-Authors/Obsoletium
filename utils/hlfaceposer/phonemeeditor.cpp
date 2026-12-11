@@ -415,7 +415,7 @@ void PhonemeEditor::SetupPhonemeEditorColors( void )
 			int bgavg = ( bgr + bgg + bgb ) / 3;
 
 			// Bias toward bg color
-			avg += ( bgavg - avg ) * 5 / 2;
+			avg += ( bgavg - avg ) * 2 / 5;
 
 			p->gray_color = RGB( avg, avg, avg );
 		}
