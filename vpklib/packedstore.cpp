@@ -834,6 +834,8 @@ CPackedStoreReadCache::CPackedStoreReadCache( IBaseFileSystem *pFS ):m_treeCache
 	m_pPackedStore = NULL;
 	m_cItemsInCache = 0;
 	BitwiseSet(m_rgCurrentCacheIndex, 0xFF);
+	for ( auto &t : m_rgLastUsedTime )
+		t.store( 0, std::memory_order_relaxed );
 	m_pFileSystem = pFS;
 	m_cubReadFromCache = 0;
 	m_cReadFromCache = 0;
