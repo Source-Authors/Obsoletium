@@ -3023,12 +3023,19 @@ char *CBaseFileSystem::ReadLine( OUT_Z_CAP(maxChars) char *pOutput, int maxChars
 {
 	VPROF_BUDGET( "CBaseFileSystem::ReadLine", VPROF_BUDGETGROUP_OTHER_FILESYSTEM );
 
+	// dimhotepus: No room even for '\0'.
+	if ( maxChars <= 0 )
+	{
+		AssertMsg( false, "FS:  ReadLine called with maxChars %d.\n", maxChars );
+		return nullptr;
+	}
+
 	CFileHandle *fh = ( CFileHandle *)file;
 	if ( !fh )
 	{
 		Warning( FILESYSTEM_WARNING, "FS:  Tried to ReadLine nullptr file handle!\n" );
 		// dimhotepus: Always zero-terminate.
-		if (maxChars > 0) pOutput[0] = '\0';
+		pOutput[0] = '\0';
 		return nullptr;
 	}
 	++m_Stats.nReads;
