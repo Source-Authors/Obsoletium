@@ -142,8 +142,8 @@ HANDLE FindFirstFile( const char *fileName, FIND_DATA *dat )
 	if (!Q_isempty(dir))
 	{
 		// dimhotepus: Speedup root dir computation.
-		const bool isRoot = !Q_isempty(dir) && dir[0] == '/' && dir[1] == '\0';
-		V_strcpy_safe(selectBuf, fileName + (isRoot ? 0 : 1) + 1);
+		const bool isRoot = dir[0] == '/' && dir[1] == '\0';
+		V_strcpy_safe(selectBuf, fileName + (isRoot ? 1 : V_strlen(dir) + 1));
 
 		dat->namelist = nullptr;
 		V_strcpy_safe(dat->cBaseDir, dir);
