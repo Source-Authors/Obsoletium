@@ -1336,8 +1336,8 @@ void CSceneEntity::DispatchProcessLoop( CChoreoScene *scene, CChoreoEvent *event
 		}
 	}
 
-	// dimhotepus: Some loops has zero length in data, no sense in such loops.
-	if ( !process || backtime == 0.0F )
+	// dimhotepus: Loop target must be before the loop event, otherwise no progress.
+	if ( !process || backtime >= event->GetStartTime() )
 		return;
 
 	scene->LoopToTime( backtime );
