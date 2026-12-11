@@ -4051,13 +4051,16 @@ bool CBaseFileSystem::FixUpPath( const char *pFileName, OUT_Z_CAP(sizeFixedUpFil
 	else 
 	{
 		// raphael: BASE_PATH already in m_pBaseDir as querying it here wastes performance.
-		// If the first part of the pFixedUpFilename is pBaseDir
-		// then lowercase the part after that.
-		if ( !Q_isempty(m_pBaseDir) && m_iBaseLength > 0 &&
-			(m_iBaseLength+1 < V_strlen( pFixedUpFileName ) ) &&
-			(0 != V_strncmp( m_pBaseDir, pFixedUpFileName, m_iBaseLength ) )  )
+		//
+		// dimhotepus: m_iBaseLength is V_strlen(m_pBaseDir), while the original
+		// GetSearchPath("BASE_PATH") length was strlen + 1. With that +1 the original
+		// V_strncmp also compared the base dir's '\0' and so was effectively always true,
+		// i.e. the original lowercased everything after the first m_iBaseLength chars
+		// of any absolute path longer than base + 2. Keep that behavior.
+		if ( !Q_isempty( m_pBaseDir ) && m_iBaseLength > 0 &&
+			 m_iBaseLength + 2 < V_strlen( pFixedUpFileName ) )
 		{
-			V_strlower( &pFixedUpFileName[m_iBaseLength-1] );
+			V_strlower( &pFixedUpFileName[m_iBaseLength] );
 		}
 	}
 
