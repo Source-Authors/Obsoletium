@@ -314,7 +314,13 @@ bool CPureServerWhitelist::LoadTrustedKeysFromKeyValues( KeyValues *kv )
 		key.SetSize( nKeyDataLen / 2 );
 		// Because nobody could *ever* possible attempt to parse bad data.  It could never possibly happen.
 		// dimhotepus: Added check key data is good in V_hextobinary!
-		return V_hextobinary( pszKeyData, nKeyDataLen, key.Base(), key.Count() );
+		if ( !V_hextobinary( pszKeyData, nKeyDataLen, key.Base(), key.Count() ) )
+		{
+			Warning( "trusted key is has non-hex 'rsa_public_key' data.\n" );
+			return false;
+		}
+
+		return true;
 	}
 
 	return true;
