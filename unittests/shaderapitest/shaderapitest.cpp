@@ -393,11 +393,21 @@ bool CShaderAPITestApp::PreInit( )
 		return false;
 
 	if (!g_pFullFileSystem || !g_pShaderDeviceMgr )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	// Add paths...
 	if ( !SetupSearchPaths() )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	const char *pArg;
 	int iWidth = 1024;
@@ -413,7 +423,12 @@ bool CShaderAPITestApp::PreInit( )
 	}
 
 	if (!CreateAppWindow( "Press a Key To Continue", bWindowed, iWidth, iHeight ))
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	return true;
 }

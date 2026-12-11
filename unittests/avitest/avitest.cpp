@@ -80,7 +80,12 @@ bool CAVITestApp::PreInit( )
 		return false;
 
 	if ( !g_pFullFileSystem || !g_pMaterialSystem || !g_pVGui || !g_pVGuiSurface || !g_pAVI || !g_pBIK )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	g_pAVI->SetMainWindow( GetAppWindow() );
 	return true;

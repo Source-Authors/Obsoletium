@@ -136,7 +136,15 @@ bool CItemTestVGUIApp::PreInit()
 		return false;
 
 	CreateInterfaceFn factory = GetFactory();
-	return vgui::VGui_InitInterfacesList( "CVguiSteamApp", &factory, 1 );
+	bool success = vgui::VGui_InitInterfacesList( "CVguiSteamApp", &factory, 1 );
+	if ( !success )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
+	}
+
+	return success;
 }
 
 

@@ -606,6 +606,9 @@ bool CSDKLauncherApp::PreInit()
 
 	if ( !CommandLine()->ParmValue( "-game" ) )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		Error( "SDKLauncher requires -game on the command line." );
 		return false;
 	}
@@ -621,6 +624,9 @@ bool CSDKLauncherApp::PreInit()
 
 	if ( !BaseClass::SetupSearchPaths( NULL, false, true ) )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		::MessageBox( NULL, "Error", "Unable to initialize file system\n", MB_OK );
 		return false;
 	}

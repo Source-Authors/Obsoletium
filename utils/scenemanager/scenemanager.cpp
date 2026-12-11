@@ -134,6 +134,9 @@ bool CHLSceneManagerApp::PreInit( )
 	g_pFileSystem = filesystem = g_pFullFileSystem;
 	if ( !g_pSoundEmitterSystem || !g_pVGuiLocalize || !g_pFileSystem  )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		Error("Unable to load required library interface!\n");
 		return false;
 	}
@@ -142,7 +145,12 @@ bool CHLSceneManagerApp::PreInit( )
 
 	// Add paths...
 	if ( !SetupSearchPaths() )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	return true; 
 }

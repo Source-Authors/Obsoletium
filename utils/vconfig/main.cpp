@@ -571,6 +571,9 @@ bool CVConfigApp::PreInit()
 
 	if ( !SetupSearchPaths( dirName, true, true ) )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		::MessageBox( NULL, "Error", "Unable to initialize file system\n", MB_OK );
 		return false;
 	}
@@ -578,6 +581,9 @@ bool CVConfigApp::PreInit()
 	// Load our configs
 	if ( g_ConfigManager.LoadConfigs() == false )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		::MessageBox( NULL, "Error", "Unable to load configuration file\n", MB_OK );
 		return false;
 	}
@@ -585,6 +591,9 @@ bool CVConfigApp::PreInit()
 	// Parse them for internal use
 	if ( ParseConfigs() == false )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		::MessageBox( NULL, "Error", "Unable to parse configuration file\n", MB_OK );
 		return false;
 	}

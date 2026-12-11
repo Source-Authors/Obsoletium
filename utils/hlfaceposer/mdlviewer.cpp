@@ -2573,6 +2573,9 @@ bool CHLFacePoserApp::PreInit( )
 	if ( !soundemitter || !g_pLocalize || !filesystem || !physprop || !physcollision || 
 		!g_pMaterialSystem || !g_pStudioRender || !g_pMDLCache || !g_pDataCache )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		Error("Unable to load required library interface!\n");
 	}
 
@@ -2581,7 +2584,12 @@ bool CHLFacePoserApp::PreInit( )
 
 	// Add paths...
 	if ( !SetupSearchPaths() )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	// Get the adapter from the command line....
 	const char *pAdapterString;

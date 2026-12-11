@@ -316,13 +316,24 @@ bool CSceneViewerApp::PreInit( )
 
 	if ( !g_pFullFileSystem || !g_pMaterialSystem || !g_pDataModel || !g_pDmElementFramework || !g_pStudioRender || !g_pDataCache || !g_pMDLCache || !g_pVGuiSurface || !g_pVGui )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		Warning( "CSceneViewerApp::PreInit: Unable to connect to necessary interface!\n" );
 		return false;
 	}
 
 	// initialize interfaces
 	CreateInterfaceFn appFactory = GetFactory(); 
-	return vgui::VGui_InitDmeInterfacesList( "SceneViewer", &appFactory, 1 );
+	bool success = vgui::VGui_InitDmeInterfacesList( "SceneViewer", &appFactory, 1 );
+	if ( !success )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
+	}
+
+	return success;
 }
 
 void CSceneViewerApp::PostShutdown()

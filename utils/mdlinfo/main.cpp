@@ -245,6 +245,9 @@ bool CMdlInfoApp::PreInit()
 
 	if ( !g_pFullFileSystem || !g_pMDLCache )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		Warning( "Error! mdlinfo is missing a required interface!\n" );
 		return false;
 	}

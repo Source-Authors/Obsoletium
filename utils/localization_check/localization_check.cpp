@@ -3257,6 +3257,9 @@ bool CLocalizationCheckApp::PreInit( )
 	g_pFileSystem = filesystem = g_pFullFileSystem;
 	if ( !g_pFullFileSystem || !g_pSoundEmitterSystem || !g_pVGuiLocalize )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		Error( "Unable to load required library interface!\n" );
 		return false;
 	}
@@ -3268,6 +3271,9 @@ bool CLocalizationCheckApp::PreInit( )
 	// If they didn't specify -game on the command line, use VPROJECT.
 	if ( !SetupSearchPaths( workingdir, false, true ) )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		Warning( "Unable to set up the file system!\n" );
 		return false;
 	}

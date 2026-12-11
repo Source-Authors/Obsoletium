@@ -170,11 +170,21 @@ bool CInputTestApp::PreInit( )
 		return false;
 
 	if (!g_pFullFileSystem || !g_pInputSystem )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	// Add paths...
 	if ( !SetupSearchPaths() )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	const char *pArg;
 	int iWidth = 1024;
@@ -190,7 +200,12 @@ bool CInputTestApp::PreInit( )
 	}
 
 	if (!CreateAppWindow( "InputTest", bWindowed, iWidth, iHeight ))
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	g_pInputSystem->AttachToWindow( m_HWnd );
 	return true;

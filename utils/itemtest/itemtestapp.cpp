@@ -87,11 +87,17 @@ bool CItemTestApp::PreInit()
 
 			if ( !SetupSearchPaths( szGameDir, true, true ) )
 			{
+				// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+				// everything connected by base classes to not leak tier1/2/3 connections.
+				BaseClass::PostShutdown();
 				return false;
 			}
 		}
 		else if ( !SetupSearchPaths( NULL, false, true ) )
 		{
+			// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+			// everything connected by base classes to not leak tier1/2/3 connections.
+			BaseClass::PostShutdown();
 			return false;
 		}
 	}
@@ -117,7 +123,12 @@ bool CItemTestApp::PreInit()
 
 	CreateInterfaceFn factory = GetFactory();
 	if ( !ConnectDataModel( factory ) )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	const InitReturnVal_t nRetVal = InitDataModel();
 
@@ -151,7 +162,15 @@ bool CItemTestApp::PreInit()
 	}
 #endif  // !NDEBUG
 
-	return ( nRetVal == INIT_OK );
+	bool success = ( nRetVal == INIT_OK );
+	if ( !success )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();	
+	}
+
+	return success;
 }
 
 

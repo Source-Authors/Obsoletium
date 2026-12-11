@@ -346,13 +346,21 @@ bool CSFMGenApp::PreInit( )
 
 	if ( !g_pFullFileSystem || !g_pDataModel )
 	{
-		Error( "// ERROR: sfmgen is missing a required interface!\n" );
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
+		Error( "ERROR: sfmgen is missing a required interface!\n" );
 		return false;
 	}
 
 	// Add paths...
 	if ( !SetupSearchPaths( NULL, false, true ) )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	return true;
 }

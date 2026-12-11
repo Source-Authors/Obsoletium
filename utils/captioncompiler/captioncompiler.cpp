@@ -234,6 +234,9 @@ bool CompileCaptionsApp::PreInit()
 	g_pFileSystem = g_pFullFileSystem;
 	if ( !g_pFileSystem || !g_pVGui || !g_pVGuiLocalize )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		Error( "Unable to load required library interface!\n" );
 		return false;
 	}
@@ -243,7 +246,12 @@ bool CompileCaptionsApp::PreInit()
 
 	// Add paths...
 	if ( !SetupSearchPaths() )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	return true;
 }

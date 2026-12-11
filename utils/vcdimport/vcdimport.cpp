@@ -121,13 +121,21 @@ bool CVcdImportApp::PreInit( )
 
 	if ( !g_pFullFileSystem || !g_pDataModel || !g_pMDLCache )
 	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		Warning( "VCDImport is missing a required interface!\n" );
 		return false;
 	}
 
 	// Add paths...
 	if ( !SetupSearchPaths( NULL, false, true ) )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	return true;
 }

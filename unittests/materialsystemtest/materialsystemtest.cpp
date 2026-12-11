@@ -246,11 +246,21 @@ bool CMaterialSystemTestApp::PreInit( )
 		return false;
 
 	if ( !g_pFullFileSystem || !g_pMaterialSystem )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	// Add paths...
 	if ( !SetupSearchPaths() )
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	const char *pArg;
 	int iWidth = 1024;
@@ -266,7 +276,12 @@ bool CMaterialSystemTestApp::PreInit( )
 	}
 
 	if (!CreateAppWindow( "Press a Key To Continue", bWindowed, iWidth, iHeight ))
+	{
+		// dimhotepus: PostShutdown is not called when PreInit fails, so roll back
+		// everything connected by base classes to not leak tier1/2/3 connections.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	// Get the adapter from the command line....
 	const char *pAdapterString;
