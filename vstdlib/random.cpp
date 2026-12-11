@@ -37,9 +37,10 @@ constexpr inline uint64 MAX_RANDOM_RANGE_64BIT{ 0x7FFF'FFFF'FFFF'FFFFULL };
 #endif
 
 // fran1 -- return a random floating-point number on the interval [0,1)
-constexpr inline float AM{1.0f / static_cast<float>( IM )}; //-V707
-constexpr inline float EPS{1.2e-7f};
-constexpr inline float RNMX{1.0f - EPS};
+// dimhotepus: Keep double like Valve. float(n) * float(1/IM) differs by 1 ULP for 1.37% of n.
+constexpr inline double AM{1.0 / IM}; //-V707
+constexpr inline double EPS{1.2e-7};
+constexpr inline double RNMX{1.0 - EPS};
 
 }  // namespace
 
@@ -236,7 +237,7 @@ float CUniformRandomStream::RandomFloat( float flLow, float flHigh )
 {
 	AUTO_LOCK( m_mutex );
 	// float in [0,1)
-	float fl = AM * static_cast<float>( GenerateRandomNumber() );
+	float fl = static_cast<float>( AM * GenerateRandomNumber() );
 	if (fl > RNMX)
 	{
 		fl = RNMX;
@@ -248,7 +249,7 @@ float CUniformRandomStream::RandomFloatExp( float flMinVal, float flMaxVal, floa
 {
 	AUTO_LOCK( m_mutex );
 	// float in [0,1)
-	float fl = AM * static_cast<float>( GenerateRandomNumber() );
+	float fl = static_cast<float>( AM * GenerateRandomNumber() );
 	if (fl > RNMX)
 	{
 		fl = RNMX;
@@ -375,7 +376,8 @@ float CGaussianRandomStream::RandomFloat( float flMean, float flStdDev )
 	} while ((rsq > 1.0f) || (rsq == 0.0f));
 
 	// The box-muller transformation to get the two gaussian numbers
-	const float fac = std::sqrt( -2.0f * std::log( rsq ) / rsq );
+	// dimhotepus: Cast rsq to double as it is original Valve code (otherwise missmatch by a couple of ULPs).
+	const float fac = std::sqrtf( static_cast<float>( -2.0 * std::log( static_cast<double>( rsq ) ) / rsq ) );
 
 	// Store off one value for later use
 	m_flRandomValue = v1 * fac;
