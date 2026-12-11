@@ -826,7 +826,8 @@ static FSReturnCode_t TryLocateGameInfoFile(char (&pOutDir)[outDirLen],
 	V_strcpy_safe( pOutDir, spchCopyNameBuffer );
 	if ( char *pchContentFix = Q_stristr( pOutDir, "/content/" ) )
 	{
-		V_strncpy( pchContentFix, "/game/", ssize("/content/") );
+		// dimhotepus: My V_strncpy( pchContentFix, "/game/", ssize("/content/") ) is not right!
+		memcpy( pchContentFix, "/game/", ssize( "/game/" ) - 1 );
 		memmove( pchContentFix + 6, pchContentFix + 9, pOutDir + outDirLen - (pchContentFix + 9) );
 
 		// Try in the mapped "game" directory
