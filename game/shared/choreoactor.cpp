@@ -35,6 +35,8 @@ CChoreoActor::CChoreoActor( const char *name )
 
 CChoreoActor::CChoreoActor( const CChoreoActor &src )
 {
+	m_bMarkedForSave = false;
+	Init();
 	m_bActive = src.m_bActive;
 
 	V_strcpy_safe( m_szName, src.m_szName );

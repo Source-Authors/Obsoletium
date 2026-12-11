@@ -38,6 +38,8 @@ CChoreoChannel::CChoreoChannel(const char *name )
 
 CChoreoChannel::CChoreoChannel( const CChoreoChannel& src )
 {
+	m_bMarkedForSave = false;
+	Init();
 	m_bActive = src.m_bActive;
 
 	V_strcpy_safe( m_szName, src.m_szName );

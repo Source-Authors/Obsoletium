@@ -110,6 +110,7 @@ CChoreoScene::CChoreoScene( IChoreoEventCallback *callback )
 
 CChoreoScene::CChoreoScene( const CChoreoScene& src )
 {
+	m_bRestoring = false;
 	Init( src.m_pIChoreoEventCallback );
 
 	// Delete existing
