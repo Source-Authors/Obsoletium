@@ -213,9 +213,7 @@ bool CCrypto::SymmetricEncryptWithIV( const uint8 *pubPlaintextData, const size_
 
 			// encrypt the message, given the key & IV
 			CBC_Mode_ExternalCipher::Encryption cipher( aesEncrypt, pIV );
-			// Note: StreamTransformationFilter now owns the pointer to pOutputSink and will
-			// free it when the filter goes out of scope and destructs
-			StreamTransformationFilter filter( cipher, &pOutputSink );
+			StreamTransformationFilter filter( cipher, new Redirector( pOutputSink ) );
 			filter.Put( pubPlaintextData, cubPlaintextData );
 			filter.MessageEnd();
 			// return length of encrypted data to caller
@@ -404,9 +402,7 @@ static bool SymmetricDecryptWorker( const uint8 *pubEncryptedData, size_t cubEnc
 		{
 			CryptoPP::ArraySink pOutputSink( pTemp, *pcubPlaintextData );
 			CryptoPP::CBC_Mode_ExternalCipher::Decryption cbc( aesDecrypt, pIV );
-			// Note: StreamTransformationFilter now owns the pointer to pOutputSink and will
-			// free it when the filter goes out of scope and destructs
-			CryptoPP::StreamTransformationFilter padding( cbc, &pOutputSink );
+			CryptoPP::StreamTransformationFilter padding( cbc, new Redirector( pOutputSink ) );
 			padding.Put( pubEncryptedData, cubEncryptedData );
 			padding.MessageEnd();
 			// return length of decrypted data to caller
@@ -1178,8 +1174,7 @@ bool CCrypto::HexEncode( const uint8 *pubData, const size_t cubData, char *pchEn
 	}
 
 	ArraySink pArraySinkOutput( (byte *) pchEncodedData, cchEncodedData );
-	// Note: HexEncoder now owns the pointer to pOutputSink and will free it when the encoder goes out of scope and destructs
-	HexEncoder hexEncoder( &pArraySinkOutput );
+	HexEncoder hexEncoder( new Redirector( pArraySinkOutput ) );
 	hexEncoder.Put( pubData, cubData );
 	hexEncoder.MessageEnd();
 
@@ -1213,8 +1208,7 @@ bool CCrypto::HexDecode( const char *pchData, uint8 *pubDecodedData, size_t *pcu
 	Assert( *pcubDecodedData );
 	
 	ArraySink pArraySinkOutput( pubDecodedData, *pcubDecodedData );
-	// Note: HexEncoder now owns the pointer to pOutputSink and will free it when the encoder goes out of scope and destructs
-	HexDecoder hexDecoder( &pArraySinkOutput );
+	HexDecoder hexDecoder( new Redirector( pArraySinkOutput ) );
 	hexDecoder.Put( (const byte *) pchData, strlen( pchData ) );
 	hexDecoder.MessageEnd();
 
@@ -1688,9 +1682,8 @@ bool CCrypto::BGzipBuffer( const uint8 *pubData, size_t cubData, CCryptoOutBuffe
 	try
 	{
 		std::string gzip_output;
-		StringSink sink{gzip_output};
-		Gzip zip{&sink};
-		StringSource src( pubData, cubData, true, &zip );
+		// dimhotepus: StringSource owns Gzip, Gzip owns StringSink.
+		StringSource src( pubData, cubData, true, new Gzip( new StringSink( gzip_output ) ) );
 		bufOutput.Set( (const uint8*)gzip_output.c_str(), gzip_output.length() );
 	}
 	catch( ... )
@@ -1707,9 +1700,8 @@ bool CCrypto::BGunzipBuffer( const uint8 *pubData, size_t cubData, CCryptoOutBuf
 	try
 	{
 		std::string gunzip_output;
-		StringSink sink{gunzip_output};
-		Gunzip unzip{&sink};
-		StringSource src( pubData, cubData, true, &unzip ); 
+		// dimhotepus: StringSource owns Gunzip, Gunzip owns StringSink.
+		StringSource src( pubData, cubData, true, new Gunzip( new StringSink( gunzip_output ) ) );
 		bufOutput.Set( (const uint8*)gunzip_output.c_str(), gunzip_output.length() );
 	}
 	catch( ... )
@@ -1790,8 +1782,7 @@ bool CCustomHexEncoder::Encode( const uint8 *pubData, const size_t cubData, char
 		return false;
 
 	ArraySink pArraySinkOutput( (byte *) pchEncodedData, cchEncodedData );
-	// Note: HexEncoder now owns the pointer to pOutputSink and will free it when the encoder goes out of scope and destructs
-	HexEncoder hexEncoder( &pArraySinkOutput );
+	HexEncoder hexEncoder( new Redirector( pArraySinkOutput ) );
 	hexEncoder.IsolatedInitialize( MakeParameters( Name::EncodingLookupArray(), (const uint8 *)m_rgubEncodingTable ) );
 	hexEncoder.Put( pubData, cubData );
 	hexEncoder.MessageEnd();
@@ -1830,8 +1821,7 @@ bool CCustomHexEncoder::Decode( const char *pchData, uint8 *pubDecodedData, size
 		return false;
 
 	ArraySink pArraySinkOutput( pubDecodedData, *pcubDecodedData );
-	// Note: HexEncoder now owns the pointer to pOutputSink and will free it when the encoder goes out of scope and destructs
-	HexDecoderTKS hexDecoder( &pArraySinkOutput, (const int *)m_rgnDecodingTable );
+	HexDecoderTKS hexDecoder( new Redirector( pArraySinkOutput ), (const int *)m_rgnDecodingTable );
 	hexDecoder.Put( (const byte *) pchData, strlen( pchData ) );
 	hexDecoder.MessageEnd();
 
@@ -1896,8 +1886,7 @@ bool CCustomBase32Encoder::Encode( const uint8 *pubData, const size_t cubData, c
 		return false;
 
 	ArraySink pArraySinkOutput( (byte *) pchEncodedData, cchEncodedData );
-	// Note: Base32Encoder now owns the pointer to pOutputSink and will free it when the encoder goes out of scope and destructs
-	Base32Encoder base32Encoder( &pArraySinkOutput );
+	Base32Encoder base32Encoder( new Redirector( pArraySinkOutput ) );
 	base32Encoder.IsolatedInitialize( MakeParameters( Name::EncodingLookupArray(), (const uint8 *)m_rgubEncodingTable ) );
 	base32Encoder.Put( pubData, cubData );
 	base32Encoder.MessageEnd();
@@ -1936,8 +1925,7 @@ bool CCustomBase32Encoder::Decode( const char *pchData, uint8 *pubDecodedData, s
 		return false;
 
 	ArraySink pArraySinkOutput( pubDecodedData, *pcubDecodedData );
-	// Note: Base32Encoder now owns the pointer to pOutputSink and will free it when the encoder goes out of scope and destructs
-	Base32DecoderTKS base32Decoder( &pArraySinkOutput, (const int *)m_rgnDecodingTable );
+	Base32DecoderTKS base32Decoder( new Redirector( pArraySinkOutput ), (const int *)m_rgnDecodingTable );
 	base32Decoder.Put( (const byte *) pchData, strlen( pchData ) );
 	base32Decoder.MessageEnd();
 
