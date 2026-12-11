@@ -39,7 +39,9 @@ const char* ParseFileInternal( const char* pFileBytes, OUT_Z_CAP(nMaxTokenLen) c
 	// and be treated as whitespace, or terminate a word unexpectedly.
 	unsigned char c;
 	const char *pInitialFileBytes = pFileBytes;
-	size_t len = 0, maxLen = nMaxTokenLen - 1;
+	// nMaxTokenLen >= 2 here, so maxLen >= 1.
+	const size_t maxLen = nMaxTokenLen - 1;
+	size_t len = 0;
 	
 // skip whitespace
 skipwhite:
@@ -102,48 +104,51 @@ skipwhite:
 				--pFileBytes;
 				return pFileBytes;
 			}
-			pTokenOut[len] = c;
-			len++;
-			
+
 			// dimhotepus: TF2: Ensure buffer length is not overrunning!
+			// dimhotepus:Check before storing, so a token of exactly maxLen chars followed
+			// by its closing quote is not reported as an overflow.
 			if ( len == maxLen )
 			{
+				// dimhotepus:Leave the char that did not fit in the stream.
+				--pFileBytes;
+
 				pTokenOut[len] = '\0';
 				AssertMsg(false,
-					"Quoted token overflow. %s token overflow at position %zd. Copied only %zu chars to %s",
+					"Quoted token overflow. %.64s token overflow at position %zd. Copied only %zu chars to %s",
 					pInitialFileBytes,
 					pFileBytes - pInitialFileBytes,
 					len,
 					pTokenOut );
-				Warning( "Quoted token overflow. %s token overflow at position %zd. Copied only %zu chars to %s",
+				Warning( "Quoted token overflow. %.64s token overflow at position %zd. Copied only %zu chars to %s",
 					pInitialFileBytes,
 					pFileBytes - pInitialFileBytes,
 					len,
 					pTokenOut );
 				return pFileBytes;
 			}
+
+			pTokenOut[len++] = c;
 		}
 	}
 
 // parse single characters
 	if ( breaks.HasChar( c ) )
 	{
-		pTokenOut[len] = c;
-		len += ( len < maxLen ) ? 1 : 0;
-		pTokenOut[len] = '\0';
+		pTokenOut[0] = c;
+		pTokenOut[1] = '\0';
 		return pFileBytes+1;
 	}
 
 // parse a regular word
 	do
 	{
-		pTokenOut[len] = c;
-		pFileBytes++;
-		len++;
-		
 		// dimhotepus: TF2: Ensure buffer length is not overrunning!
+		// dimhotepus: Check before storing, so a word of exactly maxLen chars is not
+		// reported as an overflow.
 		if ( len == maxLen )
 		{
+			// dimhotepus:pFileBytes still points at the char that did not fit.
 			pTokenOut[len] = '\0';
 			AssertMsg(false,
 				"Token overflow. %s token overflow at position %zd. Copied only %zu chars to %s",
@@ -159,11 +164,13 @@ skipwhite:
 			return pFileBytes;
 		}
 
-		c = *pFileBytes;
+		pTokenOut[len++] = c;
+		c = *++pFileBytes;
+
 		if ( breaks.HasChar( c ) )
 			break;
 	} while (c>32);
 	
-	pTokenOut[min(maxLen, len)] = '\0';
+	pTokenOut[len] = '\0';
 	return pFileBytes;
 }
