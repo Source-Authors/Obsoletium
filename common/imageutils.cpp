@@ -700,11 +700,17 @@ unsigned char *ImgUtl_ReadPNGAsRGBAFromBuffer( CUtlBuffer &buffer, int &width, i
 
 	RunCodeAtScopeExit(png_destroy_read_struct( &png_ptr, &info_ptr, nullptr ));
 
+	// dimhotepus: Should be here to be freed on longjmp.
+	png_bytepp volatile row_pointers = nullptr;
+	unsigned char *volatile pResultData = nullptr;
+
     /* setjmp() must be called in every function that calls a PNG-reading
      * libpng function */
 
 	if ( setjmp( png_jmpbuf(png_ptr) ) ) 
 	{
+		free( row_pointers );
+		free( pResultData );
 		Warning( "Failed to parse PNG %s body.\n", pngPath );
 		errcode = CE_ERROR_PARSING_SOURCE;
 		return nullptr;
@@ -772,7 +778,7 @@ unsigned char *ImgUtl_ReadPNGAsRGBAFromBuffer( CUtlBuffer &buffer, int &width, i
 		return nullptr;
 	}
 
-	png_bytepp row_pointers = (png_bytepp)malloc( height*sizeof(png_bytep) );
+	row_pointers = (png_bytepp)malloc( height*sizeof(png_bytep) );
 	if ( row_pointers == nullptr )
 	{
 		Warning( "Out of memory (%zu bytes) for PNG %s.\n", height * sizeof(png_bytep), pngPath );
@@ -780,11 +786,10 @@ unsigned char *ImgUtl_ReadPNGAsRGBAFromBuffer( CUtlBuffer &buffer, int &width, i
 		return nullptr;
 	}
 
-	RunCodeAtScopeExit(free( row_pointers ));
-
-	unsigned char *pResultData = (unsigned char *)malloc(rowbytes * height);
-	if ( row_pointers == nullptr || pResultData == nullptr ) 
+	pResultData = (unsigned char *)malloc(rowbytes * height);
+	if ( pResultData == nullptr ) 
 	{
+		free( row_pointers );
 		Warning( "Out of memory (%zu bytes) for PNG %s.\n", rowbytes * height, pngPath );
 		errcode = CE_MEMORY_ERROR;
 		return nullptr;
@@ -800,6 +805,8 @@ unsigned char *ImgUtl_ReadPNGAsRGBAFromBuffer( CUtlBuffer &buffer, int &width, i
     png_read_image( png_ptr, row_pointers );
 
     png_read_end(png_ptr, NULL);
+
+	free( row_pointers );
 
 	// OK!
 	width = png_width;
