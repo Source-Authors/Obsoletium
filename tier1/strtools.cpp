@@ -1013,6 +1013,9 @@ char *V_strncat( INOUT_Z_CAP(destBufferSize) char *pDest, IN_Z const char *pSrc,
 	size_t len = strlen( pDest );
 	size_t srclen = strlen( pSrc );
 
+	if ( len + 1 >= destBufferSize )	// buffer full, or already overrun
+		return pDest;
+
 	if ( max_chars_to_copy <= COPY_ALL_CHARACTERS )
 	{
 		charstocopy = srclen;
@@ -1036,6 +1039,9 @@ wchar_t *V_wcsncat( INOUT_Z_CAP(cchDest) wchar_t *pDest, IN_Z const wchar_t *pSr
 	size_t charstocopy = 0;
 	size_t len = wcslen( pDest );
 	size_t srclen = wcslen( pSrc );
+
+	if ( len + 1 >= cchDest ) // buffer full, or already overrun
+		return pDest;
 
 	if ( max_chars_to_copy <= COPY_ALL_CHARACTERS )
 	{
