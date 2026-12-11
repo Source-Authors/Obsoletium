@@ -3009,7 +3009,7 @@ bool CBaseFileSystem::Precache( const char *pFileName, const char *pPathID)
 
 	RunCodeAtScopeExit(Close( f ));
 
-	// dimhotepus: Double buffer size.
+	// dimhotepus: x4 buffer size.
 	char buffer[65535];
 	while( sizeof(buffer) == Read(buffer,sizeof(buffer),f) );
 
