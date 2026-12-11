@@ -174,12 +174,14 @@ ConversionErrorType ImgUtl_ConvertJPEGToTGA( const char *jpegpath, const char *t
 		return CE_ERROR_PARSING_SOURCE;
 	}
 
-	RunCodeAtScopeExit(jpeg_finish_decompress(&jpegInfo));
+	// dimhotepus: Can't use as conflicts with longjmp.
+	// RunCodeAtScopeExit(jpeg_finish_decompress(&jpegInfo));
 
 	// Check for valid width and height (ie. power of 2 and print out an error and exit if not).
 	if ( ( bRequirePowerOfTwo && ( !IsPowerOfTwo(jpegInfo.image_height) || !IsPowerOfTwo(jpegInfo.image_width) ) )
 		|| jpegInfo.output_components != 3 )
 	{
+		jpeg_finish_decompress( &jpegInfo );
 		Warning( "JPEG %s size dimensions (%d, %d) are not power of 2 or output components (%d) are not 3.\n",
 			jpegpath, jpegInfo.image_width, jpegInfo.image_height, jpegInfo.output_components );
 		return CE_SOURCE_FILE_SIZE_NOT_SUPPORTED;
@@ -196,6 +198,7 @@ ConversionErrorType ImgUtl_ConvertJPEGToTGA( const char *jpegpath, const char *t
 	std::unique_ptr<byte[]> buf = std::make_unique<byte[]>(mem_required);
 	if (!buf)
 	{
+		jpeg_finish_decompress( &jpegInfo );
 		Warning( "Out of memory (%d bytes) for JPEG %s.\n", mem_required, jpegpath );
 		return CE_MEMORY_ERROR;
 	}
@@ -214,6 +217,7 @@ ConversionErrorType ImgUtl_ConvertJPEGToTGA( const char *jpegpath, const char *t
 
 	if (!working)
 	{
+		jpeg_finish_decompress( &jpegInfo );
 		Warning( "Failed to read JPEG %s scanlines.\n", jpegpath );
 		return CE_ERROR_PARSING_SOURCE;
 	}
@@ -230,6 +234,7 @@ ConversionErrorType ImgUtl_ConvertJPEGToTGA( const char *jpegpath, const char *t
 		}
 	}
 
+	jpeg_finish_decompress( &jpegInfo );
 	return bRetVal ? CE_SUCCESS : CE_ERROR_WRITING_OUTPUT_FILE;
 }
 
@@ -554,11 +559,13 @@ unsigned char *ImgUtl_ReadJPEGAsRGBA( const char *jpegPath, int &width, int &hei
 		return nullptr;
 	}
 	
-	RunCodeAtScopeExit(jpeg_finish_decompress( &jpegInfo ));
+	// dimhotepus: Can't use as conflicts with longjmp.
+	// RunCodeAtScopeExit(jpeg_finish_decompress( &jpegInfo ));
 
 	// We only support 24-bit JPEG's
 	if ( jpegInfo.out_color_space != JCS_RGB || jpegInfo.output_components != 3 )
 	{
+		jpeg_finish_decompress( &jpegInfo );
 		Warning( "JPEG %s color space (%d) is not 24 bit or output components (%d) are not 3.\n",
 			jpegPath, jpegInfo.out_color_space, jpegInfo.output_components );
 		errcode = CE_SOURCE_FILE_SIZE_NOT_SUPPORTED;
@@ -576,6 +583,7 @@ unsigned char *ImgUtl_ReadJPEGAsRGBA( const char *jpegPath, int &width, int &hei
 	auto *buf = (unsigned char *)malloc(mem_required);
 	if (!buf)
 	{
+		jpeg_finish_decompress( &jpegInfo );
 		Warning( "Out of memory (%d bytes) for JPEG %s.\n", mem_required, jpegPath );
 		errcode = CE_MEMORY_ERROR;
 		return nullptr;
@@ -609,11 +617,14 @@ unsigned char *ImgUtl_ReadJPEGAsRGBA( const char *jpegPath, int &width, int &hei
 	// Check success status
 	if (!working)
 	{
+		jpeg_finish_decompress( &jpegInfo );
 		Warning( "Failed to read JPEG %s scanlines.\n", jpegPath );
 		free(buf);
 		errcode = CE_ERROR_PARSING_SOURCE;
 		return nullptr;
 	}
+
+	jpeg_finish_decompress( &jpegInfo );
 
 	// OK!
 	width = image_width;
