@@ -359,7 +359,12 @@ bool DedicatedAppSystemGroup::PreInit()
 		return false;
 
 	if ( !g_pFullFileSystem )
+	{
+		// dimhotepus: PostShutdown is not called by app system group when PreInit
+		// fails, so roll back tier1/tier2 connections here to not leak them.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	CFSSteamSetupInfo steamInfo;
 	steamInfo.m_pDirectoryName = nullptr;
@@ -369,7 +374,12 @@ bool DedicatedAppSystemGroup::PreInit()
 	steamInfo.m_bSteam = g_pFullFileSystem->IsSteam();
 	steamInfo.m_bNoGameInfo = steamInfo.m_bSteam;
 	if ( FileSystem_SetupSteamEnvironment( steamInfo ) != FS_OK )
+	{
+		// dimhotepus: PostShutdown is not called by app system group when PreInit
+		// fails, so roll back tier1/tier2 connections here to not leak them.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 	CFSMountContentInfo fsInfo;
 	fsInfo.m_pFileSystem = g_pFullFileSystem;
@@ -377,7 +387,12 @@ bool DedicatedAppSystemGroup::PreInit()
 	fsInfo.m_pDirectoryName = steamInfo.m_GameInfoPath;
 
 	if ( FileSystem_MountContent( fsInfo ) != FS_OK )
+	{
+		// dimhotepus: PostShutdown is not called by app system group when PreInit
+		// fails, so roll back tier1/tier2 connections here to not leak them.
+		BaseClass::PostShutdown();
 		return false;
+	}
 
 #ifdef _WIN32
 	g_is_console_mode = is_console_mode_;
@@ -398,7 +413,12 @@ bool DedicatedAppSystemGroup::PreInit()
 #endif
 	{
 		if ( !system_->CreateConsoleWindow() )
+		{
+			// dimhotepus: PostShutdown is not called by app system group when PreInit
+			// fails, so roll back tier1/tier2 connections here to not leak them.
+			BaseClass::PostShutdown();
 			return false;
+		}
 	}
 
 	return true;
