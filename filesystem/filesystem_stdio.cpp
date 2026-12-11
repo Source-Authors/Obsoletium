@@ -760,7 +760,10 @@ CStdioFile *CStdioFile::FS_fopen( const char *filenameT, const char *options, in
 	}
 #endif  // LINUX
 
-	if (pFile && size)
+	if ( !pFile )
+		return nullptr;
+
+	if ( size )
 	{
 		// todo: replace with filelength()? 
 		int rt = _stat( filename, &buf );
@@ -770,53 +773,59 @@ CStdioFile *CStdioFile::FS_fopen( const char *filenameT, const char *options, in
 		}
 	}
 
-	if ( pFile )
-	{
-		const bool bWriteable = strchr(options,'w') || strchr(options,'a');
-		
+	const bool bWriteable = strchr(options,'w') || strchr(options,'a');
+	
 #ifdef POSIX
-		if ( bWriteable )
+	if ( bWriteable )
+	{
+		// dimhotepus: Key the lock on the inode of the file we actually opened.
+		// buf is not filled when size == nullptr (or _stat failed), and
+		// FS_fclose looks up by fstat of the fd, so use the same here.
+		if ( fstat( fileno( pFile ), &buf ) != 0 )
 		{
-			CThreadMutex *pMutex = nullptr;
+			const int err = errno;
+			Warning( "FS:  fstat failed for %s: %s.\n", filename, strerror( err ) );
+			fclose( pFile );
+			return nullptr;
+		}
 
+		CThreadMutex *pMutex = nullptr;
+
+		{
+			AUTO_LOCK( m_MutexLockedFD );
+			// Win32 has an undocumented feature that is serialized ALL writes to a file across threads (i.e only 1 thread can open a file at a time)
+			// so add a lock here to mimic that behavior
+
+			auto iLockID = m_LockedFDMap.Find( buf.st_ino );
+			if ( iLockID != m_LockedFDMap.InvalidIndex() )
 			{
-				AUTO_LOCK( m_MutexLockedFD );
-				// Win32 has an undocumented feature that is serialized ALL writes to a file across threads (i.e only 1 thread can open a file at a time)
-				// so add a lock here to mimic that behavior
-
-				auto iLockID = m_LockedFDMap.Find( buf.st_ino );
-				if ( iLockID != m_LockedFDMap.InvalidIndex() )
-				{
-					pMutex = m_LockedFDMap[iLockID];
-				}
-				else
-				{
-					auto *newMutex = new CThreadMutex;
-					pMutex = m_LockedFDMap[m_LockedFDMap.Insert( buf.st_ino, newMutex )];
-				}
+				pMutex = m_LockedFDMap[iLockID];
 			}
-
-			// grab the lock once we have UNLOCKED m_MutexLockedFD so we don't deadlock on a close
-			pMutex->Lock();
-
-			rewind( pFile );
-
-			// we need to get the file size again after the lock returns
-			if ( size )
+			else
 			{
-				int rt = _stat( filename, &buf );
-				if (rt == 0)
-				{
-					*size = buf.st_size;
-				}
+				auto *newMutex = new CThreadMutex;
+				pMutex = m_LockedFDMap[m_LockedFDMap.Insert( buf.st_ino, newMutex )];
 			}
 		}
+
+		// grab the lock once we have UNLOCKED m_MutexLockedFD so we don't deadlock on a close
+		pMutex->Lock();
+
+		rewind( pFile );
+
+		// we need to get the file size again after the lock returns
+		if ( size )
+		{
+			// dimhotepus: fstat the open file, not the path, as path may be replaced while we waited.
+			if ( fstat( fileno( pFile ), &buf ) == 0 )
+			{
+				*size = buf.st_size;
+			}
+		}
+	}
 #endif  // POSIX
 
-		return new CStdioFile( pFile, bWriteable );
-	}
-
-	return nullptr;
+	return new CStdioFile( pFile, bWriteable );
 }
 
 
