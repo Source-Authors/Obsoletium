@@ -2616,8 +2616,8 @@ void C_INIT_RemapScalar::InitNewParticlesScalar(
 		}
 		if ( ATTRIBUTES_WHICH_ARE_INTS & ( 1 << m_nFieldOutput ) )
 		{
-			// dimhotepus: floorf
-			*pOutput = floorf( flOutput );
+			// dimhotepus: truncf
+			*pOutput = truncf( flOutput );
 		}
 		else
 		{
@@ -3821,8 +3821,8 @@ void C_INIT_RemapCPtoScalar::InitNewParticlesScalar(
 		}
 		if ( ATTRIBUTES_WHICH_ARE_INTS & ( 1 << m_nFieldOutput ) )
 		{
-			// dimhotepus: floorf
-			*pOutput = floorf( flOutput );
+			// dimhotepus: truncf
+			*pOutput = truncf( flOutput );
 		}
 		else
 		{
