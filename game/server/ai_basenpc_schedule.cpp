@@ -3927,7 +3927,10 @@ void CAI_BaseNPC::RunTask( const Task_t *pTask )
 			//
 			AutoMovement( );
 
-			if ( IsSequenceFinished() )
+			// dimhotepus: Zero-length (single frame) sequences never advance cycle and never
+			// set m_bSequenceFinished, so the script would hang forever (d3_breen_01 soldier,
+			// breen_gravCarry_Idle has 1 frame). Treat them as finished immediately.
+			if ( IsSequenceFinished() || SequenceDuration( GetSequence() ) == 0.0f )
 			{
 				// Check to see if we are done with the action sequence.
 				if ( m_hCine->FinishedActionSequence( this ) )
