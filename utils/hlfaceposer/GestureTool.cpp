@@ -1697,9 +1697,8 @@ void GestureTool::DrawRelativeTags( CChoreoWidgetDrawHelper& drawHelper, RECT& r
 		if ( !e->HasEndTime() )
 			continue;
 
-		// dimhotepus: Correctly exit when time delta > endtime.
-		const float timeDelta = e->GetEndTime() - e->GetStartTime();
-		if ( timeDelta < starttime || timeDelta > endtime )
+		// dimhotepus: Correctly exit when bad times.
+		if ( e->GetEndTime() < starttime || e->GetStartTime() > endtime )
 			continue;
 
 		DrawRelativeTagsForEvent( drawHelper, rc, gesture, e, starttime, endtime );

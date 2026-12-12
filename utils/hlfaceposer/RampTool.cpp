@@ -1401,9 +1401,8 @@ void RampTool::DrawTimingTags( CChoreoWidgetDrawHelper& drawHelper, RECT& rc )
 		if ( !e->HasEndTime() )
 			continue;
 
-		// dimhotepus: Correctly exit when time delta > endtime.
-		const float timeDelta = e->GetEndTime() - e->GetStartTime();
-		if ( timeDelta < starttime || timeDelta > endtime )
+		// dimhotepus: Correctly exit when bad times.
+		if ( e->GetEndTime() < starttime || e->GetStartTime() > endtime )
 			continue;
 
 		if ( e->GetNumRelativeTags() > 0 )
