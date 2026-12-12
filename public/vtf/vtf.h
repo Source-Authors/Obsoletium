@@ -354,6 +354,67 @@ public:
 IVTFTexture *CreateVTFTexture();
 void DestroyVTFTexture( IVTFTexture *pTexture );
 
+// dimhotepus: ImageLoader::GetMemRequired now rounds block-compressed sizes up to whole 4x4 blocks.
+// Old vtex wrote VTFs with the truncated legacy size ( (w*h)>>4 blocks after clamping < 4 to 4 ).
+// They differ only when some mip level has a side >= 4 that is not a multiple of 4 (non power of two
+// textures), and then mip offsets inside the file no longer match. Warn so such textures are found.
+inline intp VTF_GetLegacyCompressedMipSize( int w, int h, int d, ImageFormat fmt )
+{
+	if ( w < 4 )
+		w = 4;
+	if ( h < 4 )
+		h = 4;
+	if ( d <= 0 )
+		d = 1;
+	if ( d < 4 && d > 1 )
+		d = 4;
+
+	// Bytes per 4x4 block: 8 for DXT1 / ATI1N, 16 for DXT3 / DXT5 / ATI2N.
+	const intp nBlockBytes = ImageLoader::GetMemRequired( 4, 4, 1, fmt, false );
+	return ( ( static_cast< intp >( w ) * h ) >> 4 ) * d * nBlockBytes;
+}
+
+inline void VTF_WarnIfLegacyMipLayoutDiffers( const IVTFTexture *pVTF, const char *pDebugName )
+{
+	if ( !pVTF )
+		return;
+
+	const ImageFormat fmt = pVTF->Format();
+	if ( !ImageLoader::IsCompressed( fmt ) )
+		return;
+
+	int w = pVTF->Width();
+	int h = pVTF->Height();
+	int d = pVTF->Depth();
+
+	for ( int nMip = 0; nMip < pVTF->MipCount(); ++nMip )
+	{
+		const intp nNew = ImageLoader::GetMemRequired( w, h, d, fmt, false );
+		const intp nOld = VTF_GetLegacyCompressedMipSize( w, h, d, fmt );
+		if ( nNew != nOld )
+		{
+			AssertMsg( false,
+			           "VTF '%s' (%dx%dx%d %s): mip %d is %dx%dx%d, size %zd bytes but legacy vtex layout "
+			           "used %zd. Mip offsets will not match file data.\n",
+			           pDebugName ? pDebugName : "<unknown>",
+			           pVTF->Width(), pVTF->Height(), pVTF->Depth(), ImageLoader::GetName( fmt ),
+			           nMip, w, h, d,
+			           nNew, nOld );
+			DevWarning( "VTF '%s' (%dx%dx%d %s): mip %d is %dx%dx%d, size %zd bytes but legacy vtex layout "
+			            "used %zd. Mip offsets will not match file data.\n",
+			            pDebugName ? pDebugName : "<unknown>",
+			            pVTF->Width(), pVTF->Height(), pVTF->Depth(), ImageLoader::GetName( fmt ),
+			            nMip, w, h, d,
+			            nNew, nOld );
+			return; // first mismatch is enough, every later offset is shifted anyway
+		}
+
+		w = w > 1 ? w >> 1 : 1;
+		h = h > 1 ? h >> 1 : 1;
+		d = d > 1 ? d >> 1 : 1;
+	}
+}
+
 //-----------------------------------------------------------------------------
 // 360 Conversion
 //-----------------------------------------------------------------------------

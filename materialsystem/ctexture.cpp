@@ -2771,6 +2771,9 @@ void CTexture::Precache()
 		goto precacheFailed;
 	}
 
+	// dimhotepus: Detect VTFs whose mip layout differs from legacy vtex one.
+	VTF_WarnIfLegacyMipLayoutDiffers( pVTFTexture, pCacheFileName );
+
 	// NOTE: Don't set the image format in case graphics are active
 	VectorCopy( pVTFTexture->Reflectivity(), m_vecReflectivity );
 	m_dimsMapping.m_nWidth = pVTFTexture->Width();
@@ -4141,6 +4144,9 @@ bool SLoadTextureBitsFromFile( IVTFTexture **ppOutVtfTexture, FileHandle_t hFile
 		Warning( "Error reading texture header \"%s\"\n", pCacheFileName );
 		return false;
 	}
+
+	// dimhotepus: Detect VTFs whose mip layout differs from legacy vtex one.
+	VTF_WarnIfLegacyMipLayoutDiffers( *ppOutVtfTexture, pCacheFileName );
 
 	// Need to record this now, before we ask for the trimmed down data to potentially be loaded.
 	TexDimensions_t dimsMappingCurrent( ( *ppOutVtfTexture )->Width(), ( *ppOutVtfTexture )->Height(), ( *ppOutVtfTexture )->MipCount(), ( *ppOutVtfTexture )->Depth() );
