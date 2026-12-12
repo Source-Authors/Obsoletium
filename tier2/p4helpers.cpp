@@ -99,7 +99,7 @@ bool CP4File::SetFileType( [[maybe_unused]] const CUtlString& desiredFileType)
 	return false;
 
   return p4->SetFileType( m_sFilename.String(), desiredFileType.String() );*/
-	return true;
+	return false;
 }
 
 
