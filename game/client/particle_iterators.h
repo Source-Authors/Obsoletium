@@ -130,7 +130,8 @@ inline CParticleRenderIterator::CParticleRenderIterator()
 
 	m_MinZ = std::numeric_limits<decltype(m_MinZ)>::max();
 	m_MaxZ = std::numeric_limits<decltype(m_MaxZ)>::lowest();
-	BitwiseClear(m_zCoords);
+	// dimhotepus: Added initially, but too costly and nb reads from uninitialized.
+	// BitwiseClear(m_zCoords);
 	m_nZCoords = 0;
 
 	m_pCur = nullptr;
@@ -179,6 +180,9 @@ inline const Particle* CParticleRenderIterator::GetNext( float sortKey )
 		m_MinZ = MIN( sortKey, m_MinZ );
 		m_MaxZ = MAX( sortKey, m_MaxZ );
 		
+		// dimhotepus: Check we do not overflow Z coords.
+		Assert( m_nZCoords < ssize(m_zCoords) );
+
 		m_zCoords[m_nZCoords] = sortKey;
 		++m_nZCoords;
 	}
