@@ -2472,7 +2472,7 @@ void CSceneEntity::StartPlayback( void )
 		if ( !m_pScene )
 		{
 			// dimhotepus: Dump missed scene files only once.
-			if ( !missedSceneFiles.Find( STRING( m_iszSceneFile ) ) )
+			if ( missedSceneFiles.Find( STRING( m_iszSceneFile ) ) == missedSceneFiles.InvalidIndex() )
 			{
 				DevMsg( "%s missing from scenes.image\n", STRING( m_iszSceneFile ) );
 				missedSceneFiles.AddToTail( STRING( m_iszSceneFile )) ;
