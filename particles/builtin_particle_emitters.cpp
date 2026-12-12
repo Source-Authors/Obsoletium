@@ -392,8 +392,8 @@ class C_OP_ContinuousEmitter : public CParticleOperatorInstance
 			pParticles->m_fl4CurTime = ReplicateX4( flPrevDrawTime );
 
 			// dimhotepus: Use int as cycle counter.
-			int maxDrawTime = static_cast<int>( flCurrDrawTime * 10 );
-			for( int i = static_cast<int>( flPrevDrawTime * 10 ); i < maxDrawTime; i++ )
+			const int nSteps = static_cast<int>( ceilf( ( flCurrDrawTime - flPrevDrawTime ) * 10.0f ) );
+			for ( int i = 0; i < nSteps; i++ )
 			{
 				pParticles->Simulate( .1f, false );
 			}
