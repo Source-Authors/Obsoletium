@@ -10,8 +10,7 @@
 //-----------------------------------------------------------------------------
 // dimhotepus: clang-cl defines _MSC_VER but doesn't use MSVC warning numbers.
 #ifndef __clang__
-#pragma warning( \
-    error : 4789)  // warning C4789: destination of memory copy is too small
+#pragma warning(error : 4789)  // warning C4789: destination of memory copy is too small
 #endif
 
 // Include the annotation header file.

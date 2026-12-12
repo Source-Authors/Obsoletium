@@ -21,7 +21,7 @@
 //			*pReturn - string buffer to receive read string
 //			size - size of specified buffer
 //-----------------------------------------------------------------------------
-bool GetVConfigRegistrySetting( const char *pName, char *pReturn, unsigned long size )
+bool GetVConfigRegistrySetting( const char *pName, OUT_Z_CAP(size) char *pReturn, unsigned long size )
 {
 	// dimhotepus: Null terminate.
 	if (size)
@@ -39,10 +39,10 @@ bool GetVConfigRegistrySetting( const char *pName, char *pReturn, unsigned long 
 	DWORD dwType, dwSize = size;
 	bool isRead = RegQueryValueEx( hregkey, pName, nullptr, &dwType, (LPBYTE) pReturn, &dwSize ) == ERROR_SUCCESS;
 	// dimhotepus: Harden checks, must be string. 
-	AssertMsg( !isRead || dwType == REG_SZ, "Expected string in HKEY_CURRENT_USER\\%s\\%s, got %d\n", VPROJECT_REG_KEY, pName, dwType );
+	AssertMsg( !isRead || dwType == REG_SZ || dwType == REG_EXPAND_SZ, "Expected string in HKEY_CURRENT_USER\\%s\\%s, got %d\n", VPROJECT_REG_KEY, pName, dwType );
 	// dimhotepus: Ensure always zero-terminate.
-	pReturn[dwSize / sizeof(tchar)] = '\0';
-	return isRead && dwType == REG_SZ;
+	pReturn[min( dwSize / sizeof( tchar ), static_cast<size_t>( size - 1 ) )] = '\0';
+	return isRead && ( dwType == REG_SZ || dwType == REG_EXPAND_SZ );
 }
 
 //-----------------------------------------------------------------------------
@@ -102,7 +102,7 @@ void SetVConfigRegistrySetting( const char *pName, const char *pValue, bool bNot
 // Input  : *pName - name of the subKey to set
 //			*pValue - string value
 //-----------------------------------------------------------------------------
-bool RemoveObsoleteVConfigRegistrySetting( const char *pValueName, char *pOldValue, unsigned long size )
+bool RemoveObsoleteVConfigRegistrySetting( const char *pValueName, OUT_Z_CAP_OPT(size) char *pOldValue, unsigned long size )
 {
 	{
 		// Open the key
@@ -121,7 +121,7 @@ bool RemoveObsoleteVConfigRegistrySetting( const char *pValueName, char *pOldVal
 			// Get the value
 			if ( RegQueryValueEx( hregkey, pValueName, nullptr, &dwType, (LPBYTE) pOldValue, &dwSize ) != ERROR_SUCCESS ||
 				// dimhotepus: Harden checks, must be string.
-				dwType != REG_SZ )
+				dwType == REG_SZ || dwType == REG_EXPAND_SZ )
 			{
 				pOldValue[0] = '\0';
 				return false;
@@ -129,7 +129,7 @@ bool RemoveObsoleteVConfigRegistrySetting( const char *pValueName, char *pOldVal
 			else
 			{
 				// dimhotepus: Harden checks, zero terminate.
-				pOldValue[dwSize / sizeof(TCHAR)] = '\0';
+				pOldValue[min( dwSize / sizeof( tchar ), static_cast< size_t >( size - 1 ) )] = '\0';
 			}
 		}
 		
@@ -163,7 +163,7 @@ bool ConvertObsoleteVConfigRegistrySetting( const char *pValueName )
 }
 #else
 // dimhotepus: POSIX port.
-bool GetVConfigRegistrySetting( [[maybe_unused]] const char *pName, char *pReturn, unsigned long size )
+bool GetVConfigRegistrySetting( [[maybe_unused]] const char *pName, OUT_Z_CAP_OPT(size) char *pReturn, unsigned long size )
 {
 	if ( size )
 		pReturn[0] = '\0';
