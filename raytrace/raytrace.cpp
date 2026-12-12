@@ -679,8 +679,9 @@ float RayTracingEnvironment::CalculateCostsOfSplit(
 	nleft=nright=nboth=0;
 	
 	// now, label each triangle. Since we have not converted the triangles into
-	// intersection fromat yet, we can use the CoordSelect0 field of each as a temp.
-	float min_coord=FLT_MAX,max_coord=FLT_MIN;
+	// intersection format yet, we can use the CoordSelect0 field of each as a temp.
+	// dimhotepus: FLT_MIN -> -FLT_MAX.
+	float min_coord=FLT_MAX,max_coord=-FLT_MAX;
 
 	for(int t=0;t<ntris;t++)
 	{
