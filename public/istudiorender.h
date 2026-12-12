@@ -271,7 +271,8 @@ public:
 //-----------------------------------------------------------------------------
 // Studio render interface
 //-----------------------------------------------------------------------------
-constexpr inline char STUDIO_RENDER_INTERFACE_VERSION[]{"VStudioRender025"};
+// dimhotepus: 25 -> 26 as MAX_DRAW_MODEL_INFO_MATERIALS goes from 8 to 12.
+constexpr inline char STUDIO_RENDER_INTERFACE_VERSION[]{"VStudioRender026"};
 
 abstract_class IStudioRender : public IAppSystem
 {
