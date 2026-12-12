@@ -1961,7 +1961,8 @@ class C_INIT_RandomSequence : public CParticleOperatorInstance
 		for( ; nParticleCount--; start_p++ )
 		{
 			pSequence = pParticles->GetFloatAttributePtrForWrite( PARTICLE_ATTRIBUTE_SEQUENCE_NUMBER, start_p );
-			*pSequence = pParticles->RandomInt( m_nSequenceMin, m_nSequenceMax );
+			// dimhotepus: RandomFloat here will not pick m_nSequenceMax, so can't replace.
+			*pSequence = static_cast<float>( pParticles->RandomInt( m_nSequenceMin, m_nSequenceMax ) );
 		}
 	}
 
@@ -3703,8 +3704,8 @@ class C_INIT_RandomSecondSequence : public CParticleOperatorInstance
 		for( ; nParticleCount--; start_p++ )
 		{
 			pSequence = pParticles->GetFloatAttributePtrForWrite( PARTICLE_ATTRIBUTE_SEQUENCE_NUMBER1, start_p );
-			// dimhotepus: RandomInt -> RandomFloat
-			*pSequence = pParticles->RandomFloat( m_nSequenceMin, m_nSequenceMax );
+			// dimhotepus: RandomFloat here will not pick m_nSequenceMax, so can't replace.
+			*pSequence = static_cast<float>( pParticles->RandomInt( m_nSequenceMin, m_nSequenceMax ) );
 		}
 	}
  
