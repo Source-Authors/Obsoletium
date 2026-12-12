@@ -62,9 +62,11 @@ void RayTracingEnvironment::RenderScene(
 	VectorAligned dxvectortimes2(dxvector);
 	dxvectortimes2+=dxvector;
 
-	// dimhotepus: Fix y delta computation.
-	VectorAligned dyvector(LRCorner);
-	dyvector-=LLCorner;
+	// right, LLCorner - ULCorner
+	// Each row starts at SLoc = ULCorner + dyvector*y, so the row step has to be
+	// the left edge (LL - UL).
+	VectorAligned dyvector(LLCorner);
+	dyvector-=ULCorner;
 	dyvector*=(1.0f/height);
 
 
