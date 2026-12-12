@@ -1130,10 +1130,14 @@ void CParticleCollection::Init( CParticleSystemDefinition *pDef, float flDelay, 
 //-----------------------------------------------------------------------------
 bool CParticleCollection::Init( CParticleSystemDefinition *pDef )
 {
-	// dimhotepus: Warng if particle system is not precached. 
+	// dimhotepus: Warning if particle system is not precached. 
 	if ( !pDef || !pDef->IsPrecached() )
 	{
 		Warning( "Particlelib: Missing precache for particle system type \"%s\"!\n", pDef ? pDef->GetName() : "unknown" );
+	}
+
+	if ( !pDef )
+	{
 		CParticleSystemDefinition *pErrorDef = g_pParticleSystemMgr->FindParticleSystem( "error" );
 		if ( pErrorDef )
 		{
