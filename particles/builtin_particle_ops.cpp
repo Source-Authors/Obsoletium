@@ -4246,8 +4246,8 @@ void C_OP_RemapDotProductToScalar::Operate( CParticleCollection *pParticles, flo
 		}
 		if ( ATTRIBUTES_WHICH_ARE_INTS & ( 1 << m_nFieldOutput ) )
 		{
-			// dimhotepus: floorf
-			*pOutput = floorf ( flOutput );
+			// dimhotepus: truncf
+			*pOutput = truncf ( flOutput );
 		}
 		else
 		{
@@ -4349,8 +4349,8 @@ void C_OP_RemapCPtoScalar::Operate( CParticleCollection *pParticles, float flStr
 		}
 		if ( ATTRIBUTES_WHICH_ARE_INTS & ( 1 << m_nFieldOutput ) )
 		{
-			// dimhotepus: floorf
-			*pOutput = floorf ( flOutput );
+			// dimhotepus: truncf
+			*pOutput = truncf ( flOutput );
 		}
 		else
 		{
