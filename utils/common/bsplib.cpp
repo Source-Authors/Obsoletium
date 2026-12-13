@@ -3283,7 +3283,7 @@ void 	GetVectorForKey (entity_t *ent, const char *key, Vector& vec)
 	const char *k = ValueForKey (ent, key);
 	vector_type_t v1 = 0, v2 = 0, v3 = 0;
 	constexpr auto format = GetVector3FormatSpecifier();
-	if ( !Q_isempty( k ) && sscanf (k, format, &v1, &v2, &v3) != 3 )
+	if ( !Q_isempty( k ) && sscanf( k, format, &v1, &v2, &v3 ) != 3 )
 	{
 		Warning( "Key '%s' has value '%s' which is not a vector3.\n", key, k );
 	}
@@ -3298,7 +3298,8 @@ void 	GetVector2DForKey (entity_t *ent, const char *key, Vector2D& vec)
 	const char *k = ValueForKey (ent, key);
 	vector_type_t v1 = 0, v2 = 0;
 	constexpr auto format = GetVector2FormatSpecifier();
-	if ( sscanf (k, format, &v1, &v2) != 2 )
+	// dimhotepus: Check for not empty.
+	if ( !Q_isempty( k ) && sscanf( k, format, &v1, &v2 ) != 2 )
 	{
 		Warning( "key '%s' has value '%s' which is not a vector2.\n", key, k );
 	}
@@ -3312,7 +3313,8 @@ void 	GetAnglesForKey (entity_t *ent, const char *key, QAngle& angle)
 	const char *k = ValueForKey (ent, key);
 	vector_type_t v1 = 0, v2 = 0, v3 = 0;
 	constexpr auto format = GetAnglesFormatSpecifier();
-	if ( sscanf (k, format, &v1, &v2, &v3) != 3 )
+	// dimhotepus: Check for not empty.
+	if ( !Q_isempty( k ) && sscanf( k, format, &v1, &v2, &v3 ) != 3 )
 	{
 		Warning( "key '%s' has value '%s' which is not a qangle.\n", key, k );
 	}
