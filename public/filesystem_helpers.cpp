@@ -106,11 +106,11 @@ skipwhite:
 			}
 
 			// dimhotepus: TF2: Ensure buffer length is not overrunning!
-			// dimhotepus:Check before storing, so a token of exactly maxLen chars followed
+			// dimhotepus: Check before storing, so a token of exactly maxLen chars followed
 			// by its closing quote is not reported as an overflow.
 			if ( len == maxLen )
 			{
-				// dimhotepus:Leave the char that did not fit in the stream.
+				// dimhotepus: Leave the char that did not fit in the stream.
 				--pFileBytes;
 
 				pTokenOut[len] = '\0';
@@ -148,7 +148,7 @@ skipwhite:
 		// reported as an overflow.
 		if ( len == maxLen )
 		{
-			// dimhotepus:pFileBytes still points at the char that did not fit.
+			// dimhotepus: pFileBytes still points at the char that did not fit.
 			pTokenOut[len] = '\0';
 			AssertMsg(false,
 				"Token overflow. %s token overflow at position %zd. Copied only %zu chars to %s",

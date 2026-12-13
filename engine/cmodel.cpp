@@ -314,7 +314,7 @@ void CM_FreeMap(void)
 		a.ResetLeaf();
 	}
 
-	// dimhotepus:Reset cached leafs on map unload.
+	// dimhotepus: Reset cached leafs on map unload.
 	extern CFastPointLeafNum g_ELightLeafAccessors[32];
 	for ( auto &a : g_ELightLeafAccessors )
 	{
