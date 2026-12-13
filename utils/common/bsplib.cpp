@@ -3987,7 +3987,7 @@ const char *ResolveStaticPropToModel( const char *pPropName )
 	if ( pPropNumber )
 	{
 		// dimhotepus: Check prop number is integer as VRAD writes.
-		if ( sscanf( pPropNumber+1, "%d.vhv", &iProp ) == 0 )
+		if ( sscanf( pPropNumber + 1, "%d.vhv", &iProp ) != 1 )
 		{
 			return nullptr;
 		}
