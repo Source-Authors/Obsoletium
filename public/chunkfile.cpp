@@ -488,12 +488,11 @@ ChunkFileResult_t CChunkFile::ReadNext(OUT_Z_CAP(nNameSize) char *szName, intp n
 			case STRING:
 			{
 				char szNext[MAX_KEYVALUE_LEN];
-				trtoken_t eNextTokenType;
 
 				//
 				// Read the next token to determine what we have.
 				//
-				eNextTokenType = m_TokenReader.NextToken(szNext);
+				trtoken_t eNextTokenType = m_TokenReader.NextToken(szNext);
 
 				switch (eNextTokenType)
 				{
@@ -504,15 +503,12 @@ ChunkFileResult_t CChunkFile::ReadNext(OUT_Z_CAP(nNameSize) char *szName, intp n
 							// Beginning of new chunk.
 							m_nCurrentDepth++;
 							eChunkType = ChunkType_Chunk;
-							szValue[0] = '\0';
 							return(ChunkFile_Ok);
 						}
-						else
-						{
-							// Unexpected symbol.
-							Q_strncpy(m_szErrorToken, szNext, sizeof( m_szErrorToken ) );
-							return(ChunkFile_UnexpectedSymbol);
-						}
+
+						// Unexpected symbol.
+						Q_strncpy(m_szErrorToken, szNext, sizeof( m_szErrorToken ) );
+						return(ChunkFile_UnexpectedSymbol);
 					}
 
 					case STRING:
@@ -529,16 +525,22 @@ ChunkFileResult_t CChunkFile::ReadNext(OUT_Z_CAP(nNameSize) char *szName, intp n
 						// Unexpected end of file.
 						return(ChunkFile_UnexpectedEOF);
 					}
-					
+
 					case TOKENSTRINGTOOLONG:
 					{
 						// String too long or unterminated string.
 						return ChunkFile_StringTooLong;
 					}
-				}
 
-				// dimhotepus: Add missed break.
-				break;
+					// dimhotepus: INTEGER, TOKENERROR, etc. Stock fell through to the outer
+					// OPERATOR case (UnexpectedSymbol with the key name); a plain break would
+					// return EOF at depth 0 and silently stop loading the map.
+					default:
+					{
+						Q_strncpy(m_szErrorToken, szNext, sizeof( m_szErrorToken ) );
+						return(ChunkFile_UnexpectedSymbol);
+					}
+				}
 			}
 
 			case OPERATOR:
@@ -549,17 +551,23 @@ ChunkFileResult_t CChunkFile::ReadNext(OUT_Z_CAP(nNameSize) char *szName, intp n
 					m_nCurrentDepth--;
 					return(ChunkFile_EndOfChunk);
 				}
-				else
-				{
-					// Unexpected symbol.
-					Q_strncpy(m_szErrorToken, szName, sizeof( m_szErrorToken ) );
-					return(ChunkFile_UnexpectedSymbol);
-				}
+
+				// Unexpected symbol.
+				Q_strncpy(m_szErrorToken, szName, sizeof( m_szErrorToken ) );
+				return(ChunkFile_UnexpectedSymbol);
 			}
 
 			case TOKENSTRINGTOOLONG:
 			{
 				return ChunkFile_StringTooLong;
+			}
+
+			// dimhotepus: INTEGER, TOKENERROR, etc. as a key/chunk name. Stock skipped
+			// the switch and reported EOF / UnexpectedEOF; report the bad token instead.
+			default:
+			{
+				Q_strncpy(m_szErrorToken, szName, sizeof( m_szErrorToken ) );
+				return(ChunkFile_UnexpectedSymbol);
 			}
 		}
 	}
