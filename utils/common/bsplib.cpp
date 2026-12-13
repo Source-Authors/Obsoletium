@@ -2198,10 +2198,10 @@ dheader_t* OpenBSPFile( const char *filename )
 	dheader_t *header = nullptr;
 
 	// load the file header
-	if (!LoadFile( filename, (void **)&header ))
+	if ( !LoadFile( filename, (void **)&header ) )
 	{
-		Warning("Unable to load map '%s'.\n", filename);
-		return nullptr;
+		free( header ); // LoadFile allocated 1 byte even for empty files.
+		Error( "Unable to load map '%s': file is empty.\n", filename );
 	}
 
 	if ( g_bSwapOnLoad )
@@ -2457,10 +2457,10 @@ bool LoadBSPFile_FileSystemOnly( const char *filename )
 	//
 	// load the file header
 	//
-	if (!LoadFile( filename, (void **)&header ))
+	if ( !LoadFile( filename, (void **)&header ) )
 	{
-		Warning("Unable to load map '%s'.\n", filename);
-		return false;
+		free( header ); // LoadFile allocated 1 byte even for empty files.
+		Error( "Unable to load map '%s': file is empty.\n", filename );
 	}
 	RunCodeAtScopeExit(free( header ));
 
