@@ -357,6 +357,9 @@ void ProcessWorldModel (void)
 	// this merges all of the solid nodes that have separating planes
 	if (!noprune)
 	{
+		// dimhotepus: Correctly time prune nodes.
+		start = Plat_FloatTime();
+
 		Msg("\n");
 		Msg("PruneNodes...");
 
