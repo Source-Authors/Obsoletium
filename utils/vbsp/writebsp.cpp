@@ -1400,43 +1400,57 @@ int PointLeafnum ( dmodel_t* pModel, const Vector& p )
 //-----------------------------------------------------------------------------
 // Adds a node to the bounding box
 //-----------------------------------------------------------------------------
-static void AddNodeToBounds(int node, CUtlVector<int>& skipAreas, Vector& mins, Vector& maxs)
+// dimhotepus: Add depth.
+static void AddNodeToBounds(int node, CUtlVector<int>& skipAreas, Vector& mins, Vector& maxs, int depth = 0)
 {
-	static int prevNode = INT_MIN;
-
 	// not a leaf
 	if (node >= 0)
 	{
-		// dimhotepus: Prevent stack overflow due to infinite recursion for empty maps.
-		if (prevNode == node)
+		// dimhotepus: Guard against broken trees (empty maps have zeroed nodes whose
+		// children point back to node 0 => infinite recursion). A valid BSP tree can't
+		// be deeper than the node count, so deeper means a cycle.
+		if (node >= numnodes || depth > numnodes)
 		{
-			Warning("Overflow bounds by node %d, skipping the rest.\n", node);
+			Warning("Bad BSP node %d (depth %d, %d nodes), skipping its bounds.\n", node, depth, numnodes);
 			return;
 		}
 
-		prevNode = node;
+		for (int child : dnodes[node].children)
+		{
+			// dimhotepus: Self-referencing child (empty map).
+			if (child == node)
+			{
+				Warning("BSP node %d references itself, skipping.\n", node);
+				continue;
+			}
 
-		AddNodeToBounds( dnodes[node].children[0], skipAreas, mins, maxs );
-		AddNodeToBounds( dnodes[node].children[1], skipAreas, mins, maxs );
+			AddNodeToBounds( child, skipAreas, mins, maxs, depth + 1 );
+		}
 	}
 	else
 	{
 		int leaf = - 1 - node;
+
+		// dimhotepus: Validate leaf index.
+		if (leaf >= numleafs)
+		{
+			Warning("Bad BSP leaf %d (%d leafs), skipping its bounds.\n", leaf, numleafs);
+			return;
+		}
 
 		// Don't bother with solid leaves
 		if (dleafs[leaf].contents & CONTENTS_SOLID)
 			return;
 
 		// Skip 3D skybox
-		int i;
-		for ( i = skipAreas.Count(); --i >= 0; )
+		for ( intp i = skipAreas.Count(); --i >= 0; )
 		{
 			if (dleafs[leaf].area == skipAreas[i])
 				return;
 		}
 
 		unsigned int firstface = dleafs[leaf].firstleafface;
-		for ( i = 0; i < dleafs[leaf].numleaffaces; ++i )
+		for ( int i = 0; i < dleafs[leaf].numleaffaces; ++i )
 		{
 			unsigned int face = dleaffaces[ firstface + i ];
 
