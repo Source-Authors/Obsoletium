@@ -306,7 +306,7 @@ public:
 void CStudioPhysics::ParseKeydata( void )
 {
 	IVPhysicsKeyParser *pParser = physcollision->VPhysicsKeyParserCreate( GetVCollide()->pKeyValues );
-	RunCodeAtScopeExit( physcollision->VPhysicsKeyParserDestroy( pParse ) );
+	RunCodeAtScopeExit( physcollision->VPhysicsKeyParserDestroy( pParser ) );
 
 	while ( !pParser->Finished() )
 	{

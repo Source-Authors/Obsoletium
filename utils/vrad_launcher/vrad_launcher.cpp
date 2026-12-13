@@ -22,6 +22,52 @@
 namespace
 {
 
+template< intp size >
+[[nodiscard]] std::error_code MakeFullPath( const char *in, char ( &out )[size] )
+{
+	if ( in[0] == CORRECT_PATH_SEPARATOR || in[0] == INCORRECT_PATH_SEPARATOR ||
+	     in[1] == ':' )
+	{
+		// It's already a full path.
+		V_strcpy_safe( out, in );
+	}
+	else
+	{
+		try
+		{
+			std::error_code       rc;
+			std::filesystem::path cwd{ std::filesystem::current_path( rc ) };
+
+			if ( rc )
+				return rc;
+
+			Q_WStringToUTF8( cwd.c_str(), out, size * sizeof( out[0] ) );
+		}
+		catch ( const std::bad_alloc & )
+		{
+			return std::error_code{ ENOMEM, std::generic_category() };
+		}
+
+		V_strcat_safe( out, CORRECT_PATH_SEPARATOR_S );
+		V_strcat_safe( out, in );
+	}
+
+	return std::error_code{};
+}
+
+[[nodiscard]] int GetBothArgIndex( int argc, char *argv[] )
+{
+	int both_arg{ 0 };
+	for ( int arg{ 1 }; arg < argc; arg++ )
+	{
+		if ( V_strieq( argv[arg], "-both" ) )
+		{
+			both_arg = arg;
+		}
+	}
+	return both_arg;
+}
+
 // dimhotepus: Load module, run one pass, unload. vrad_dll has lots of global/static
 // state that is never reset; stock relied on DLL reload between -ldr and -hdr passes.
 [[nodiscard]] int RunVradPass( const char *module_name, int argc, char **argv )

@@ -1,6 +1,6 @@
 // Copyright Valve Corporation, All rights reserved.
 //
-// Valve Radiosity launcher.
+// Valve Visible Information Set launcher.
 
 #include "stdafx.h"
 
@@ -134,7 +134,7 @@ int main( int argc, char *argv[] )
 	{
 		fprintf( stderr, "vvis error: Can't load '%s'.\n%s", module_name,
 		         mod.error_code().message().c_str() );
-		return mod.error_code().value;
+		return mod.error_code().value();
 	}
 
 	const auto                           kFactoryName = CREATEINTERFACE_PROCNAME;
@@ -145,7 +145,7 @@ int main( int argc, char *argv[] )
 	if ( !factory )
 	{
 		fprintf( stderr, "vvis error: Can't get '%s' factory from '%s'.\n",
-		         kFactoryName, kModuleName );
+		         kFactoryName, module_name );
 		return EINVAL;
 	}
 
@@ -156,7 +156,7 @@ int main( int argc, char *argv[] )
 	if ( !vvis )
 	{
 		fprintf( stderr, "vvis error: Can't get '%s' interface from '%s'.\n",
-		         kInterfaceName, kModuleName );
+		         kInterfaceName, module_name );
 		return EINVAL;
 	}
 

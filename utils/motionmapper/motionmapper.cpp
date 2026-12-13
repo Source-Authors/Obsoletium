@@ -925,16 +925,16 @@ void BuildIndividualMeshes( s_source_t *psource );
 void Grab_Triangles( const Args &args, FILE *in, s_source_t *psource,
                      ParseContext &context )
 {
-	// dimhtepus: changed to std::numeric_limits<float>::max() and
-	// std::numeric_limits<float>::lower() as 99999/-99999 is magic
+	// dimhotepus: changed to std::numeric_limits<float>::max() and
+	// std::numeric_limits<float>::lowest() as 99999/-99999 is magic
 	// consts.
 	Vector vmin{
 		std::numeric_limits< float >::max(),
 		std::numeric_limits< float >::max(),
 		std::numeric_limits< float >::max(),
 	},
-	vmax{ std::numeric_limits< float >::lower(), std::numeric_limits< float >::lower(),
-		  std::numeric_limits< float >::lower() };
+	vmax{ std::numeric_limits< float >::lowest(), std::numeric_limits< float >::lowest(),
+		  std::numeric_limits< float >::lowest() };
 
 	g_numfaces = 0;
 	numvlist = 0;
