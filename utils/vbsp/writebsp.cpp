@@ -122,6 +122,13 @@ void EmitLeaf (node_t *node)
 	if (numleafs >= MAX_MAP_LEAFS)
 		Error ("Too many BSP leaves, max = %d", MAX_MAP_LEAFS);
 
+	// dimhotepus: MAX_MAP_AREAS went from 256 to 1024, and the engine was updated to match (area bit arrays, MAX_AREA_STATE_BYTES 128).
+	// dimhotepus: But the leaf struct in the BSP file (dleaf_t) still stores the area as short area:9. That is a signed 9-bit field, so it holds at most 255.
+	// dimhotepus: vbsp now accepts up to 1024 areas, so area 256 is written as −256. Areaportal visibility breaks for those areas, and there is no error.
+	// dimhotepus: The 9-bit fields in the engine's own leaf structs, which the patch doesn't touch, have the same limit. Making the field wider would change the BSP format.
+	if (node->area < 0 || node->area > 255)
+    	Error("Leaf area %d exceeds BSP format limit (255).\n", node->area);
+
 	node->diskId = numleafs;
 	leaf_p = &dleafs[numleafs];
 	numleafs++;
