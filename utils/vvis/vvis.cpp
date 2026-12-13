@@ -518,11 +518,15 @@ void LoadPortals (char *name)
 			!= 3)
 			Error ("LoadPortals: reading portal %i", i);
 
-		if (numpoints > MAX_POINTS_ON_WINDING)
-			Error ("LoadPortals: portal %i has too many points", i);
+		// dimhotepus: Correctly check lower bound.
+		if ( numpoints < 3 || numpoints > MAX_POINTS_ON_WINDING )
+			Error ("LoadPortals: portal %i has bad point count %i (valid 3..%i)", i, numpoints, MAX_POINTS_ON_WINDING);
 
-		if ( leafnums[0] > portalclusters || leafnums[1] > portalclusters )
-			Error ("LoadPortals: reading portal %i", i);
+		// dimhotepus: Correctly check lower bound.
+		if ( leafnums[0] < 0 || leafnums[0] >= portalclusters ||
+		     leafnums[1] < 0 || leafnums[1] >= portalclusters )
+			Error ("LoadPortals: portal %i has bad leafs %i, %i (valid 0..%i)",
+				i, leafnums[0], leafnums[1], portalclusters - 1);
 		
 		winding_t *w = p->winding = NewWinding (numpoints);
 		w->original = true;
