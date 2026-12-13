@@ -22,53 +22,41 @@
 namespace
 {
 
-template< intp size >
-[[nodiscard]] std::error_code MakeFullPath( const char *in, char ( &out )[size] )
+// dimhotepus: Load module, run one pass, unload. vrad_dll has lots of global/static
+// state that is never reset; stock relied on DLL reload between -ldr and -hdr passes.
+[[nodiscard]] int RunVradPass( const char *module_name, int argc, char **argv )
 {
-	if ( in[0] == CORRECT_PATH_SEPARATOR || in[0] == INCORRECT_PATH_SEPARATOR ||
-	     in[1] == ':' )
+	s1::ScopedDll mod{ module_name, 0 };
+	if ( !mod )
 	{
-		// It's already a full path.
-		V_strcpy_safe( out, in );
-	}
-	else
-	{
-		try
-		{
-			std::error_code       rc;
-			std::filesystem::path cwd{ std::filesystem::current_path( rc ) };
-
-			if ( rc )
-				return rc;
-
-			Q_WStringToUTF8( cwd.c_str(), out, size * sizeof( out[0] ) );
-		}
-		catch ( const std::bad_alloc & )
-		{
-			return std::error_code{ ENOMEM, std::generic_category() };
-		}
-
-		V_strcat_safe( out, CORRECT_PATH_SEPARATOR_S );
-		V_strcat_safe( out, in );
+		fprintf( stderr, "vrad error: Can't load '%s'.\n%s", module_name,
+		         mod.error_code().message().c_str() );
+		return mod.error_code().value();
 	}
 
-	return std::error_code{};
+	constexpr auto kFactoryName = CREATEINTERFACE_PROCNAME;
+	auto [factory, err] = mod.GetFunction< CreateInterfaceFnT< IVRadDLL > >( kFactoryName );
+	if ( !factory )
+	{
+		fprintf( stderr, "vrad error: Can't get '%s' factory from '%s'.\n",
+		         kFactoryName, module_name );
+		return EINVAL;
+	}
+
+	int ret{ 0 };
+	IVRadDLL *vrad{ factory( VRAD_INTERFACE_VERSION, &ret ) };
+	if ( !vrad )
+	{
+		fprintf( stderr, "vrad error: Can't get '%s' interface from '%s'.\n",
+		         VRAD_INTERFACE_VERSION, module_name );
+		return EINVAL;
+	}
+
+	return vrad->main( argc, argv );
+	// mod unloads here => next pass starts with fresh DLL globals.
 }
 
-[[nodiscard]] int GetBothArgIndex( int argc, char *argv[] )
-{
-	int both_arg{ 0 };
-	for ( int arg{ 1 }; arg < argc; arg++ )
-	{
-		if ( V_strieq( argv[arg], "-both" ) )
-		{
-			both_arg = arg;
-		}
-	}
-	return both_arg;
-}
-
-} // namespace
+}  // namespace
 
 int main( int argc, char *argv[] )
 {
@@ -109,73 +97,26 @@ int main( int argc, char *argv[] )
 	V_sprintf_safe( redirect_path, "%s" CORRECT_PATH_SEPARATOR_S "%s", full_path,
 	                kRedirectFileName );
 
-	s1::ScopedDll mod{ nullptr, 0 };
-	char          module_name[MAX_FILEPATH];
+	char module_name[MAX_FILEPATH];
+	V_strcpy_safe( module_name, kModuleName );
 
-	// First, look for vrad.redirect and load the dll specified in there if
-	// possible.
+	// First, look for vrad.redirect and use the module specified there.
 	if ( auto [f, err2] =
 	     s1::posix::posix_file_stream_factory::open( redirect_path, "rt" );
 	     !err2 )
 	{
+		char redirected[MAX_FILEPATH];
 		char *name{ nullptr };
-		if ( std::tie( name, err2 ) = f.gets( module_name ); !err2 )
+		if ( std::tie( name, err2 ) = f.gets( redirected ); !err2 )
 		{
 			char *end{ strchr( name, '\n' ) };
 			if ( end )
 				*end = '\0';
 
-			mod = s1::ScopedDll{ name, 0 };
-			if ( !mod )
-			{
-				fprintf( stderr, "vrad warn: Can't find '%s' specified in '%s'.\n", name,
-				         kRedirectFileName );
-				return mod.error_code().value();
-			}
-			else
-			{
-				printf( "vrad: Loaded alternate vrad module '%s' specified in '%s'.\n",
-				        name, kRedirectFileName );
-			}
+			V_strcpy_safe( module_name, name );
+			printf( "vrad: Using alternate vrad module '%s' specified in '%s'.\n",
+			        module_name, kRedirectFileName );
 		}
-	}
-
-	// If it didn't load the module above, then use the
-	if ( !mod )
-	{
-		V_strcpy_safe( module_name, kModuleName );
-
-		mod = s1::ScopedDll{ module_name, 0 };
-	}
-
-	if ( !mod )
-	{
-		fprintf( stderr, "vrad error: Can't load '%s'.\n%s", module_name,
-		         mod.error_code().message().c_str() );
-		return mod.error_code().value;
-	}
-
-	const auto                     kFactoryName = CREATEINTERFACE_PROCNAME;
-	CreateInterfaceFnT< IVRadDLL > factory{ nullptr };
-
-	std::tie( factory, err ) =
-	mod.GetFunction< CreateInterfaceFnT< IVRadDLL > >( kFactoryName );
-	if ( !factory )
-	{
-		fprintf( stderr, "vrad error: Can't get '%s' factory from '%s'.\n",
-		         kFactoryName, kModuleName );
-		return EINVAL;
-	}
-
-	int        ret{ 0 };
-	const auto kInterfaceName = VRAD_INTERFACE_VERSION;
-
-	IVRadDLL *vrad{ factory( kInterfaceName, &ret ) };
-	if ( !vrad )
-	{
-		fprintf( stderr, "vrad error: Can't get '%s' interface from '%s'.\n",
-		         kModuleName, kInterfaceName );
-		return EINVAL;
 	}
 
 	int rc{ 0 };
@@ -190,7 +131,7 @@ int main( int argc, char *argv[] )
 		if ( both_arg )
 			V_strcpy( argv[both_arg], mode ? "-hdr" : "-ldr" );
 
-		rc = vrad->main( argc, argv );
+		rc = RunVradPass( module_name, argc, argv );
 
 		// VRAD failed, return first failure code.
 		if ( rc )
