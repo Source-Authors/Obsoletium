@@ -1120,7 +1120,7 @@ int RunVBSP( int argc, char **argv )
 			g_minLuxelScale = strtof( argv[i+1], nullptr );
 			if (g_minLuxelScale < 1)
 				g_minLuxelScale = 1;
-			Msg("--min-luxel-scale: %f\n", g_luxelScale );
+			Msg("--min-luxel-scale: %f\n", g_minLuxelScale );
 			i++;
 		}
 		else if( V_strieq( argv[i], "-dxlevel" ) )
