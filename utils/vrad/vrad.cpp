@@ -2747,7 +2747,7 @@ static int ParseCommandLine( int argc, char **argv, bool *onlydetail )
 				minchop = strtof( argv[i], nullptr );
 				if ( minchop < 1.0f )
 				{
-					Error( "Expected '-chop' value >= 1, got %f.\n", dispchop );
+					Error( "Expected '-chop' value >= 1, got %f.\n", minchop );
 					return -1;
 				}
 				Msg( "--min-chop: %f\n", minchop );
