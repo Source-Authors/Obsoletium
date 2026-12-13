@@ -156,7 +156,7 @@ int main( int argc, char *argv[] )
 	if ( !vvis )
 	{
 		fprintf( stderr, "vvis error: Can't get '%s' interface from '%s'.\n",
-		         kModuleName, kInterfaceName );
+		         kInterfaceName, kModuleName );
 		return EINVAL;
 	}
 

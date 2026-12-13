@@ -159,7 +159,7 @@ int main( int argc, char *argv[] )
 	if ( !vtex )
 	{
 		fprintf( stderr, "vtex error: Can't get '%s' interface from '%s'.\n",
-		         kModuleName, kInterfaceName );
+		         kInterfaceName, kModuleName );
 		return EINVAL;
 	}
 
