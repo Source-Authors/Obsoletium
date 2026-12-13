@@ -3138,9 +3138,9 @@ void UnparseEntities (void)
 {
 	epair_t	*ep;
 	// dimhotepus: +16 is from TF2 backport.
-	char	line[2048 + 16];
+	char    line[MAX_VALUE * 2 + 16];
 	int		i;
-	char	key[1020], value[1020];
+	char    key[MAX_VALUE], value[MAX_VALUE];
 
 	CUtlBuffer buffer( (intp)0, 0, CUtlBuffer::TEXT_BUFFER );
 	buffer.EnsureCapacity( 256 * 1024 );
