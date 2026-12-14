@@ -421,6 +421,9 @@ static int				s_nMapSurfacesLoaded = 0;
 // Avoid crafted maps that can cause us to crash by having LUMP_SURFEDGES refer to edges that don't actually exist.
 static int				s_nMapEdgesLoaded = 0;
 
+// dimhotepus: Size in bytes of the lighting lump, the per face light offsets are validated against it.
+static int				s_nLightDataSize = 0;
+
 // Lump files are patches for a shipped map
 // List of lump files found when map was loaded. Each entry is the lump file index for that lump id.
 struct lumpfiles_t
@@ -1019,6 +1022,7 @@ void Mod_LoadLighting( CMapLoadHelper &lh )
 {
 	if ( !lh.LumpSize() )
 	{
+		s_nLightDataSize = 0;
 		lh.GetMap()->lightdata = NULL;
 		return;
 	}
@@ -1028,6 +1032,7 @@ void Mod_LoadLighting( CMapLoadHelper &lh )
 	Assert ( lh.LumpVersion() != 0 );
 
 	AllocateLightingData( lh.GetMap(), lh.LumpSize() );
+	s_nLightDataSize = lh.LumpSize();
 	memcpy( lh.GetMap()->lightdata, lh.LumpBase(), lh.LumpSize());
 }
 
@@ -1897,6 +1902,27 @@ void Mod_LoadFaces( void )
 		if ( Mod_LoadSurfaceLightingV1( pLighting, in, lh.GetMap()->lightdata ) )
 		{
 			MSurf_Flags( surfID ) |= SURFDRAW_HASLIGHTSYTLES;
+		}
+
+		// dimhotepus: lightofs comes from the map and the sample pointer built from it is read for every luxel of
+		// every light style (and bump map) when lightmaps are built: (extents + 1)^2 luxels per style, four
+		// times that for bumped surfaces. Make sure all of it is inside the lighting lump.
+		if ( pLighting->m_pSamples )
+		{
+			int nStyles = 0;
+			while ( nStyles < MAXLIGHTMAPS && pLighting->m_nStyles[nStyles] != 255 )
+				++nStyles;
+
+			const int64 nOffset = reinterpret_cast<const byte *>( pLighting->m_pSamples ) - reinterpret_cast<const byte *>( lh.GetMap()->lightdata );
+			const int64 nLuxels = ( static_cast<int64>( pLighting->m_LightmapExtents[0] ) + 1 ) * ( static_cast<int64>( pLighting->m_LightmapExtents[1] ) + 1 );
+			const int64 nBumps = ( pTex->flags & SURF_BUMPLIGHT ) ? ( NUM_BUMP_VECTS + 1 ) : 1;
+			const int64 nBytes = nStyles * nBumps * nLuxels * static_cast<int64>( sizeof( ColorRGBExp32 ) );
+
+			if ( nOffset < 0 || nOffset + nBytes > s_nLightDataSize )
+			{
+				Host_Error( "Mod_LoadFaces: face %d lightmap [%zd, +%zd) is outside the lighting lump (%d bytes).\n",
+					surfnum, static_cast<intp>( nOffset ), static_cast<intp>( nBytes ), s_nLightDataSize );
+			}
 		}
 
 		// set the drawing flags flag
@@ -3420,6 +3446,7 @@ void CModelLoader::Init( void )
 	// Reset.
 	s_nMapSurfacesLoaded = 0;
 	s_nMapEdgesLoaded = 0;
+	s_nLightDataSize = 0;
 }
 
 //-----------------------------------------------------------------------------
