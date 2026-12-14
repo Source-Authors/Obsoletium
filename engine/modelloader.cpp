@@ -749,6 +749,18 @@ CMapLoadHelper::CMapLoadHelper( int lumpToLoad )
 			Sys_Error( "Can't load map '%s' from invalid file handle.", s_szMapName );
 		}
 
+		// dimhotepus: The lump offset and length come straight from the map (or lump file) header. A negative or
+		// out of file lump made the read short and the buffer, which is not cleared, was parsed as if it were
+		// map data (uninitialized heap contents), or requested absurd allocations. Validate against the file.
+		{
+			const int64 nFileSize = static_cast<int64>( g_pFileSystem->Size( fileToUse ) );
+			if ( m_nLumpSize < 0 || m_nLumpOffset < 0 || static_cast<int64>( m_nLumpOffset ) + m_nLumpSize > nFileSize )
+			{
+				Host_Error( "Map '%s' lump %d [%d, +%d) is outside the file (%lld bytes).\n",
+					s_szMapName, lumpToLoad, m_nLumpOffset, m_nLumpSize, nFileSize );
+			}
+		}
+
 		unsigned nOffsetAlign, nSizeAlign, nBufferAlign;
 		g_pFileSystem->GetOptimalIOConstraints( fileToUse, &nOffsetAlign, &nSizeAlign, &nBufferAlign );
 
@@ -772,7 +784,15 @@ CMapLoadHelper::CMapLoadHelper( int lumpToLoad )
 		if ( m_nLumpSize )
 		{
 			g_pFileSystem->Seek( fileToUse, alignedOffset, FILESYSTEM_SEEK_HEAD );
-			g_pFileSystem->ReadEx( m_pRawData, alignedBytesToRead, alignedBytesToRead, fileToUse );
+			const int nBytesRead = g_pFileSystem->ReadEx( m_pRawData, alignedBytesToRead, alignedBytesToRead, fileToUse );
+
+			// dimhotepus: The aligned read may stop at the end of the file, but the lump itself must be complete.
+			if ( static_cast<int64>( nBytesRead ) < static_cast<int64>( m_nLumpOffset - alignedOffset ) + m_nLumpSize )
+			{
+				Host_Error( "Map '%s' lump %d could not be read completely (%d of %d bytes).\n",
+					s_szMapName, lumpToLoad, nBytesRead, m_nLumpSize );
+			}
+
 			m_pData = m_pRawData + ( m_nLumpOffset - alignedOffset );
 		}
 	}
