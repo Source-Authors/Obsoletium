@@ -1617,6 +1617,20 @@ void Mod_LoadVertNormalIndices( void )
 		MSurf_FirstVertNormal( surfID, lh.GetMap() ) = normalIndex;
 		normalIndex += MSurf_VertCount( surfID );
 	}
+
+	// dimhotepus: The renderer reads vertnormalindices[ firstvertnormal + vert ] and then vertnormals[ index ] for
+	// every vertex of every surface, all of it map data and unchecked. The lump must hold an index for every
+	// surface vertex and each index must name an existing normal.
+	if ( normalIndex > count )
+		Host_Error( "Mod_LoadVertNormalIndices: %s has %d vertex normal indices, surfaces need %d.\n",
+			lh.GetMapName(), count, normalIndex );
+
+	for ( int i = 0; i < count; i++ )
+	{
+		if ( out[i] >= lh.GetMap()->numvertnormals )
+			Host_Error( "Mod_LoadVertNormalIndices: %s index %d refers to vertex normal %d, but there are only %d.\n",
+				lh.GetMapName(), i, static_cast<int>( out[i] ), lh.GetMap()->numvertnormals );
+	}
 }
 
 //-----------------------------------------------------------------------------
