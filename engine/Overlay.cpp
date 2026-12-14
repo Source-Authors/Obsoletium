@@ -1134,6 +1134,7 @@ bool COverlayMgr::LoadOverlays( )
 
 	int nOverlayCount = lh.LumpSize() / sizeof( doverlay_t );
 	int nWaterOverlayCount = lh2.LumpSize() / sizeof( dwateroverlay_t );
+	int nOverlayFadeCount = lhOverlayFades.LumpSize() / sizeof( doverlayfade_t );
 
 	// Memory allocation!
 	m_aOverlays.SetSize( static_cast<intp>(nOverlayCount) + nWaterOverlayCount );
@@ -1159,11 +1160,15 @@ bool COverlayMgr::LoadOverlays( )
 		pOverlayOut->m_flV[0] = pOverlayIn->flV[0];
 		pOverlayOut->m_flV[1] = pOverlayIn->flV[1];
 
-		if ( pOverlayFadesIn )
+		// dimhotepus: The fade lump is parallel to the overlays but has its own size: reading entry iOverlay of a
+		// shorter lump ran past it. A fade range of zero (or negative) also divided by zero.
+		if ( pOverlayFadesIn && iOverlay < nOverlayFadeCount )
 		{
 			pOverlayOut->m_flFadeDistMinSq = pOverlayFadesIn->flFadeDistMinSq;
 			pOverlayOut->m_flFadeDistMaxSq = pOverlayFadesIn->flFadeDistMaxSq;
-			pOverlayOut->m_flInvFadeRangeSq = 1.0f / ( pOverlayFadesIn->flFadeDistMaxSq - pOverlayFadesIn->flFadeDistMinSq );
+
+			const float flFadeRangeSq = pOverlayFadesIn->flFadeDistMaxSq - pOverlayFadesIn->flFadeDistMinSq;
+			pOverlayOut->m_flInvFadeRangeSq = flFadeRangeSq > 0.0f ? 1.0f / flFadeRangeSq : 1.0f;
 			
 			pOverlayFadesIn++;
 		}
