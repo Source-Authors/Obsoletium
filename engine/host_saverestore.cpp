@@ -1687,6 +1687,20 @@ void CSaveRestore::RestoreClientState( char const *fileName, bool adjacent )
 	}
 
 
+	// dimhotepus: See LoadSaveData, the section sizes and counts come from the save file.
+	{
+		const int64 nRemaining = static_cast<int64>( FileSize( pFile ) ) - g_pSaveRestoreFileSystem->Tell( pFile );
+		if ( sections.SumBytes() < 0 || sections.SumBytes() > nRemaining ||
+			 sections.symbolsize < 0 || sections.symbolsize > sections.SumBytes() ||
+			 sections.symbolcount < 0 || sections.symbolcount > sections.symbolsize ||
+			 sections.decalcount < 0 || sections.decalcount > sections.SumBytes() ||
+			 sections.musiccount < 0 || sections.musiccount > sections.SumBytes() )
+		{
+			DevMsg( "Client state file %s has invalid section sizes\n", fileName );
+			return;
+		}
+	}
+
 	void *pSaveMemory = SaveAllocMemory( sizeof(CSaveRestoreData) + sections.SumBytes(), sizeof(char) );
 	if ( !pSaveMemory )
 	{
@@ -1697,7 +1711,12 @@ void CSaveRestore::RestoreClientState( char const *fileName, bool adjacent )
 	// Needed?
 	Q_strncpy( pSaveData->levelInfo.szCurrentMapName, fileName, sizeof( pSaveData->levelInfo.szCurrentMapName ) );
 
-	g_pSaveRestoreFileSystem->Read( (char *)(pSaveData + 1), sections.SumBytes(), pFile );
+	// dimhotepus: A short read left the rest of the memory to be parsed as save data.
+	if ( g_pSaveRestoreFileSystem->Read( (char *)(pSaveData + 1), sections.SumBytes(), pFile ) != sections.SumBytes() )
+	{
+		Finish( pSaveData );
+		return;
+	}
 
 	char *pszTokenList = (char *)(pSaveData + 1);
 
@@ -1712,9 +1731,16 @@ void CSaveRestore::RestoreClientState( char const *fileName, bool adjacent )
 
 		pSaveData->InitSymbolTable( (char**)pSaveMemory, sections.symbolcount );
 
+		// dimhotepus: See LoadSaveData, terminate the token list and never walk past it.
+		char *const pszTokenListEnd = pszTokenList + sections.symbolsize;
+		pszTokenListEnd[-1] = '\0';
+
 		// Make sure the token strings pointed to by the pToken hashtable.
 		for( int i=0; i<sections.symbolcount; i++ )
 		{
+			if ( pszTokenList >= pszTokenListEnd )
+				break;
+
 			if ( *pszTokenList )
 			{
 				Verify( pSaveData->DefineSymbol( pszTokenList, i ) );
