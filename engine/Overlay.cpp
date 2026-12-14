@@ -1144,6 +1144,12 @@ bool COverlayMgr::LoadOverlays( )
 
 		pOverlayOut->m_nId = iOverlay;
 		pOverlayOut->m_nTexInfo = pOverlayIn->nTexInfo;
+
+		// dimhotepus: The texinfo index comes from the map and indexes the world's texinfo array unchecked
+		// everywhere overlays are built / drawn.
+		if ( pOverlayOut->m_nTexInfo < 0 || pOverlayOut->m_nTexInfo >= lh.GetMap()->numtexinfo )
+			Error( "COverlayMgr::LoadOverlays: overlay %d has invalid texinfo %d (%d texinfos).", iOverlay, static_cast<int>( pOverlayOut->m_nTexInfo ), lh.GetMap()->numtexinfo );
+
 		pOverlayOut->m_nRenderOrder = pOverlayIn->GetRenderOrder();
 		if ( pOverlayOut->m_nRenderOrder >=  static_cast<short>(OVERLAY_NUM_RENDER_ORDERS) )
 			Error( "COverlayMgr::LoadOverlays: invalid render order (%d) for an overlay.", pOverlayOut->m_nRenderOrder );
@@ -1194,9 +1200,18 @@ bool COverlayMgr::LoadOverlays( )
 		pOverlayOut->m_vecUVPoints[1].z = 0.0f;
 		pOverlayOut->m_vecUVPoints[2].z = 0.0f;
 
+		// dimhotepus: The face count is a 14 bit value from the map while aFaces holds only OVERLAY_BSP_FACE_COUNT
+		// entries, so reading aFaces[ count ] ran past the structure / lump. Each face index also selects a surface
+		// that is dereferenced later, check it.
+		if ( pOverlayIn->GetFaceCount() > OVERLAY_BSP_FACE_COUNT )
+			Error( "COverlayMgr::LoadOverlays: overlay %d has %d faces, max is %d.", iOverlay, static_cast<int>( pOverlayIn->GetFaceCount() ), OVERLAY_BSP_FACE_COUNT );
+
 		pOverlayOut->m_aFaces.SetSize( pOverlayIn->GetFaceCount() );
 		for( int iFace = 0; iFace < pOverlayIn->GetFaceCount(); ++iFace )
 		{
+			if ( pOverlayIn->aFaces[iFace] < 0 || pOverlayIn->aFaces[iFace] >= lh.GetMap()->numsurfaces )
+				Error( "COverlayMgr::LoadOverlays: overlay %d face %d refers to surface %d (%d surfaces).", iOverlay, iFace, pOverlayIn->aFaces[iFace], lh.GetMap()->numsurfaces );
+
 			pOverlayOut->m_aFaces[iFace] = SurfaceHandleFromIndex( pOverlayIn->aFaces[iFace], lh.GetMap() );
 		}
 
@@ -1210,6 +1225,11 @@ bool COverlayMgr::LoadOverlays( )
 
 		pOverlayOut->m_nId = nOverlayCount + iWaterOverlay;
 		pOverlayOut->m_nTexInfo = pWaterOverlayIn->nTexInfo;
+
+		// dimhotepus: See above, the texinfo index is map data.
+		if ( pOverlayOut->m_nTexInfo < 0 || pOverlayOut->m_nTexInfo >= lh2.GetMap()->numtexinfo )
+			Error( "COverlayMgr::LoadOverlays: water overlay %d has invalid texinfo %d (%d texinfos).", iWaterOverlay, static_cast<int>( pOverlayOut->m_nTexInfo ), lh2.GetMap()->numtexinfo );
+
 		pOverlayOut->m_nRenderOrder = pWaterOverlayIn->GetRenderOrder();
 		if ( pOverlayOut->m_nRenderOrder >= static_cast<short>(OVERLAY_NUM_RENDER_ORDERS) )
 			Error( "COverlayMgr::LoadOverlays: invalid render order (%d) for an overlay.", pOverlayOut->m_nRenderOrder );
@@ -1245,9 +1265,16 @@ bool COverlayMgr::LoadOverlays( )
 		pOverlayOut->m_vecUVPoints[1].z = 0.0f;
 		pOverlayOut->m_vecUVPoints[2].z = 0.0f;
 
+		// dimhotepus: See above, bounded by WATEROVERLAY_BSP_FACE_COUNT.
+		if ( pWaterOverlayIn->GetFaceCount() > WATEROVERLAY_BSP_FACE_COUNT )
+			Error( "COverlayMgr::LoadOverlays: water overlay %d has %d faces, max is %d.", iWaterOverlay, static_cast<int>( pWaterOverlayIn->GetFaceCount() ), WATEROVERLAY_BSP_FACE_COUNT );
+
 		pOverlayOut->m_aFaces.SetSize( pWaterOverlayIn->GetFaceCount() );
 		for( int iFace = 0; iFace < pWaterOverlayIn->GetFaceCount(); ++iFace )
 		{
+			if ( pWaterOverlayIn->aFaces[iFace] < 0 || pWaterOverlayIn->aFaces[iFace] >= lh2.GetMap()->numsurfaces )
+				Error( "COverlayMgr::LoadOverlays: water overlay %d face %d refers to surface %d (%d surfaces).", iWaterOverlay, iFace, pWaterOverlayIn->aFaces[iFace], lh2.GetMap()->numsurfaces );
+
 			pOverlayOut->m_aFaces[iFace] = SurfaceHandleFromIndex( pWaterOverlayIn->aFaces[iFace], lh2.GetMap() );
 		}
 
