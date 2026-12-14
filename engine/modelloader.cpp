@@ -800,14 +800,30 @@ CMapLoadHelper::CMapLoadHelper( int lumpToLoad )
 	if ( lump->uncompressedSize != 0 )
 	{
 		// Handle compressed lump -- users of the class see the uncompressed data
-		AssertMsg( CLZMA::IsCompressed( m_pData ),
-		           "Map's '%s' lump %d claims to be compressed but is not recognized as LZMA", s_szMapName, lumpToLoad );
 
-		m_nLumpSize = CLZMA::GetActualSize( m_pData );
-		AssertMsg( lump->uncompressedSize == m_nLumpSize,
-		           "Map's '%s' lump %d header has size %d != LZMA header size %d for compressed lump", s_szMapName, lumpToLoad, lump->uncompressedSize, m_nLumpSize );
+		// dimhotepus: These were only AssertMsg (compiled out). A map can claim compression for plain data: the
+		// "actual size" was then read from garbage, and a mismatch with the header or a failed malloc went on to
+		// the decompressor with a wrong / NULL destination. Fail loudly instead.
+		if ( lump->uncompressedSize < 0 || !CLZMA::IsCompressed( m_pData ) )
+		{
+			Host_Error( "Map '%s' lump %d claims to be compressed but is not recognized as LZMA.\n", s_szMapName, lumpToLoad );
+		}
+
+		const unsigned int nActualSize = CLZMA::GetActualSize( m_pData );
+		if ( nActualSize > static_cast<unsigned int>( INT_MAX ) || static_cast<int>( nActualSize ) != lump->uncompressedSize )
+		{
+			Host_Error( "Map '%s' lump %d header has size %d != LZMA header size %u for compressed lump.\n",
+				s_szMapName, lumpToLoad, lump->uncompressedSize, nActualSize );
+		}
+
+		m_nLumpSize = static_cast<int>( nActualSize );
 
 		m_pUncompressedData = (unsigned char *)malloc( m_nLumpSize );
+		if ( !m_pUncompressedData )
+		{
+			Host_Error( "Map '%s' lump %d: out of memory when allocating %d bytes for the uncompressed lump.\n",
+				s_szMapName, lumpToLoad, m_nLumpSize );
+		}
 		// dimhotepus: Add out size to prevent overflows.
 		CLZMA::Uncompress( m_pData, m_pUncompressedData, m_nLumpSize );
 
