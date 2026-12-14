@@ -2095,6 +2095,20 @@ CSaveRestoreData *CSaveRestore::LoadSaveData( const char *level )
 		if ( g_pSaveRestoreFileSystem->Read( sectionsInfo, pFile ) != sizeof(sectionsInfo) )
 			return NULL;
 
+		// dimhotepus: The section sizes come from the save file (users load saves from others). Negative or
+		// huge values sized the allocation and the read, and the symbol count / bytes are used below to walk
+		// the token list. They must be consistent and fit in what is left of the file.
+		{
+			const int64 nRemaining = static_cast<int64>( FileSize( pFile ) ) - g_pSaveRestoreFileSystem->Tell( pFile );
+			if ( sectionsInfo.SumBytes() < 0 || sectionsInfo.SumBytes() > nRemaining ||
+				 sectionsInfo.nBytesSymbols < 0 || sectionsInfo.nBytesSymbols > sectionsInfo.SumBytes() ||
+				 sectionsInfo.nSymbols < 0 || sectionsInfo.nSymbols > sectionsInfo.nBytesSymbols )
+			{
+				ConMsg( "ERROR: save file has invalid section sizes.\n" );
+				return NULL;
+			}
+		}
+
 		void *pSaveMemory = SaveAllocMemory( sizeof(CSaveRestoreData) + sectionsInfo.SumBytes(), sizeof(char) );
 		if ( !pSaveMemory )
 		{
@@ -2127,9 +2141,18 @@ CSaveRestoreData *CSaveRestore::LoadSaveData( const char *level )
 
 		pSaveData->InitSymbolTable( (char**)pSaveMemory, sectionsInfo.nSymbols );
 
+		// dimhotepus: The token list is a run of C strings read from the file with no guarantee that the last one
+		// is terminated, and nSymbols can be larger than the number of strings. Terminate the region and never
+		// walk past it.
+		char *const pszTokenListEnd = pszTokenList + sectionsInfo.nBytesSymbols;
+		pszTokenListEnd[-1] = '\0';
+
 		// Make sure the token strings pointed to by the pToken hashtable.
 		for( int i = 0; i<sectionsInfo.nSymbols; i++ )
 		{
+			if ( pszTokenList >= pszTokenListEnd )
+				break;
+
 			if ( *pszTokenList )
 			{
 				Verify( pSaveData->DefineSymbol( pszTokenList, i ) );
