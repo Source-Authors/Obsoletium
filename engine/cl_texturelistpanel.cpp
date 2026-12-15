@@ -1191,7 +1191,9 @@ void CRenderTextureEditor::SetDispInfo( KeyValues *kv, intp iHint )
 									*rUnderscore = 0;
 							}
 
-							sprintf( szMatName + strlen( szMatName ), " (cubemap)" );
+							// dimhotepus: chName holds up to MAX_PATH - 1 characters of the material name, appending the
+							// suffix with sprintf overflowed it for long names. Append within the buffer.
+							V_strncat( szMatName, " (cubemap)", sizeof( chName ) - ( szMatName - chName ) );
 							arrMaterials[ szMatName ] = true;
 						}
 						arrMaterialsFullNames[ pMat->GetName() ] = true;
