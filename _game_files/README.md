@@ -1,0 +1,1 @@
+This folder is copied into the output game folder as `extra_files` which then is mounted under GAME and MOD so that our custom shader builds can load.<br>

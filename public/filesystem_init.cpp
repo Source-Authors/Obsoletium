@@ -598,6 +598,16 @@ FSReturnCode_t FileSystem_LoadSearchPaths( CFSSearchPathsInit &initInfo )
 		}
 	}
 
+	// RaphaelIT7: The extra_files folder is our way to override game files like shaders
+	char szExtraFilesPath[MAX_PATH];
+	V_MakeAbsolutePath( szExtraFilesPath, "extra_files", baseDir );
+	V_FixSlashes( szExtraFilesPath );
+	if ( initInfo.m_pFileSystem->IsDirectory( szExtraFilesPath ) )
+	{
+		FileSystem_AddLoadedSearchPath( initInfo, "GAME", szExtraFilesPath, false );
+		FileSystem_AddLoadedSearchPath( initInfo, "MOD", szExtraFilesPath, false );
+	}
+
 	bool bLowViolence = initInfo.m_bLowViolence;
 	for ( auto *pCur=pSearchPaths->GetFirstValue(); pCur; pCur=pCur->GetNextValue() )
 	{

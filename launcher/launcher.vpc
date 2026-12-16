@@ -44,6 +44,16 @@ $Configuration
 							"IF ERRORLEVEL 1 GOTO BuildEventFailed" "\n" \
 							"$BASE"
 	}
+
+	// RaphaelIT7: _game_files goes into the game folder as extra_files which is mounted over
+	// the game's own files acting as an override for game files.
+	// The output is never created so that this runs on every build.
+	$CustomBuildStep [$WINDOWS]
+	{
+		$CommandLine		"IF EXIST $QUOTE$SRCDIR\_game_files$QUOTE $QUOTE%SystemRoot%\system32\xcopy.exe$QUOTE $QUOTE$SRCDIR\_game_files$QUOTE $QUOTE$SRCDIR\..\game\extra_files$QUOTE /E /I /Y /D /Q"
+		$Description		"Copying _game_files to extra_files"
+		$Outputs			"$(IntDir)game_files.stamp"
+	}
 }
 
 $Project "launcher"
