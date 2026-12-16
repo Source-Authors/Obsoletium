@@ -346,7 +346,6 @@ $Project "engine"
 		$File	"host_state.cpp"
 		$File	"initmathlib.cpp"
 		$File	"LocalNetworkBackdoor.cpp"
-		$File	"LoadScreenUpdate.cpp" [!$DEDICATED]
 		$File	"MapReslistGenerator.cpp"
 		$File	"matchmakinghost.cpp" [!$DEDICATED] 
 		$File	"matchmakingqos.cpp" [!$DEDICATED]
@@ -976,7 +975,6 @@ $Project "engine"
 		$File	"keys.h"
 		$File	"l_studio.h"
 		$File	"lightcache.h"
-		$File	"LoadScreenUpdate.h"
 		$File	"LocalNetworkBackdoor.h"
 		$File	"logofile_shared.h"
 		$File	"lowpassstream.h"
