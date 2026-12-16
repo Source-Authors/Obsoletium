@@ -422,7 +422,13 @@ int main( int argc, char **argv )
 		}
 		else if ( strnicmp( argv[i], "-X", 2 ) == 0 )
 		{
-			int iLump = atoi( argv[i] + 2 );
+			const int iLump = atoi( argv[i] + 2 );
+			// dimhotepus: Check for overflow and out-of-range lump IDs.
+			if ( iLump < 0 || iLump >= HEADER_LUMPS )
+			{
+				Warning( "Lump %d is out of range [0..%d] in '%s'.\n", iLump, HEADER_LUMPS - 1, argv[i] );
+				return EINVAL;
+			}
 			extractlumps[iLump] = true;
 			bHaveAnyToExtract = true;
 			continue;
@@ -467,13 +473,12 @@ int main( int argc, char **argv )
 				return 3;
 			}
 
-			for ( auto &l : extractlumps )
+			for ( int extract = 0; extract < HEADER_LUMPS; extract++ )
 			{
-				if ( l )
+				if ( extractlumps[extract] )
 				{
-					printf( "Extracting lump %d.\n", l );
-
-					WriteLumpToFile( bsp, fullbspname, l );
+					printf( "Extracting lump %d.\n", extract );
+					WriteLumpToFile( bsp, fullbspname, extract );
 				}
 			}
 
