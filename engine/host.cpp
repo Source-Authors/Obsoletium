@@ -42,7 +42,6 @@
 #include "iengine.h"
 #include "enginethreads.h"
 #include "steam/steam_api.h"
-#include "LoadScreenUpdate.h"
 #include "datacache/idatacache.h"
 
 #if !defined SWDS
@@ -3765,7 +3764,6 @@ void Host_Init( bool bDedicated )
 #endif
 
 	Host_PostInit();
-	EndLoadingUpdates( );
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 	pRenderContext->SetNonInteractiveTempFullscreenBuffer( NULL, MATERIAL_NON_INTERACTIVE_MODE_STARTUP );
 	pRenderContext->SetNonInteractivePacifierTexture( NULL, 0, 0, 0 );
