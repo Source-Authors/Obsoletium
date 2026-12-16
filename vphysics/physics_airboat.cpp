@@ -85,12 +85,12 @@ public:
 
 	void GetSurfaceNormal( Vector &out ) override
 	{
-		out = m_vecPoint;
+		out = m_vecNormal;
 	}
 
 	void GetContactPoint( Vector &out ) override
 	{
-		out = m_vecNormal;
+		out = m_vecPoint;
 	}
 
 	void GetContactSpeed( Vector &out ) override
