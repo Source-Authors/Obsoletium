@@ -496,7 +496,7 @@ LRESULT CFilterControl::OnListLeftDragDrop(WPARAM wParam, LPARAM lParam)
 		}
 	}
 
-		UpdateGroupList();
+	UpdateGroupList();
 
 	return 0;
 }
