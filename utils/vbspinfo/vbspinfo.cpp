@@ -465,6 +465,8 @@ int main( int argc, char **argv )
 			if ( !bsp )
 				return 2;
 
+			RunCodeAtScopeExit(CloseBSPFile( bsp ));
+
 			// If the filename doesn't have a path, prepend with the current directory
 			char fullbspname[MAX_PATH];
 			if ( !_fullpath( fullbspname, source, sizeof( fullbspname ) ) )
@@ -481,8 +483,6 @@ int main( int argc, char **argv )
 					WriteLumpToFile( bsp, fullbspname, extract );
 				}
 			}
-
-			CloseBSPFile( bsp );
 
 			printf( "Finished extraction.\n" );
 			return 0;
