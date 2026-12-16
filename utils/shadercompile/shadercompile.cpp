@@ -620,7 +620,7 @@ void FlushCombos( size_t *pnTotalFlushedSize, CUtlBuffer *pDynamicComboBuffer,
 		long lFlagSize = AsTargetLong( 0x40000000 | nCompressedSize );
 		pBuf->write( &lFlagSize, sizeof( lFlagSize ) );
 		pBuf->write( pCompressedShader, nCompressedSize );
-		delete[] pCompressedShader;
+		free( pCompressedShader );
 		*pnTotalFlushedSize += sizeof( lFlagSize ) + nCompressedSize;
 	}
 
