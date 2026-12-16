@@ -547,8 +547,8 @@ int main( int argc, char **argv )
 		if ( g_bTreeInfo )
 		{
 			g_nOptimumDepth = (int)( log( (float)numnodes ) / log( 2.0f ) );
-			g_nMinTreeDepth = std::numeric_limits< float >::max();
-			g_nMaxTreeDepth = std::numeric_limits< float >::lowest();
+			g_nMinTreeDepth = std::numeric_limits< int >::max();
+			g_nMaxTreeDepth = std::numeric_limits< int >::min();
 			g_TotalTreeDepth = 0;
 			g_TotalVariance = 0;
 			CalculateTreeInfo_R( dmodels[0].headnode, 0 );
