@@ -400,23 +400,24 @@ void CEngine::Frame( void )
 		}
 	}
 
-	{
+	// dimhotepus: PreUpdateProfile / PostUpdateProfile bracket the WHOLE frame (each one marks a profiler frame).
+	// They were wrapped in their own braces, so PostUpdateProfile ran right after FRAME_START instead of after
+	// the engine frame, and vprof frames were nearly empty. Keep the scope guard in the function scope.
 #ifdef VPROF_ENABLED
-		PreUpdateProfile( m_flFrameTime );
-		RunCodeAtScopeExit(PostUpdateProfile());
+	PreUpdateProfile( m_flFrameTime );
+	RunCodeAtScopeExit(PostUpdateProfile());
 #endif
-	
-		// Reset swallowed time...
-		m_flFilteredTime = 0.0f;
+
+	// Reset swallowed time...
+	m_flFilteredTime = 0.0f;
 
 #ifndef SWDS
-		if ( !sv.IsDedicated() )
-		{
-			ClientDLL_FrameStageNotify( FRAME_START );
-			ETWRenderFrameMark( false );
-		}
-#endif
+	if ( !sv.IsDedicated() )
+	{
+		ClientDLL_FrameStageNotify( FRAME_START );
+		ETWRenderFrameMark( false );
 	}
+#endif
 
 	TelemetryTick();
 
