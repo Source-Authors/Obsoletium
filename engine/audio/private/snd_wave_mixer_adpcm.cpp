@@ -407,7 +407,11 @@ bool CAudioMixerWaveADPCM::DecodeBlock( void )
 		available = total;
 	}
 
-	if ( !available )
+	int channelCount = NumChannels();
+
+	// dimhotepus: A block must at least hold its per channel header (7 bytes each).
+	// Decoding a shorter one read uninitialized tmpBlock bytes / past the data.
+	if ( available < 7 * channelCount )
 	{
 		// no more data
 		return false;
@@ -415,8 +419,6 @@ bool CAudioMixerWaveADPCM::DecodeBlock( void )
 
 	// advance the file pointer
 	m_offset += available;
-
-	int channelCount = NumChannels();
 
 	// this is sample pairs for stereo, samples for mono
 	m_sampleCount = m_pFormat->wSamplesPerBlock;
