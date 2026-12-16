@@ -339,9 +339,9 @@ void CAudioSourceWave::Init( const char *pHeaderBuffer, int headerSize )
 
 			if ( numCoef > 0 && ( headerSize - coefOffset ) / (int)sizeof( ADPCMCOEFSET ) >= numCoef )
 			{
-		m_pHeader = new char[headerSize];
-		memcpy( m_pHeader, pHeader, headerSize );
-		m_nHeaderSize = headerSize;
+				m_pHeader = new char[headerSize];
+				memcpy( m_pHeader, pHeader, headerSize );
+				m_nHeaderSize = headerSize;
 			}
 		}
 		
@@ -809,9 +809,9 @@ int CAudioSourceWave::ConvertLoopedPosition( int samplePosition )
 		// back (loopSize == 0), or % by a negative size produced positions beyond the sample.
 		if ( loopSize > 0 )
 		{
-		// subtract off starting bit of the wave
-		samplePosition -= m_loopStart;
-		
+			// subtract off starting bit of the wave
+			samplePosition -= m_loopStart;
+
 			// "real" position in memory (mod off extra loops)
 			samplePosition = m_loopStart + (samplePosition % loopSize);
 		}
@@ -1697,7 +1697,14 @@ static float Audio_GetWaveDuration( char const *pName )
 				}
 				else
 				{
-					sampleCount = dataSize / ( LittleWord( pfmt->wBitsPerSample ) >> 3 );
+					// dimhotepus: Duration needs sample FRAMES. Dividing only by bytes per sample counted
+					// every channel, so stereo waves reported twice the real duration. Also protects
+					// against division by zero for bits per sample < 8 and zero channels.
+					const int bytesPerFrame = ( LittleWord( pfmt->wBitsPerSample ) >> 3 ) * LittleWord( pfmt->nChannels );
+					sampleCount = bytesPerFrame > 0 ? dataSize / bytesPerFrame : 0;
+
+					const int oldSampleCount = dataSize / ( LittleWord( pfmt->wBitsPerSample ) >> 3 );
+					Assert( oldSampleCount == sampleCount );
 				}
 			}
 			break;
