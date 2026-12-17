@@ -6139,6 +6139,7 @@ void CShaderAPIDx8::SetTextureState( Sampler_t sampler, ShaderAPITextureHandle_t
 				std::remove_pointer_t<
 					decltype(tex.m_pTextureGroupCounterFrame)>
 			>::max();
+			[[maybe_unused]] constexpr auto maxCounterValueDbl = static_cast< double >( maxCounterValue );
 
 			AssertMsg( maxCounterValue - static_cast<uintp>(tex.GetMemUsage()) >=
 				*tex.m_pTextureGroupCounterGlobal,
@@ -6146,7 +6147,7 @@ void CShaderAPIDx8::SetTextureState( Sampler_t sampler, ShaderAPITextureHandle_t
 				tex.m_TextureGroupName.String(),
 				V_pretifymem( size_cast<double>( *tex.m_pTextureGroupCounterGlobal ), 2, true ),
 				V_pretifymem( size_cast<double>( tex.GetMemUsage() ), 2, true ),
-				V_pretifymem( maxCounterValue, 2, true ) );
+				V_pretifymem( maxCounterValueDbl, 2, true ) );
 
 			// Update the per-frame texture group counter.
 			*tex.m_pTextureGroupCounterFrame += tex.GetMemUsage();
