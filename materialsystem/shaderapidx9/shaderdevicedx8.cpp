@@ -1526,6 +1526,8 @@ void CShaderDeviceDx8::SetPresentParameters( void* hWnd, unsigned nAdapter, cons
 	g_pShaderDeviceMgr->GetCurrentModeInfo( &mode, nAdapter );
 
 	BitwiseClear( m_PresentParameters );
+	m_ResolveMultiSampleType = D3DMULTISAMPLE_NONE;
+	m_ResolveMultiSampleQuality = 0;
 
 	D3DSWAPEFFECT swap_effect{D3DSWAPEFFECT_FORCE_DWORD};
 	if (info.m_bUsingMultipleWindows)
@@ -1632,7 +1634,7 @@ void CShaderDeviceDx8::SetPresentParameters( void* hWnd, unsigned nAdapter, cons
 		m_PresentParameters.BackBufferCount = info.m_nBackBufferCount;
 	}
 
-	if ( info.m_nAASamples > 0 && ( m_PresentParameters.SwapEffect == D3DSWAPEFFECT_DISCARD ) )
+	if ( info.m_nAASamples > 0 && ( m_PresentParameters.SwapEffect == D3DSWAPEFFECT_DISCARD || m_PresentParameters.SwapEffect == D3DSWAPEFFECT_FLIPEX ) )
 	{
 		D3DMULTISAMPLE_TYPE multiSampleType = ComputeMultisampleType( info.m_nAASamples );
 		DWORD nQualityLevel;
@@ -1667,10 +1669,19 @@ void CShaderDeviceDx8::SetPresentParameters( void* hWnd, unsigned nAdapter, cons
 			nQualityLevel = 0;
 		}
 
-		if ( !FAILED( hr ) )
+		if ( !FAILED( hr ) && m_PresentParameters.SwapEffect == D3DSWAPEFFECT_DISCARD )
 		{
 			m_PresentParameters.MultiSampleType = multiSampleType;
 			m_PresentParameters.MultiSampleQuality = nQualityLevel;
+		}
+		else if ( !FAILED( hr ) && !FAILED( D3D()->CheckDeviceMultiSampleType( nAdapter, DX8_DEVTYPE,
+			m_PresentParameters.AutoDepthStencilFormat, m_PresentParameters.Windowed, multiSampleType, nullptr ) ) )
+		{
+			// The flip model can't be multisampled, so the shader API draws into surfaces of its own
+			// and resolves them into the swap chain. That includes the depth buffer.
+			m_ResolveMultiSampleType = multiSampleType;
+			m_ResolveMultiSampleQuality = nQualityLevel;
+			m_PresentParameters.EnableAutoDepthStencil = FALSE;
 		}
 	}
 	else
@@ -3131,6 +3142,8 @@ void CShaderDeviceDx8::Present()
 	if ( bValidPresent )
 	{
 		HRESULT hr;
+
+		ResolveBackBuffer();
 
 		// Rects work only for D3DSWAPEFFECT_COPY.
 		// See https://learn.microsoft.com/en-us/windows/win32/api/d3d9/nf-d3d9-idirect3ddevice9ex-presentex
