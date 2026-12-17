@@ -1013,9 +1013,6 @@ void CAI_BlendedMotor::BuildVelocityScript( const AILocalMoveGoal_t &move )
 {
 	AI_PROFILE_SCOPE(CAI_BlendedMotor_BuildVelocityScript);
 
-	int i;
-	float a;
-
 	float idealVelocity = GetIdealSpeed();
 	if (idealVelocity == 0)
 	{
@@ -1387,7 +1384,7 @@ void CAI_BlendedMotor::BuildVelocityScript( const AILocalMoveGoal_t &move )
 			// insert the two points needed to end accel and start decel
 			if (d1 > 1.0f && t1 > 0.1f)
 			{
-				a = d1 / dist;
+				float a = d1 / dist;
 
 				script.Init();
 				script.vecLocation = end * a + start * (1 - a);
@@ -1400,7 +1397,7 @@ void CAI_BlendedMotor::BuildVelocityScript( const AILocalMoveGoal_t &move )
 			{
 				// DevMsg("%.2f : ", a );
 
-				a = (dist - d2) / dist;
+				float a = (dist - d2) / dist;
 
 				script.Init();
 				script.vecLocation = end * a + start * (1 - a);
