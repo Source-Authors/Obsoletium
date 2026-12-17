@@ -151,10 +151,9 @@ private:
 	double			m_flCurrentTime;
 	double			m_flFrameTime;
 	double			m_flPreviousTime;
-	float			m_flFilteredTime;
 	float			m_flMinFrameTime; // Expected duration of a frame, or zero if it is unlimited.
-	float			m_flLastRemainder; // 'Unused' time on the last render loop.
-	bool			m_bCatchupTime;
+
+	// dimhotepus: m_flFilteredTime, m_flLastRemainder and m_bCatchupTime were only ever set to defaults, removed.
 };
 
 static CEngine g_Engine;
@@ -174,10 +173,7 @@ CEngine::CEngine( void )
 	m_flCurrentTime		= 0.0;
 	m_flFrameTime		= 0.0f;
 	m_flPreviousTime	= 0.0;
-	m_flFilteredTime	= 0.0f;
 	m_flMinFrameTime	= 0.0f;
-	m_flLastRemainder	= 0.0f;
-	m_bCatchupTime		= false;
 
 	m_nQuitting			= QUIT_NOTQUITTING;
 }
@@ -247,19 +243,9 @@ bool CEngine::FilterTime( float dt )
 
 	m_flMinFrameTime = 0.0f;
 
-	// Dedicated's tic_rate regulates server frame rate.  Don't apply fps filter here.
-	// Only do this restriction on the client. Prevents clients from accomplishing certain
-	// hacks by pausing their client for a period of time.
-	if ( !sv.IsDedicated() && !CanCheat() && fps_max.GetFloat() < 30 )
-	{
-		// Don't do anything if fps_max=0 (which means it's unlimited).
-		if ( fps_max.GetFloat() != 0.0f )
-		{
-			Warning( "sv_cheats is 0 and fps_max is being limited to a minimum of 30 (or set to 0).\n" );
-			fps_max.SetValue( 30.0f );
-		}
-	}
-
+	// dimhotepus: Dedicated's tic_rate regulates server frame rate (handled above). On the client fps_max is
+	// clamped to [30, MAX_FPS] by the ConVar itself, so there is no value below 30 (and no "0 means unlimited")
+	// to restrict here. The old check for it, which also needed sv_cheats, could never fire and was removed.
 	float fps = fps_max.GetFloat();
 	if ( fps > 0.0f )
 	{
@@ -418,9 +404,6 @@ void CEngine::Frame( void )
 	PreUpdateProfile( m_flFrameTime );
 	RunCodeAtScopeExit(PostUpdateProfile());
 #endif
-
-	// Reset swallowed time...
-	m_flFilteredTime = 0.0f;
 
 #ifndef SWDS
 	if ( !sv.IsDedicated() )
