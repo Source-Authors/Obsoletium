@@ -1374,6 +1374,9 @@ private:
 	void AcquireInternalRenderTargets();
 	void ReleaseInternalRenderTargets();
 
+	// Resolves the multisampled back buffer into the swap chain before presenting
+	void ResolveBackBuffer() override;
+
 	// create/release linear->gamma table texture lookups. Only used by hardware supporting pixel shader 2b and up
 	void AcquireLinearToGammaTableTextures();
 	void ReleaseLinearToGammaTableTextures();
@@ -1981,6 +1984,26 @@ void CShaderAPIDx8::AcquireInternalRenderTargets()
 {
 	GLMPRINTF(( ">-A- CShaderAPIDx8::AcquireInternalRenderTargets... "));
 
+	// The flip model swap chain can't be multisampled so we must draw into multisampled surfaces of our own
+	if ( m_ResolveMultiSampleType != D3DMULTISAMPLE_NONE && !m_pBackBufferSurface && !m_pZBufferSurface )
+	{
+		HRESULT hr = Dx9Device()->CreateRenderTarget( m_PresentParameters.BackBufferWidth, m_PresentParameters.BackBufferHeight,
+			m_PresentParameters.BackBufferFormat, m_ResolveMultiSampleType, m_ResolveMultiSampleQuality, FALSE, &m_pBackBufferSurface, nullptr );
+
+		if ( SUCCEEDED(hr) )
+		{
+			hr = Dx9Device()->CreateDepthStencilSurface( m_PresentParameters.BackBufferWidth, m_PresentParameters.BackBufferHeight,
+				m_PresentParameters.AutoDepthStencilFormat, m_ResolveMultiSampleType, m_ResolveMultiSampleQuality, FALSE, &m_pZBufferSurface, nullptr );
+		}
+
+		if ( FAILED(hr) )
+		{
+			Assert(false);
+			Warning( __FUNCTION__ ": Creating the multisampled back buffer failed w/e %s.\n",
+				s1::win::com::com_error_category().message(hr).c_str() );
+		}
+	}
+
 	if ( !m_pBackBufferSurface )
 	{
 		const HRESULT hr = Dx9Device()->GetRenderTarget( 0, &m_pBackBufferSurface );
@@ -2015,6 +2038,29 @@ void CShaderAPIDx8::AcquireInternalRenderTargets()
 		Assert( m_pZBufferSurface );
 	}
 	GLMPRINTF(( "<-A- CShaderAPIDx8::AcquireInternalRenderTargets...complete "));
+}
+
+
+//-----------------------------------------------------------------------------
+// Resolves the multisampled back buffer into the swap chain
+//-----------------------------------------------------------------------------
+void CShaderAPIDx8::ResolveBackBuffer()
+{
+	if ( m_ResolveMultiSampleType == D3DMULTISAMPLE_NONE || !m_pBackBufferSurface )
+		return;
+
+	s1::win::com::com_ptr<IDirect3DSurface9> pSwapChainBuffer;
+	HRESULT hr = Dx9Device()->GetBackBuffer( 0, 0, D3DBACKBUFFER_TYPE_MONO, &pSwapChainBuffer );
+	if ( SUCCEEDED(hr) )
+	{
+		hr = Dx9Device()->StretchRect( m_pBackBufferSurface, nullptr, pSwapChainBuffer, nullptr, D3DTEXF_NONE );
+	}
+
+	if ( FAILED(hr) )
+	{
+		Warning( __FUNCTION__ ": Resolving the multisampled back buffer failed w/e %s.\n",
+			s1::win::com::com_error_category().message(hr).c_str() );
+	}
 }
 
 
@@ -2347,7 +2393,7 @@ int CShaderAPIDx8::StencilBufferBits() const
 
 bool CShaderAPIDx8::IsAAEnabled() const
 {
-	bool bAntialiasing = ( m_PresentParameters.MultiSampleType != D3DMULTISAMPLE_NONE );
+	bool bAntialiasing = ( GetBackBufferMultiSampleType() != D3DMULTISAMPLE_NONE );
 	return bAntialiasing;
 }
 
@@ -3185,7 +3231,7 @@ void CShaderAPIDx8::ResetRenderState( bool bFullReset )
 	m_DynamicState.m_NormalizeNormals = false;
 	SetSupportedRenderState( D3DRS_NORMALIZENORMALS, m_DynamicState.m_NormalizeNormals );
 
-	bool bAntialiasing = ( m_PresentParameters.MultiSampleType != D3DMULTISAMPLE_NONE );
+	bool bAntialiasing = ( GetBackBufferMultiSampleType() != D3DMULTISAMPLE_NONE );
 	if ( g_pHardwareConfig->GetHDRType() == HDR_TYPE_FLOAT )
 	{
 		bAntialiasing = false;
@@ -7210,7 +7256,7 @@ ImageFormat CShaderAPIDx8::GetNearestRenderTargetFormat( ImageFormat fmt ) const
 bool CShaderAPIDx8::DoRenderTargetsNeedSeparateDepthBuffer() const
 {
 	LOCK_SHADERAPI();
-	return m_PresentParameters.MultiSampleType != D3DMULTISAMPLE_NONE;
+	return GetBackBufferMultiSampleType() != D3DMULTISAMPLE_NONE;
 }
 
 

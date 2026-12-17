@@ -291,6 +291,15 @@ protected:
 	virtual bool OnAdapterSet() = 0;
 	virtual void ResetRenderState( bool bFullReset = true ) = 0;
 
+	// Resolves the multisampled back buffer into the swap chain before it is presented
+	virtual void ResolveBackBuffer() = 0;
+
+	// The multisample type the back buffer is rendered with
+	D3DMULTISAMPLE_TYPE GetBackBufferMultiSampleType() const
+	{
+		return m_ResolveMultiSampleType != D3DMULTISAMPLE_NONE ? m_ResolveMultiSampleType : m_PresentParameters.MultiSampleType;
+	}
+
 	void ReacquireResourcesInternal( bool bResetState = false, bool bForceReacquire = false, char const *pszForceReason = NULL );
 
 #ifdef DX_TO_GL_ABSTRACTION
@@ -305,6 +314,8 @@ protected:
 	D3DDEVTYPE			  m_DeviceType;
 
 	D3DPRESENT_PARAMETERS m_PresentParameters;
+	D3DMULTISAMPLE_TYPE	  m_ResolveMultiSampleType = D3DMULTISAMPLE_NONE;
+	DWORD				  m_ResolveMultiSampleQuality = 0;
 	ImageFormat			  m_AdapterFormat;
 
 	// Mode info
