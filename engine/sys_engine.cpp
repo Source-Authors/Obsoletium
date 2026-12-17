@@ -222,6 +222,12 @@ bool CEngine::Load( bool bDedicated, const char *rootdir )
 
 		UpdateMaterialSystemConfig();
 	}
+	else
+	{
+		// dimhotepus: The states were set to active before Sys_InitGame. When it fails nothing is initialized, but
+		// the engine stayed active and a Frame() would run HostState_Frame on that half initialized engine.
+		m_nDLLState = m_nNextDLLState = DLL_INACTIVE;
+	}
 	
 	return success;
 }
