@@ -331,6 +331,11 @@ void CEngine::Frame( void )
 			// we'd have no idea how much time has elapsed, so just 
 			// catch up to the next scheduled server tick.
 			m_flFrameTime = host_nexttick;
+
+			// dimhotepus: Also restart from the current time. m_flPreviousTime stayed in the future, so every
+			// following iteration saw a negative delta again and (on a client, where host_nexttick is small) the
+			// frame limiter spun or slept until the clock caught up with the old time, however large the jump was.
+			m_flPreviousTime = m_flCurrentTime;
 		}
 
 		if ( FilterTime( m_flFrameTime )  )
