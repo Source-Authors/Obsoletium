@@ -1422,9 +1422,16 @@ CON_COMMAND( gprofilerstart, "Starts the gperftools profiler recording to the sp
 			return;
 		}
 
-		// Use the current date and time to create a unique file name.time_t t = time(NULL);
+		// Use the current date and time to create a unique file name.
 		time_t t = time(NULL);
-		struct tm tm = *localtime(&t);
+
+		// dimhotepus: localtime returns NULL on failure (copying *NULL crashed) and is not thread safe.
+		struct tm tm;
+		if ( !localtime_r( &t, &tm ) )
+		{
+			Msg( "gprofile: unable to get the local time.\n" );
+			return;
+		}
 
 		V_sprintf_safe( buffer, "%s/valveprofile_%4d_%02d_%02d_%02d.%02d.%02d.prof", s_pszHomeDir,
 					tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec );
