@@ -1520,7 +1520,7 @@ D3DMULTISAMPLE_TYPE CShaderDeviceDx8::ComputeMultisampleType( int nSampleCount )
 //-----------------------------------------------------------------------------
 // Sets the present parameters
 //-----------------------------------------------------------------------------
-void CShaderDeviceDx8::SetPresentParameters( void* hWnd, unsigned nAdapter, const ShaderDeviceInfo_t &info )
+void CShaderDeviceDx8::SetPresentParameters( void *hWnd, unsigned nAdapter, const ShaderDeviceInfo_t &info )
 {
 	ShaderDisplayMode_t mode;
 	g_pShaderDeviceMgr->GetCurrentModeInfo( &mode, nAdapter );
@@ -1529,45 +1529,50 @@ void CShaderDeviceDx8::SetPresentParameters( void* hWnd, unsigned nAdapter, cons
 	m_ResolveMultiSampleType = D3DMULTISAMPLE_NONE;
 	m_ResolveMultiSampleQuality = 0;
 
-	D3DSWAPEFFECT swap_effect{D3DSWAPEFFECT_FORCE_DWORD};
-	if (info.m_bUsingMultipleWindows)
+	// Swap effect. The device is always D3D9Ex, so FLIPEX is used whenever it is valid.
+	UINT          backBufferCount = info.m_nBackBufferCount > 0 ? info.m_nBackBufferCount : 1;
+	D3DSWAPEFFECT swap_effect;
+
+	if ( info.m_bUsingMultipleWindows )
 	{
-		// D3DSWAPEFFECT_COPY requires single back buffer.
-		// See https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dpresent-parameters
-		Assert(info.m_nBackBufferCount == 1);
+		// dimhotepus: D3DSWAPEFFECT_COPY requires exactly one back buffer.
+		// https://learn.microsoft.com/en-us/windows/win32/direct3d9/d3dpresent-parameters
+		if ( backBufferCount != 1 )
+		{
+			Warning( "SetPresentParameters: multi-window mode requires 1 back buffer, got %u. Clamping to 1.\n", backBufferCount );
+		}
 		swap_effect = D3DSWAPEFFECT_COPY;
+		backBufferCount = 1;
 	}
-	else if (info.m_bUsingPartialPresentation)
+	else if ( !info.m_bUsingPartialPresentation && backBufferCount >= 2 )
 	{
-		swap_effect = D3DSWAPEFFECT_DISCARD;
+		swap_effect = D3DSWAPEFFECT_FLIPEX;
 	}
 	else
 	{
-		// dimhotepus: Add modern, fast D3DSWAPEFFECT_FLIPEX. 
-
-		// D3DSWAPEFFECT_FLIPEX requires 2+ back buffers.
-		Assert(info.m_nBackBufferCount >= 2);
-		swap_effect = D3DSWAPEFFECT_FLIPEX;
+		swap_effect = D3DSWAPEFFECT_DISCARD;
 	}
-	
+
 	m_PresentParameters.Windowed = info.m_bWindowed;
 	m_PresentParameters.SwapEffect = swap_effect;
 	m_PresentParameters.EnableAutoDepthStencil = TRUE;
+	m_PresentParameters.hDeviceWindow = (VD3DHWND)hWnd;
+	m_PresentParameters.BackBufferCount = backBufferCount;
 
-	// What back-buffer format should we use?
+	// Back-buffer format.
 	ImageFormat backBufferFormat = FindNearestSupportedBackBufferFormat( nAdapter,
-		DX8_DEVTYPE, m_AdapterFormat, info.m_DisplayMode.m_Format, info.m_bWindowed );
+	                                                                     DX8_DEVTYPE, m_AdapterFormat, info.m_DisplayMode.m_Format, info.m_bWindowed );
+	D3DFORMAT   backBufferD3DFormat = ImageLoader::ImageFormatToD3DFormat( backBufferFormat );
+	m_PresentParameters.BackBufferFormat = backBufferD3DFormat;
 
-	// What depth format should we use?
-	// always stencil for dx9/hdr
+	// Depth/stencil format. Always stencil for DX9/HDR.
 	m_bUsingStencil = info.m_bUseStencil || info.m_nDXLevel >= 80;
 	D3DFORMAT nDepthFormat = m_bUsingStencil ? D3DFMT_D24S8 : D3DFMT_D24X8;
 	m_PresentParameters.AutoDepthStencilFormat = FindNearestSupportedDepthFormat(
-		nAdapter, m_AdapterFormat, backBufferFormat, nDepthFormat );
-	m_PresentParameters.hDeviceWindow = (VD3DHWND)hWnd;
+	nAdapter, m_AdapterFormat, backBufferFormat, nDepthFormat );
 
-	// store how many stencil buffer bits we have available with the depth/stencil buffer
-	switch( m_PresentParameters.AutoDepthStencilFormat )
+	// Record how many stencil bits we actually got.
+	switch ( m_PresentParameters.AutoDepthStencilFormat )
 	{
 	case D3DFMT_D24S8:
 		m_iStencilBufferBits = 8;
@@ -1580,115 +1585,142 @@ void CShaderDeviceDx8::SetPresentParameters( void* hWnd, unsigned nAdapter, cons
 		break;
 	default:
 		m_iStencilBufferBits = 0;
-		m_bUsingStencil = false; //couldn't acquire a stencil buffer
-	};
+		m_bUsingStencil = false; // No stencil buffer could be acquired.
+		break;
+	}
+
+	// Back-buffer size. A zero width or height means "use the current display mode".
+	const bool useDefaultSize = ( info.m_DisplayMode.m_nWidth == 0 ) || ( info.m_DisplayMode.m_nHeight == 0 );
+	UINT       backBufferWidth = useDefaultSize ? mode.m_nWidth : info.m_DisplayMode.m_nWidth;
+	UINT       backBufferHeight = useDefaultSize ? mode.m_nHeight : info.m_DisplayMode.m_nHeight;
 
 	if ( !info.m_bWindowed )
 	{
-		bool useDefault = ( info.m_DisplayMode.m_nWidth == 0 ) || ( info.m_DisplayMode.m_nHeight == 0 );
-		m_PresentParameters.BackBufferWidth = useDefault ? mode.m_nWidth : info.m_DisplayMode.m_nWidth;
-		m_PresentParameters.BackBufferHeight = useDefault ? mode.m_nHeight : info.m_DisplayMode.m_nHeight;
-		m_PresentParameters.BackBufferFormat = ImageLoader::ImageFormatToD3DFormat( backBufferFormat );
-		m_PresentParameters.BackBufferCount = info.m_nBackBufferCount;
-		if ( !info.m_bWaitForVSync || CommandLine()->HasParm( "-forcenovsync" ) )
-		{
-			m_PresentParameters.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
-		}
-		else
-		{
-			m_PresentParameters.PresentationInterval = D3DPRESENT_INTERVAL_ONE;
-		}
+		// Fullscreen.
+		m_PresentParameters.BackBufferWidth = backBufferWidth;
+		m_PresentParameters.BackBufferHeight = backBufferHeight;
 
-		m_PresentParameters.FullScreen_RefreshRateInHz = info.m_DisplayMode.m_nRefreshRateDenominator ? 
-			info.m_DisplayMode.m_nRefreshRateNumerator / info.m_DisplayMode.m_nRefreshRateDenominator : D3DPRESENT_RATE_DEFAULT;
+		const bool forceNoVSync = CommandLine()->HasParm( "-forcenovsync" );
+		m_PresentParameters.PresentationInterval =
+		( !info.m_bWaitForVSync || forceNoVSync ) ? D3DPRESENT_INTERVAL_IMMEDIATE : D3DPRESENT_INTERVAL_ONE;
+
+		const UINT denom = info.m_DisplayMode.m_nRefreshRateDenominator;
+		m_PresentParameters.FullScreen_RefreshRateInHz = denom ? info.m_DisplayMode.m_nRefreshRateNumerator / denom : D3DPRESENT_RATE_DEFAULT;
 	}
 	else
 	{
-		// NJS: We are seeing a lot of time spent in present in some cases when this isn't set.
+		// Windowed. NJS: Leaving this unset caused significant time spent in Present in some cases.
 		m_PresentParameters.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+
 		if ( info.m_bResizing )
 		{
-			if ( info.m_bLimitWindowedSize &&
-				( info.m_nWindowedSizeLimitWidth < mode.m_nWidth || info.m_nWindowedSizeLimitHeight < mode.m_nHeight ) )
+			// Cap the allocation if requested; otherwise allocate for the full screen so resizes need no reallocation.
+			const bool limited = info.m_bLimitWindowedSize &&
+			( info.m_nWindowedSizeLimitWidth < mode.m_nWidth || info.m_nWindowedSizeLimitHeight < mode.m_nHeight );
+
+			backBufferWidth = limited ? info.m_nWindowedSizeLimitWidth : mode.m_nWidth;
+			backBufferHeight = limited ? info.m_nWindowedSizeLimitHeight : mode.m_nHeight;
+		}
+		m_PresentParameters.BackBufferWidth = backBufferWidth;
+		m_PresentParameters.BackBufferHeight = backBufferHeight;
+	}
+
+		// Multisampling. Off by default.
+	m_PresentParameters.MultiSampleType = D3DMULTISAMPLE_NONE;
+	m_PresentParameters.MultiSampleQuality = 0;
+
+	const HardwareCaps_t &adapterCaps = g_ShaderDeviceMgrDx8.GetHardwareCaps( nAdapter );
+	const bool isNVIDIA = adapterCaps.m_VendorID == VENDORID_NVIDIA;
+	const bool isIntel = adapterCaps.m_VendorID == VENDORID_INTEL;
+
+	int samples = info.m_nAASamples;
+	if ( swap_effect == D3DSWAPEFFECT_COPY && samples > 0 )
+	{
+		Warning( "SetPresentParameters: MSAA (%d samples) is not supported with multi-window COPY swap; running without AA.\n", samples );
+		samples = 0;
+	}
+	if ( isIntel && samples > 4 )
+	{
+		// Many integrated GPUs only support 2x and 4x, so don't request more than that.
+		DevMsg( "SetPresentParameters: Intel GPU, clamping AA from %d to 4 samples.\n", samples );
+		samples = 4;
+	}
+
+	// FLIPEX cannot be multisampled, so the shader API renders to MSAA surfaces and resolves into the swap chain.
+	const bool resolveIntoSwapChain = swap_effect == D3DSWAPEFFECT_FLIPEX;
+
+	bool                found = false;
+	D3DMULTISAMPLE_TYPE msType = D3DMULTISAMPLE_NONE;
+	DWORD               msQuality = 0;
+	int                 samplesUsed = 0;
+
+	// Try the requested count first, then halve it until a supported type is found.
+	for ( int s = samples; s >= 2 && !found; s /= 2 )
+	{
+		// NVIDIA 16x is CSAA: 4x MSAA at the highest quality level, which the driver reports as 16 levels.
+		// If the driver does not report 16 levels, skip it and try lower counts.
+		const bool                csaa = s == 16 && isNVIDIA;
+		const D3DMULTISAMPLE_TYPE type = ComputeMultisampleType( csaa ? 4 : s );
+
+		DWORD levels = 0;
+		if ( FAILED( D3D()->CheckDeviceMultiSampleType( nAdapter, DX8_DEVTYPE,
+		                                                backBufferD3DFormat, info.m_bWindowed, type, &levels ) ) )
+		{
+			continue;
+		}
+		if ( csaa && levels != 16 )
+		{
+			continue;
+		}
+
+		// The reported value is the number of quality levels, so the highest valid index is count - 1.
+		DWORD quality = levels > 0 ? levels - 1 : 0;
+
+		if ( resolveIntoSwapChain )
+		{
+			// The depth buffer is resolved along with color, so it must support the same type and quality.
+			DWORD depthLevels = 0;
+			if ( FAILED( D3D()->CheckDeviceMultiSampleType( nAdapter, DX8_DEVTYPE,
+															m_PresentParameters.AutoDepthStencilFormat,
+															info.m_bWindowed, type, &depthLevels ) ) )
 			{
-				// When using material system in windowed resizing apps, it's
-				// sometimes not a good idea to allocate stuff as big as the screen
-				// video cards can soo run out of resources
-				m_PresentParameters.BackBufferWidth = info.m_nWindowedSizeLimitWidth;
-				m_PresentParameters.BackBufferHeight = info.m_nWindowedSizeLimitHeight;
+				continue;
 			}
-			else
-			{
-				// When in resizing windowed mode, 
-				// we want to allocate enough memory to deal with any resizing...
-				m_PresentParameters.BackBufferWidth = mode.m_nWidth;
-				m_PresentParameters.BackBufferHeight = mode.m_nHeight;
-			}
+			quality = std::min( quality, depthLevels > 0 ? depthLevels - 1 : 0 );
+		}
+
+		msType = type;
+		msQuality = quality;
+		samplesUsed = csaa ? 16 : s;
+		found = true;
+	}
+
+	if ( found )
+	{
+		if ( resolveIntoSwapChain )
+		{
+			m_ResolveMultiSampleType = msType;
+			m_ResolveMultiSampleQuality = msQuality;
+			m_PresentParameters.EnableAutoDepthStencil = FALSE; // The shader API manages depth for the resolve.
 		}
 		else
 		{
-			m_PresentParameters.BackBufferWidth = info.m_DisplayMode.m_nWidth;
-			m_PresentParameters.BackBufferHeight = info.m_DisplayMode.m_nHeight;
+			m_PresentParameters.MultiSampleType = msType;
+			m_PresentParameters.MultiSampleQuality = msQuality;
 		}
-		m_PresentParameters.BackBufferFormat = ImageLoader::ImageFormatToD3DFormat( backBufferFormat );
-		m_PresentParameters.BackBufferCount = info.m_nBackBufferCount;
 	}
-
-	if ( info.m_nAASamples > 0 && ( m_PresentParameters.SwapEffect == D3DSWAPEFFECT_DISCARD || m_PresentParameters.SwapEffect == D3DSWAPEFFECT_FLIPEX ) )
+	else if ( samples >= 2 )
 	{
-		D3DMULTISAMPLE_TYPE multiSampleType = ComputeMultisampleType( info.m_nAASamples );
-		DWORD nQualityLevel;
-
-		HRESULT hr;
-
-		// FIXME: Should we add the quality level to the ShaderAdapterMode_t struct?
-		// 16x on nVidia refers to CSAA or "Coverage Sampled Antialiasing"
-		const HardwareCaps_t &adapterCaps = g_ShaderDeviceMgrDx8.GetHardwareCaps( nAdapter );
-		if ( ( info.m_nAASamples == 16 ) && ( adapterCaps.m_VendorID == VENDORID_NVIDIA ) )
-		{
-			multiSampleType = ComputeMultisampleType(4);
-			hr = D3D()->CheckDeviceMultiSampleType( nAdapter, DX8_DEVTYPE, 
-				m_PresentParameters.BackBufferFormat, m_PresentParameters.Windowed, 
-				multiSampleType, &nQualityLevel );						// 4x at highest quality level
-
-			if ( !FAILED( hr ) && ( nQualityLevel == 16 ) )
-			{
-				nQualityLevel = nQualityLevel - 1;						// Highest quality level triggers 16x CSAA
-			}
-			else
-			{
-				nQualityLevel  = 0;										// No CSAA
-			}
-		}
-		else	// Regular MSAA on any old vendor
-		{
-			hr = D3D()->CheckDeviceMultiSampleType( nAdapter, DX8_DEVTYPE, 
-				m_PresentParameters.BackBufferFormat, m_PresentParameters.Windowed, 
-				multiSampleType, &nQualityLevel );
-
-			nQualityLevel = 0;
-		}
-
-		if ( !FAILED( hr ) && m_PresentParameters.SwapEffect == D3DSWAPEFFECT_DISCARD )
-		{
-			m_PresentParameters.MultiSampleType = multiSampleType;
-			m_PresentParameters.MultiSampleQuality = nQualityLevel;
-		}
-		else if ( !FAILED( hr ) && !FAILED( D3D()->CheckDeviceMultiSampleType( nAdapter, DX8_DEVTYPE,
-			m_PresentParameters.AutoDepthStencilFormat, m_PresentParameters.Windowed, multiSampleType, nullptr ) ) )
-		{
-			// The flip model can't be multisampled, so the shader API draws into surfaces of its own
-			// and resolves them into the swap chain. That includes the depth buffer.
-			m_ResolveMultiSampleType = multiSampleType;
-			m_ResolveMultiSampleQuality = nQualityLevel;
-			m_PresentParameters.EnableAutoDepthStencil = FALSE;
-		}
+		Warning( "SetPresentParameters: no supported MSAA type at or below %d samples; running without AA.\n", samples );
 	}
-	else
-	{
-		m_PresentParameters.MultiSampleType = D3DMULTISAMPLE_NONE;
-		m_PresentParameters.MultiSampleQuality = 0;
-	}
+
+	// Configuration summary for bug reports and driver-specific debugging.
+	DevMsg( "SetPresentParameters: vendor=0x%04X swap=%d backbuffers=%u size=%ux%u windowed=%d format=%d "
+	        "aa=%d (requested %d) msq=%u resolve=%d\n",
+	        adapterCaps.m_VendorID, (int)swap_effect, m_PresentParameters.BackBufferCount,
+	        m_PresentParameters.BackBufferWidth, m_PresentParameters.BackBufferHeight,
+	        info.m_bWindowed ? 1 : 0, (int)backBufferD3DFormat,
+	        found ? samplesUsed : 0, info.m_nAASamples, msQuality, resolveIntoSwapChain ? 1 : 0 );
 }
 
 
@@ -3143,6 +3175,7 @@ void CShaderDeviceDx8::Present()
 	{
 		HRESULT hr;
 
+		// RaphaelIT7: Resolves the multisampled back buffer into the swap chain to make FLIPEX* antialiasing work.
 		ResolveBackBuffer();
 
 		// Rects work only for D3DSWAPEFFECT_COPY.
