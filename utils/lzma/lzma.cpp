@@ -244,6 +244,7 @@ unsigned char *LZMA_OpportunisticCompress( unsigned char *pInput,
                               unsigned int  *pOutputSize )
 {
 	unsigned char *pRet = LZMA_Compress( pInput, inputSize, pOutputSize );
+	// RaphaellT7: Condition was inverted, so we always compressed when got worse or same.
 	if ( *pOutputSize >= inputSize )
 	{
 		// compression got worse or stayed the same

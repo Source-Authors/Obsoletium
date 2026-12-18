@@ -620,6 +620,7 @@ void FlushCombos( size_t *pnTotalFlushedSize, CUtlBuffer *pDynamicComboBuffer,
 		long lFlagSize = AsTargetLong( 0x40000000 | nCompressedSize );
 		pBuf->write( &lFlagSize, sizeof( lFlagSize ) );
 		pBuf->write( pCompressedShader, nCompressedSize );
+		// RaphaellT7: delete[] -> free as malloc was used.
 		free( pCompressedShader );
 		*pnTotalFlushedSize += sizeof( lFlagSize ) + nCompressedSize;
 	}
