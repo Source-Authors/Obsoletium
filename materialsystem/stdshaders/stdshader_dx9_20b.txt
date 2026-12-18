@@ -122,7 +122,7 @@ emissive_scroll_blended_pass_dx8_vs11.vsh
 emissive_scroll_blended_pass_ps2x.fxc
 emissive_scroll_blended_pass_vs20.fxc
 
-Engine_Post_ps2x.fxc
+engine_post_ps2x.fxc
 
 example_model_ps20b.fxc
 example_model_vs20.fxc
@@ -133,7 +133,7 @@ eye_refract_vs20.fxc
 Eyes.psh
 eyes.vsh
 eyes_ps2x.fxc
-Eyes_vs20.fxc
+eyes_vs20.fxc
 
 eyes_flashlight_ps11.fxc
 eyes_flashlight_vs11.vsh
@@ -178,11 +178,11 @@ haloadd_ps2x.fxc
 haloadd1d_ps2x.fxc
 haloaddoutline_ps2x.fxc
 
-hdrcombineto16Bit_ps2x.fxc
-hdrcombineTo16bit_vs20.fxc
+hdrcombineto16bit_ps2x.fxc
+hdrcombineto16bit_vs20.fxc
 
 hdrselectrange_ps2x.fxc
-HDRSelectRange_vs20.fxc
+hdrselectrange_vs20.fxc
 
 hsl_filmgrain_pass1_ps2x.fxc
 hsl_filmgrain_pass2_ps2x.fxc
