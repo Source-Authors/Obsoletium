@@ -327,7 +327,13 @@ int CVideoMode_Common::GetModeUIHeight( void ) const
 vmode_t *CVideoMode_Common::GetMode( int num )
 {
     if ( num < 0 )
+    {
+        // dimhotepus: Only CUSTOM_VIDEO_MODES (2) special modes exist, anything else indexed past the array.
+        if ( -num - 1 >= CUSTOM_VIDEO_MODES )
+            return &DefaultVideoMode();
+
         return &m_nCustomModeList[-num - 1];
+    }
 
     if ( num >= m_nNumModes )
         return &DefaultVideoMode();
