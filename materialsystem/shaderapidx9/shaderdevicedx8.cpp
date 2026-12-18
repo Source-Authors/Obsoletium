@@ -1625,25 +1625,18 @@ void CShaderDeviceDx8::SetPresentParameters( void *hWnd, unsigned nAdapter, cons
 		m_PresentParameters.BackBufferHeight = backBufferHeight;
 	}
 
-		// Multisampling. Off by default.
+	// Multisampling. Off by default.
 	m_PresentParameters.MultiSampleType = D3DMULTISAMPLE_NONE;
 	m_PresentParameters.MultiSampleQuality = 0;
 
 	const HardwareCaps_t &adapterCaps = g_ShaderDeviceMgrDx8.GetHardwareCaps( nAdapter );
 	const bool isNVIDIA = adapterCaps.m_VendorID == VENDORID_NVIDIA;
-	const bool isIntel = adapterCaps.m_VendorID == VENDORID_INTEL;
 
 	int samples = info.m_nAASamples;
 	if ( swap_effect == D3DSWAPEFFECT_COPY && samples > 0 )
 	{
 		Warning( "SetPresentParameters: MSAA (%d samples) is not supported with multi-window COPY swap; running without AA.\n", samples );
 		samples = 0;
-	}
-	if ( isIntel && samples > 4 )
-	{
-		// Many integrated GPUs only support 2x and 4x, so don't request more than that.
-		DevMsg( "SetPresentParameters: Intel GPU, clamping AA from %d to 4 samples.\n", samples );
-		samples = 4;
 	}
 
 	// FLIPEX cannot be multisampled, so the shader API renders to MSAA surfaces and resolves into the swap chain.
