@@ -85,11 +85,13 @@ public:
 
 	void GetSurfaceNormal( Vector &out ) override
 	{
+		// RaphaelIT7: Return normal as expected instead of contact point.
 		out = m_vecNormal;
 	}
 
 	void GetContactPoint( Vector &out ) override
 	{
+		// RaphaelIT7: Return contact point as expected instead of normal.
 		out = m_vecPoint;
 	}
 
