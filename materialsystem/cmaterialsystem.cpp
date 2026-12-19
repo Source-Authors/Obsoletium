@@ -1267,7 +1267,7 @@ void CMaterialSystem::RestoreShaderObjects( CreateInterfaceFn shaderFactory, int
 void CMaterialSystem::SpewDriverInfo() const
 {
 	// dimhotepus: ShaderAPI -> Shader API.
-	Warning( "Shader API: %s\n", m_pShaderDLL );
+	Msg( "Shader API: %s\n", m_pShaderDLL );
 	g_pShaderDevice->SpewDriverInfo();
 }
 
