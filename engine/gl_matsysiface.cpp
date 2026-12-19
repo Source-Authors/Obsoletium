@@ -394,9 +394,9 @@ static void GenerateTexCoordsForPrimVerts( void )
 		// dimhotepus: Cache number of primitives.
 		for ( int j = 0, num = MSurf_NumPrims( surfID ); j < num; j++ )
 		{
-			mprimitive_t *pPrim;
-			Assert( MSurf_FirstPrimID( surfID ) + j < host_state.worldbrush->numprimitives );
-			pPrim = &host_state.worldbrush->primitives[MSurf_FirstPrimID( surfID ) + j];
+			const int primitiveIndex = MSurf_FirstPrimID( surfID ) + j;
+			Assert( primitiveIndex < host_state.worldbrush->numprimitives );
+			mprimitive_t *pPrim = &host_state.worldbrush->primitives[primitiveIndex];
 			// dimhotepus: This block was inside a loop over the primitive's vertices, whose body already loops over ALL of
 			// them again (l) and recomputes the very same values every time: vertCount squared work per primitive
 			// (slow map loads with big water surfaces) for identical results. Compute once.
