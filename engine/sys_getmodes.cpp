@@ -1854,7 +1854,14 @@ void CVideoMode_Common::TakeSnapshotJPEG( const char *pFilename, int quality )
 
     // Output buffer
     CUtlBuffer buf( (intp)0, 0 );
-    TakeSnapshotJPEGToBuffer( buf, quality );
+
+    // dimhotepus: The result was ignored. When the screen can not be captured (lost video memory) the buffer is
+    // empty, yet an empty .jpg was created, the "Wrote" message printed and nothing else reported.
+    if ( !TakeSnapshotJPEGToBuffer( buf, quality ) )
+    {
+        Msg( "Unable to take a screenshot for '%s'.\n", pFilename );
+        return;
+    }
 
     int finalSize = 0;
     FileHandle_t fh = g_pFileSystem->Open( pFilename, "wb" );
