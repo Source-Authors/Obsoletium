@@ -450,8 +450,10 @@ static void GenerateTexCoordsForPrimVerts( void )
 						vert.lightCoord[0] = 0.5f;
 						vert.lightCoord[1] = 0.5f;
 					}
-					else if ( MSurf_LightmapExtents( surfID )[0] == 0 )
+					else if ( MSurf_LightmapExtents( surfID )[0] == 0 || MSurf_LightmapExtents( surfID )[1] == 0 )
 					{
+						// dimhotepus: Only extents[0] was tested but both are used as divisors below, so a one luxel
+						// high lightmap (extents[1] == 0) divided by zero and produced NaN lightmap coordinates.
 						vert.lightCoord[0] = sOffset;
 						vert.lightCoord[1] = tOffset;
 					}
