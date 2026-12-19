@@ -568,7 +568,7 @@ bool CVideoMode_Common::CreateGameWindow( int nWidth, int nHeight, int refreshRa
 		{
 			if ( mat_dxlevel.GetInt() < 90 )
 			{
-				Msg( "VR mode does not work with DirectX8.\nPlease use at least \"-dxlevel 90\" or higher.\n" );
+				Warning( "VR mode does not work with DirectX8.\nPlease use at least \"-dxlevel 90\" or higher.\n" );
 				return false;
 			}
 		}
@@ -1792,7 +1792,7 @@ bool CVideoMode_Common::TakeSnapshotJPEGToBuffer( CUtlBuffer& buf, int quality )
     std::unique_ptr<uint8[]> pImage = std::make_unique<uint8[]>( GetModeStereoWidth() * 3 * GetModeStereoHeight() );
     if ( !pImage )
     {
-        Msg( "Unable to allocate %i bytes for image\n", GetModeStereoWidth() * 3 * GetModeStereoHeight() );
+        Warning( "Unable to allocate %i bytes for image\n", GetModeStereoWidth() * 3 * GetModeStereoHeight() );
         return false;
     }
 
@@ -1859,7 +1859,7 @@ void CVideoMode_Common::TakeSnapshotJPEG( const char *pFilename, int quality )
     // empty, yet an empty .jpg was created, the "Wrote" message printed and nothing else reported.
     if ( !TakeSnapshotJPEGToBuffer( buf, quality ) )
     {
-        Msg( "Unable to take a screenshot for '%s'.\n", pFilename );
+        Warning( "Unable to take a screenshot for '%s'.\n", pFilename );
         return;
     }
 
