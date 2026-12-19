@@ -2,25 +2,44 @@
 //
 //
 
-#if defined(_WIN32) && !defined(_X360)
-#include "winlite.h"
+#include "sys_dll.h"
+
+#include <cerrno>
+
+#if defined( _WIN32 )
+#include <io.h>
 #include <system_error>
+
+#include "winlite.h"
 #endif
-#if defined(LINUX)
+#if defined( POSIX )
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/utsname.h>
 #endif
+
+#include "tier0/vcrmode.h"
+#include "tier0/icommandline.h"
+#include "tier0/platform.h"
+#include "tier0/systeminformation.h"
+#include "tier0/etwprof.h"
+
+// dimhotepus: NO_STEAM
+#ifdef NO_STEAM
+#include "tier0/minidump.h"
+#endif
+
+#include "tier2/tier2.h"
+#include "vstdlib/coroutine.h"
 
 #include "quakedef.h"
 #include "igame.h"
-#include "cerrno"
 #include "host.h"
 #include "profiling.h"
 #include "server.h"
 #include "vengineserver_impl.h"
 #include "filesystem_engine.h"
 #include "sys.h"
-#include "sys_dll.h"
 #include "ivideomode.h"
 #include "host_cmd.h"
 #include "crtmemdebug.h"
@@ -30,8 +49,6 @@
 #include "dt_test.h"
 #include "keys.h"
 #include "gl_matsysiface.h"
-#include "tier0/vcrmode.h"
-#include "tier0/icommandline.h"
 #include "cmd.h"
 #include <ihltvdirector.h>
 #if defined( REPLAY_ENABLED )
@@ -44,21 +61,8 @@
 #include "idedicatedexports.h"
 #include "eiface.h"
 #include "cl_steamauth.h"
-#include "tier0/etwprof.h"
-#include "tier2/tier2.h"
-#include "vstdlib/coroutine.h"
-
-// dimhotepus: NO_STEAM
-#ifdef NO_STEAM
-#include "tier0/minidump.h"
-#endif
 
 #include "vgui_baseui_interface.h"
-#include "tier0/systeminformation.h"
-#ifdef _WIN32
-#include <io.h>
-#endif
-
 #include "audio/public/snd_device.h"
 #include "audio/private/sound_private.h"
 #include "toolframework/itoolframework.h"
@@ -1643,4 +1647,144 @@ CON_COMMAND( star_os, "Dump operating system stats" )
 	DisplaySystemVersion( osversion, sizeof( osversion ) );
 
 	ConDMsg( "os: %s\n", osversion );
+}
+
+#if defined(WIN32)
+static bool GetWindowsBuildInfo( OSVERSIONINFOEXW &version )
+{
+	version = {};
+	version.dwOSVersionInfoSize = sizeof(version);
+
+	using RtlGetVersionFn = LONG(WINAPI *)(OSVERSIONINFOW *);
+	const HMODULE ntdll{ GetModuleHandleW(L"ntdll.dll") };
+	if (!ntdll)
+		return false;
+
+	const auto rtlGetVersion =
+		reinterpret_cast<RtlGetVersionFn>(
+			GetProcAddress(ntdll, "RtlGetVersion"));
+
+	return rtlGetVersion && rtlGetVersion(reinterpret_cast<OSVERSIONINFOW*>(&version)) == 0;
+}
+#endif
+
+static const char *GetArchitectureName()
+{
+#if defined(PLATFORM_ARM_64)
+	return "AArch64";
+#elif defined(PLATFORM_ARM_32)
+	return "ARM32";
+#elif defined(PLATFORM_X86) && (PLATFORM_X86 == 64)
+	return "x86-64";
+#elif defined(PLATFORM_X86) && (PLATFORM_X86 == 32)
+	return "x86";
+#elif defined(PLATFORM_64BITS)
+	return "64-bit";
+#else
+	return "N/A";
+#endif
+}
+
+void DisplaySystemVersion(char *osversion, int maxlen)
+{
+	if (!osversion || maxlen <= 0)
+		return;
+
+	osversion[0] = '\0';
+
+#if defined(WIN32)
+	OSVERSIONINFOEXW osvi = {};
+	if (!GetWindowsBuildInfo(osvi))
+	{
+		Q_snprintf(osversion, maxlen, "Windows N/A");
+		return;
+	}
+
+	const char *name = "Windows";
+	if (osvi.dwPlatformId == VER_PLATFORM_WIN32_NT)
+	{
+		if (osvi.dwMajorVersion == 6 && osvi.dwMinorVersion == 1)
+			name = osvi.wProductType == VER_NT_WORKSTATION ? "Windows 7" : "Windows Server 2008 R2 ";
+		else if (osvi.dwMajorVersion == 6 && osvi.dwMinorVersion == 2)
+			name = osvi.wProductType == VER_NT_WORKSTATION ? "Windows 8" : "Windows Server 2012";
+		else if (osvi.dwMajorVersion == 6 && osvi.dwMinorVersion == 3)
+			name = osvi.wProductType == VER_NT_WORKSTATION ? "Windows 8.1" : "Windows Server 2012 R2";
+		else if (osvi.dwMajorVersion == 10 && osvi.dwMinorVersion == 0)
+			name = osvi.dwBuildNumber >= 22000
+				? (osvi.wProductType == VER_NT_WORKSTATION ? "Windows 11+" : "Windows Server 2022+")
+				: (osvi.wProductType == VER_NT_WORKSTATION ? "Windows 10" : "Windows Server 2016+");
+		else if (osvi.dwMajorVersion == 6 && osvi.dwMinorVersion == 0)
+			name = osvi.wProductType == VER_NT_WORKSTATION ? "Windows Vista" : "Windows Server 2008";
+		else if (osvi.dwMajorVersion == 5 && osvi.dwMinorVersion == 1)
+			name = "Windows XP";
+		else if (osvi.dwMajorVersion == 5 && osvi.dwMinorVersion == 2)
+			name = "Windows Server 2003";
+	}
+	else
+	{
+		name = "Windows (legacy)";
+	}
+
+	char servicePack[128] = {};
+	if (osvi.szCSDVersion[0] != L'\0')
+	{
+		// Convert the service pack string for the narrow output buffer.
+		WideCharToMultiByte(
+			CP_UTF8, 0, osvi.szCSDVersion, -1,
+			servicePack, sizeof(servicePack), nullptr, nullptr);
+	}
+
+	Q_snprintf(
+		osversion,
+		maxlen,
+		"%s (Build %lu, version %lu.%lu%s%s) (%s) (admin: %s)",
+		name,
+		static_cast<unsigned long>(osvi.dwBuildNumber),
+		static_cast<unsigned long>(osvi.dwMajorVersion),
+		static_cast<unsigned long>(osvi.dwMinorVersion),
+		servicePack[0] ? ", " : "",
+		servicePack,
+		GetArchitectureName(),
+		Plat_IsUserAnAdmin() ? "yes" : "no");
+
+#elif defined(OSX)
+	char version[64] = {};
+	size_t versionSize = sizeof(version);
+
+	if (sysctlbyname("kern.osproductversion",
+	                 version, &versionSize, nullptr, 0) != 0)
+	{
+		Q_snprintf(osversion, maxlen, "OSX version unavailable (%s)",
+			GetArchitectureName());
+		return;
+	}
+
+	Q_snprintf(
+		osversion,
+		maxlen,
+		"OSX %s (%s) (super user: %s)",
+		version,
+		GetArchitectureName(),
+		Plat_IsUserAnAdmin() ? "yes" : "no");
+
+#elif defined(LINUX)
+	struct utsname info = {};
+	if (uname(&info) != 0)
+	{
+		Q_snprintf(osversion, maxlen, "Linux version unavailable (%s)",
+			GetArchitectureName());
+		return;
+	}
+
+	Q_snprintf(
+		osversion,
+		maxlen,
+		"%s %s (%s) (super user: %s)",
+		info.sysname,
+		info.release,
+		GetArchitectureName(),
+		Plat_IsUserAnAdmin() ? "yes" : "no");
+#else
+	Q_snprintf(osversion, maxlen, "Unknown OS");
+#endif
 }
