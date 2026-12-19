@@ -9,22 +9,6 @@
 //
 //////////////////////////////////////////////////////////////////////
 
-
-
-#if defined(_WIN32) && !defined(_X360)
-#include "winlite.h"		// FILETIME
-#elif defined(POSIX)
-#include <ctime>
-/*
-#include <sys/sysinfo.h>          
-#include <asm/param.h> // for HZ
-*/
-#include <sys/resource.h>
-#include <netinet/in.h>
-#else
-#error "Includes for CPU usage calcs here"
-#endif
-
 #include "baseserver.h"
 #include "filesystem_engine.h"
 #include "sysexternal.h"
@@ -1177,69 +1161,8 @@ void CBaseServer::CalculateCPUUsage( void )
 	if( curtime > m_fLastCPUCheckTime + 1 )
 	// only do this every 1 second
 	{
-#if defined ( _WIN32 ) 
-		static double lastAvg=0;
-		static __int64 lastTotalTime=0,lastNow=0;
-
-		HANDLE handle;
-		FILETIME creationTime, exitTime, kernelTime, userTime, nowTime;
- 		__int64 totalTime,now;
-			
-		handle = GetCurrentProcess();
-
-		// get CPU time
-		GetProcessTimes (handle, &creationTime, &exitTime,
-						&kernelTime, &userTime);
-		GetSystemTimeAsFileTime(&nowTime);
-
-		if ( lastNow == 0 )
-		{
-			memcpy(&lastNow, &creationTime, sizeof(__int64));
-		}
-
-		memcpy(&totalTime, &userTime, sizeof(__int64));
-		memcpy(&now, &kernelTime, sizeof(__int64));
-		totalTime+=now;
-
-		memcpy(&now, &nowTime, sizeof(__int64));
-
-		m_fCPUPercent = (float)(totalTime-lastTotalTime)/(float)(now-lastNow);
-		
-		// now save this away for next time
-		if ( curtime > lastAvg+5 ) 
-		// only do it every 5 seconds, so we keep a moving average
-		{
-			memcpy(&lastNow,&nowTime,sizeof(__int64));
-			memcpy(&lastTotalTime,&totalTime,sizeof(__int64));
-			lastAvg=m_fLastCPUCheckTime;
-		}
-#elif defined ( POSIX )
-		static struct rusage s_lastUsage;
-		static double s_lastAvg = 0;
-		struct rusage currentUsage;
-
-		if ( getrusage( RUSAGE_SELF, &currentUsage ) == 0 )
-		{
-			double flTimeDiff = (double)( currentUsage.ru_utime.tv_sec - s_lastUsage.ru_utime.tv_sec ) +
-				(double)(( currentUsage.ru_utime.tv_usec - s_lastUsage.ru_utime.tv_usec ) / 1000000); 
-			m_fCPUPercent = flTimeDiff / ( m_fLastCPUCheckTime - s_lastAvg );
-
-			// now save this away for next time
-			if( m_fLastCPUCheckTime > s_lastAvg + 5) 
-			{
-				s_lastUsage = currentUsage;
-				s_lastAvg = m_fLastCPUCheckTime;
-			}
-		}
-
-		// limit checking :)
-		if( m_fCPUPercent > 0.9999 )
-			m_fCPUPercent = 0.9999;
-		if( m_fCPUPercent < 0 )
-			m_fCPUPercent = 0;
-#else
-#error "Please define your platform"
-#endif
+		// dimhotepus: System CPU usage instead of self.
+		m_fCPUPercent = ::GetCPUUsage();
 		m_fLastCPUCheckTime = curtime; 
 	}
 }
