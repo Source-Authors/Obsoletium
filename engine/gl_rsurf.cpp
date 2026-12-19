@@ -585,7 +585,8 @@ void Shader_DrawSurfaceDynamic( IMatRenderContext *pRenderContext, SurfaceHandle
 #endif
 		IMesh *pMesh = pRenderContext->GetDynamicMesh( false );
 		CMeshBuilder meshBuilder;
-		for( int i = 0; i < MSurf_NumPrims( surfID ); i++, pPrim++ )
+		// dimhotepus: Cache number of primitives.
+		for ( int i = 0, num = MSurf_NumPrims( surfID ); i < num; i++, pPrim++ )
 		{
 			// Can't have heterogeneous primitive lists
 			Assert( primType == pPrim->type );

@@ -388,21 +388,11 @@ void MaterialSytsem_DoBumpWarnings( void )
 //-----------------------------------------------------------------------------
 static void GenerateTexCoordsForPrimVerts( void )
 {
-	int j, l;
 	for ( int surfaceIndex = 0; surfaceIndex < host_state.worldbrush->numsurfaces; surfaceIndex++ )
 	{
 		SurfaceHandle_t surfID = SurfaceHandleFromIndex( surfaceIndex );
-/*
-		if( pSurf->numPrims > 0 )
-		{
-			ConMsg( "pSurf %d has %d prims (normal: %f %f %f dist: %f)\n", 
-				( int )i, ( int )pSurf->numPrims, 
-				pSurf->plane->normal[0], pSurf->plane->normal[1], pSurf->plane->normal[2], 
-				pSurf->plane->dist );
-			ConMsg( "\tfirst primID: %d\n", ( int )pSurf->firstPrimID );
-		}
-*/
-		for( j = 0; j < MSurf_NumPrims( surfID ); j++ )
+		// dimhotepus: Cache number of primitives.
+		for ( int j = 0, num = MSurf_NumPrims( surfID ); j < num; j++ )
 		{
 			mprimitive_t *pPrim;
 			Assert( MSurf_FirstPrimID( surfID ) + j < host_state.worldbrush->numprimitives );
@@ -429,7 +419,7 @@ static void GenerateTexCoordsForPrimVerts( void )
 				tOffset = ( float )MSurf_OffsetIntoLightmapPage( surfID )[1] * tScale;
 				tScale = MSurf_LightmapExtents( surfID )[1] * tScale;
 
-				for ( l = 0; l < pPrim->vertCount; l++ )
+				for ( int l = 0; l < pPrim->vertCount; l++ )
 				{
 					// world-space vertex
 					Assert( l+pPrim->firstVert < host_state.worldbrush->numprimverts );
@@ -475,7 +465,7 @@ static void GenerateTexCoordsForPrimVerts( void )
 						vert.lightCoord[1] = tOffset + vert.lightCoord[1] * tScale;
 					}
 				}
-			}			
+			}
 		}
 	}
 }
