@@ -304,6 +304,7 @@ void MaterialSystem_RegisterLightmapSurfaces( void )
 	SurfaceHandle_t surfID = SURFACE_HANDLE_INVALID;
 
 	materials->BeginLightmapAllocation();
+	RunCodeAtScopeExit( materials->EndLightmapAllocation() );
 
 	// Add all the surfaces to a list, sorted by lightmapped
 	// then by material enumeration then by area
@@ -340,7 +341,6 @@ void MaterialSystem_RegisterLightmapSurfaces( void )
 			RegisterUnlightmappedSurface( surfID );
 		}
 	}
-	materials->EndLightmapAllocation();
 }
 
 static void TestBumpSanity( SurfaceHandle_t surfID )
