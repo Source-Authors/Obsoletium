@@ -1,7 +1,6 @@
 // Copyright Valve Corporation, All rights reserved.
 
 #ifdef _WIN32
-#include "winlite.h"
 #include <direct.h>
 
 // includes for the VGUI version
@@ -21,6 +20,12 @@
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
+
+extern "C"
+__declspec(dllimport) int
+__stdcall
+SetEvent(
+IN_P HANDLE hEvent );
 
 namespace
 {
