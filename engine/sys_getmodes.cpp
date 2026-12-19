@@ -2196,7 +2196,15 @@ void CVideoMode_MaterialSystem::ReleaseFullScreen( void )
 #if !defined( USE_SDL )
     // Hide the main window
 	if ( m_nLastCDSWidth != 0 )
-		ChangeDisplaySettings( NULL, 0 );
+	{
+		const LONG nChangeResult = ChangeDisplaySettings( nullptr, 0 );
+		// dimhotepus: Reset display mode only if it is succeeded.
+		if ( nChangeResult != DISP_CHANGE_SUCCESSFUL )
+		{
+			Warning( "ChangeDisplaySettings to original display mode failed: %ld.\n", nChangeResult );
+			return;
+		}
+	}
 	ShowWindow( (HWND)game->GetMainWindow(), SW_MINIMIZE );
 	m_nLastCDSWidth = 0;
 	m_nLastCDSHeight = 0;
@@ -2257,7 +2265,7 @@ void CVideoMode_MaterialSystem::ChangeDisplaySettingsToFullscreen( int nWidth, i
     // dimhotepus: The result was ignored while the "last mode" cache above was already updated. After a failed
     // change (e.g. alt-tab race, unsupported mode) the identical request was skipped forever and ReleaseFullScreen
     // restored a desktop mode that was never changed. Forget the cached mode when it did not apply.
-    const LONG nChangeResult = ChangeDisplaySettingsEx( materials->GetDisplayDeviceName(), &dm, NULL, CDS_FULLSCREEN, NULL );
+    const LONG nChangeResult = ChangeDisplaySettingsEx( materials->GetDisplayDeviceName(), &dm, nullptr, CDS_FULLSCREEN, nullptr );
     if ( nChangeResult != DISP_CHANGE_SUCCESSFUL )
     {
         Warning( "ChangeDisplaySettingsEx(%dx%d, %d bpp, %d Hz) failed: %ld.\n", nWidth, nHeight, nBPP, freq, nChangeResult );
