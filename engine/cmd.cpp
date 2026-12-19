@@ -7,14 +7,21 @@
 // $NoKeywords: $
 //===========================================================================//
 
-// support QueryPerformanceCounter
-#if defined(_WIN32) && !defined(_X360)
-#include "winlite.h"
-#endif
+#include "cmd.h"
 
-#include "quakedef.h"						 
-#include "zone.h"
+#include "tier0/icommandline.h"
 #include "tier0/vcrmode.h"
+#include "tier0/etwprof.h"
+#include "tier0/vprof.h"
+#include "tier0/memalloc.h"
+#include "tier1/utlbuffer.h"
+#include "tier1/utldict.h"
+#include "tier1/CommandBuffer.h"
+
+#include "vstdlib/random.h"
+
+#include "quakedef.h"
+#include "zone.h"
 #include "demo.h"
 #include "filesystem.h"
 #include "filesystem_engine.h"
@@ -22,19 +29,11 @@
 #include "server.h"
 #include "sys.h"
 #include "baseautocompletefilelist.h"
-#include "tier0/icommandline.h"
-#include "tier1/utlbuffer.h"
 #include "gl_cvars.h"
-#include "tier0/memalloc.h"
 #include "netmessages.h"
 #include "client.h"
 #include "sv_plugin.h"
-#include "tier1/CommandBuffer.h"
 #include "cvar.h"
-#include "vstdlib/random.h"
-#include "tier1/utldict.h"
-#include "tier0/etwprof.h"
-#include "tier0/vprof.h"
 #include "gl_matsysiface.h"		// update materialsystem config
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -112,25 +111,13 @@ static int CreateExecutionMarker()
 {
 	if ( !g_bExecutionMarkerStreamInitialized )
 	{
-		int iSeed;
-		if ( IsPosix() )
+		int iSeed = 0;
+		// dimhotepus: Use secure random seed.
+		if ( !Plat_GetSecureRandomBytes( &iSeed, sizeof( iSeed ) ) )
 		{
 			float flFloatTime = (float)Plat_FloatTime();
 			// dimhotepus: memcpy instead of *(int*)&float, the cast violates strict aliasing.
-			memcpy( &iSeed, &flFloatTime, sizeof(iSeed) );
-		}
-		else
-		{
-#if defined(_WIN32) && !defined(_X360)
-			LARGE_INTEGER CurrentTime;
-
-			QueryPerformanceCounter( &CurrentTime );
-			iSeed = CurrentTime.LowPart ^ CurrentTime.HighPart;
-#else
-			float flFloatTime = (float)Plat_FloatTime();
-			// dimhotepus: memcpy instead of *(int*)&float, the cast violates strict aliasing.
-			memcpy( &iSeed, &flFloatTime, sizeof(iSeed) );
-#endif
+			memcpy( &iSeed, &flFloatTime, sizeof( iSeed ) );
 		}
 
 		g_ExecutionMarkerStream.SetSeed( iSeed );

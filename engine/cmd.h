@@ -4,9 +4,9 @@
 // Any number of commands can be added in a frame, from several different sources.
 // Most commands come from either keybindings or console line input, but remote
 // servers can also send across commands and entire text files can be execed.
-// 
+//
 // The + command line options are also added to the command buffer.
-// 
+//
 // The game starts with a Cbuf_AddText ("exec quake.rc\n"); Cbuf_Execute ();
 //
 // $NoKeywords: $
@@ -29,27 +29,27 @@ class ConCommandBase;
 
 #define MAX_EXECUTION_MARKERS 2048
 
-typedef enum
+enum ECmdExecutionMarker
 {
-	eCmdExecutionMarker_Enable_FCVAR_SERVER_CAN_EXECUTE='a',
-	eCmdExecutionMarker_Disable_FCVAR_SERVER_CAN_EXECUTE='b',
-	
-	eCmdExecutionMarker_Enable_FCVAR_CLIENTCMD_CAN_EXECUTE='c',
-	eCmdExecutionMarker_Disable_FCVAR_CLIENTCMD_CAN_EXECUTE='d'
-} ECmdExecutionMarker;
+	eCmdExecutionMarker_Enable_FCVAR_SERVER_CAN_EXECUTE = 'a',
+	eCmdExecutionMarker_Disable_FCVAR_SERVER_CAN_EXECUTE = 'b',
+
+	eCmdExecutionMarker_Enable_FCVAR_CLIENTCMD_CAN_EXECUTE = 'c',
+	eCmdExecutionMarker_Disable_FCVAR_CLIENTCMD_CAN_EXECUTE = 'd'
+};
 
 
 //-----------------------------------------------------------------------------
 // Initialization, shutdown of the command buffer
 //-----------------------------------------------------------------------------
-void Cbuf_Init (void);
-void Cbuf_Shutdown( void );
+void Cbuf_Init();
+void Cbuf_Shutdown();
 
 
 //-----------------------------------------------------------------------------
 // Clears the command buffer
 //-----------------------------------------------------------------------------
-void Cbuf_Clear(void);
+void Cbuf_Clear();
 
 //-----------------------------------------------------------------------------
 // Escape an argument for a command. This *can* fail as many characters cannot
@@ -61,7 +61,7 @@ bool Cbuf_EscapeCommandArg( const char *pText, char *pOut, unsigned int nOut );
 // as new commands are generated from the console or keybindings,
 // the text is added to the end of the command buffer.
 //-----------------------------------------------------------------------------
-void Cbuf_AddText (const char *text);
+void Cbuf_AddText( const char *text );
 
 
 //-----------------------------------------------------------------------------
@@ -79,9 +79,9 @@ void Cbuf_InsertText( const char *text );
 // ONLY use Cbuf_AddText in between execution markers. If you use Cbuf_InsertText,
 // it will put that stuff before the execution marker and the execution marker won't apply.
 //
-// cl_restrict_server_commands uses this. It inserts a marker that says, "don't run 
+// cl_restrict_server_commands uses this. It inserts a marker that says, "don't run
 // anything unless it's marked with FCVAR_SERVER_CAN_EXECUTE", then inserts some commands,
-// then removes the execution marker. That way, ANYTIME Cbuf_Execute() is called, 
+// then removes the execution marker. That way, ANYTIME Cbuf_Execute() is called,
 // it will apply the cl_restrict_server_commands rules correctly.
 //-----------------------------------------------------------------------------
 bool Cbuf_AddTextWithMarkers( ECmdExecutionMarker markerLeft, const char *text, ECmdExecutionMarker markerRight );
@@ -114,22 +114,22 @@ not apropriate.
 
 enum cmd_source_t
 {
-	src_client,		// came in over a net connection as a clc_stringcmd
-					// host_client will be valid during this state.
-	src_command		// from the command buffer
+	src_client, // came in over a net connection as a clc_stringcmd
+	// host_client will be valid during this state.
+	src_command // from the command buffer
 };
 
 
 // FIXME: Move these into a field of CCommand?
 extern cmd_source_t cmd_source;
-extern int			cmd_clientslot;
+extern int          cmd_clientslot;
 
 
 //-----------------------------------------------------------------------------
 // Initialization, shutdown
 //-----------------------------------------------------------------------------
-void Cmd_Init (void);
-void Cmd_Shutdown( void );
+void Cmd_Init();
+void Cmd_Shutdown();
 
 
 //-----------------------------------------------------------------------------
@@ -152,7 +152,6 @@ void Cmd_Dispatch( ConCommandBase *pCommand, const CCommand &args );
 // If bReliable is false, it goes into cls.datagram.
 //-----------------------------------------------------------------------------
 void Cmd_ForwardToServer( const CCommand &args, bool bReliable = true );
-
 
 
 // This is a list of cvars that are in the client DLL that we want FCVAR_CLIENTCMD_CAN_EXECUTE set on.
