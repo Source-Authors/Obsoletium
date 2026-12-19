@@ -388,7 +388,7 @@ void MaterialSytsem_DoBumpWarnings( void )
 //-----------------------------------------------------------------------------
 static void GenerateTexCoordsForPrimVerts( void )
 {
-	int j, k, l;
+	int j, l;
 	for ( int surfaceIndex = 0; surfaceIndex < host_state.worldbrush->numsurfaces; surfaceIndex++ )
 	{
 		SurfaceHandle_t surfID = SurfaceHandleFromIndex( surfaceIndex );
@@ -407,7 +407,9 @@ static void GenerateTexCoordsForPrimVerts( void )
 			mprimitive_t *pPrim;
 			Assert( MSurf_FirstPrimID( surfID ) + j < host_state.worldbrush->numprimitives );
 			pPrim = &host_state.worldbrush->primitives[MSurf_FirstPrimID( surfID ) + j];
-			for( k = 0; k < pPrim->vertCount; k++ )
+			// dimhotepus: This block was inside a loop over the primitive's vertices, whose body already loops over ALL of
+			// them again (l) and recomputes the very same values every time: vertCount squared work per primitive
+			// (slow map loads with big water surfaces) for identical results. Compute once.
 			{
 				int lightmapSize[2];
 				int lightmapPageSize[2];
