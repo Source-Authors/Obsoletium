@@ -39,7 +39,7 @@ static void Host_Stats_f (void)
 {
 	char stats[512];
 	g_ServerRemoteAccess.GetStatsString(stats, sizeof(stats));
-	ConMsg("CPU    In_(KiB/s)  Out_(KiB/s)  Uptime  Map_changes  FPS      Players  Connects\n%s\n", stats);
+	ConMsg("Total CPU    In_(KiB/s)  Out_(KiB/s)  Uptime  Map_changes  FPS      Players  Connects\n%s\n", stats);
 }
 static ConCommand stats("stats", Host_Stats_f, "Prints server performance variables" );
 
@@ -838,7 +838,7 @@ void CServerRemoteAccess::GetStatsString(OUT_Z_CAP(bufSize) char *buf, intp bufS
 
 	sv.GetNetStats( avgIn, avgOut );
 
-	// format: CPU percent (float), Bandwidth in (float), Bandwidth out (float),
+	// format: Total CPU percent (float), Bandwidth in (float), Bandwidth out (float),
 	// uptime (mins, int), changelevels (int), framerate (float), total players (int),
 	// total connections (int)
 	V_snprintf(buf, bufSize, "%-6.2f %-10.2f %-11.2f %-7i %-12i %-8.2f %-8i %-8i",
