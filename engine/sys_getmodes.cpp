@@ -2254,7 +2254,19 @@ void CVideoMode_MaterialSystem::ChangeDisplaySettingsToFullscreen( int nWidth, i
 	m_nLastCDSBPP = nBPP;
 	m_nLastCDSFreq = freq;
 
-    ChangeDisplaySettingsEx( materials->GetDisplayDeviceName(),  &dm, NULL, CDS_FULLSCREEN, NULL );
+    // dimhotepus: The result was ignored while the "last mode" cache above was already updated. After a failed
+    // change (e.g. alt-tab race, unsupported mode) the identical request was skipped forever and ReleaseFullScreen
+    // restored a desktop mode that was never changed. Forget the cached mode when it did not apply.
+    const LONG nChangeResult = ChangeDisplaySettingsEx( materials->GetDisplayDeviceName(), &dm, NULL, CDS_FULLSCREEN, NULL );
+    if ( nChangeResult != DISP_CHANGE_SUCCESSFUL )
+    {
+        Warning( "ChangeDisplaySettingsEx(%dx%d, %d bpp, %d Hz) failed: %ld.\n", nWidth, nHeight, nBPP, freq, nChangeResult );
+
+        m_nLastCDSWidth = 0;
+        m_nLastCDSHeight = 0;
+        m_nLastCDSBPP = 0;
+        m_nLastCDSFreq = 0;
+    }
 #elif defined( USE_SDL )
 	g_pLauncherMgr->SetWindowFullScreen( true, nWidth, nHeight );
 #else
