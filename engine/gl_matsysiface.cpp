@@ -481,17 +481,6 @@ struct sortmap_t
 	int index;
 };
 
-IMatRenderContext *pSortMapRenderContext;
-
-bool __cdecl SortMapCompareFunc( const sortmap_t &pMap0, const sortmap_t &pMap1 )
-{
-	return pSortMapRenderContext->CompareMaterialCombos
-	(
-		pMap0.info.material, pMap1.info.material,
-		pMap0.info.lightmapPageID, pMap1.info.lightmapPageID
-	) < 0;
-}
-
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
@@ -512,10 +501,14 @@ void MaterialSystem_CreateSortinfo( void )
 	}
 
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
-	pSortMapRenderContext = pRenderContext;
 
 	// dimhotepus: qsort -> sort
-	std::sort( pMap, pMap + nSortIDs, SortMapCompareFunc );
+	std::sort( pMap, pMap + nSortIDs, [&pRenderContext]( const sortmap_t &pMap0, const sortmap_t &pMap1 )
+	{
+		return pRenderContext->CompareMaterialCombos(
+			pMap0.info.material, pMap1.info.material,
+			pMap0.info.lightmapPageID, pMap1.info.lightmapPageID ) < 0;
+	});
 
 	int *pSortIDRemap = stackallocT( int, nSortIDs );
 	for ( int i = 0; i < nSortIDs; i++ )
