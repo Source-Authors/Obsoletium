@@ -234,8 +234,8 @@ CVideoMode_Common::CVideoMode_Common( void )
     RequestedWindowVideoMode().refreshRate = 0;
     
     m_bClientViewRectDirty = false;
-    m_pBackgroundTexture   = NULL;
-    m_pLoadingTexture      = NULL;
+    m_pBackgroundTexture   = nullptr;
+    m_pLoadingTexture      = nullptr;
     m_bWindowed            = false;
     m_bBorderless          = false;
     m_nModeWidth           = 1024;
@@ -503,7 +503,7 @@ void CVideoMode_Common::ResetCurrentModeForNewResolution( int nWidth, int nHeigh
 
 	if ( UseVR() || ShouldForceVRActive() )
 	{
-		g_pSourceVR->GetViewportBounds( ISourceVirtualReality::VREye_Left, NULL, NULL, &m_nStereoWidth, &m_nStereoHeight );
+		g_pSourceVR->GetViewportBounds( ISourceVirtualReality::VREye_Left, nullptr, nullptr, &m_nStereoWidth, &m_nStereoHeight );
 		VRRect_t vrBounds;
 		if( g_pSourceVR->GetDisplayBounds( &vrBounds ) )
 		{
@@ -648,8 +648,8 @@ bool CVideoMode_Common::CreateGameWindow( int nWidth, int nHeight, int refreshRa
 //-----------------------------------------------------------------------------
 IVTFTexture *CVideoMode_Common::LoadVTF( CUtlBuffer &temp, const char *szFileName )
 {
-    if ( !g_pFileSystem->ReadFile( szFileName, NULL, temp ) )
-        return NULL;
+	if ( !g_pFileSystem->ReadFile( szFileName, nullptr, temp ) )
+		return nullptr;
 
     IVTFTexture *texture = CreateVTFTexture();
     if ( !texture->Unserialize( temp ) )
@@ -718,7 +718,7 @@ void CVideoMode_Common::AddScreenshotToSteam( const char *pchFilename, int width
 	{
 		if ( Steam3Client().SteamScreenshots() )
 		{
-			ScreenshotHandle hScreenshot = Steam3Client().SteamScreenshots()->AddScreenshotToLibrary( pchFilename, NULL, width, height );
+			ScreenshotHandle hScreenshot = Steam3Client().SteamScreenshots()->AddScreenshotToLibrary( pchFilename, nullptr, width, height );
 			ApplySteamScreenshotTags( hScreenshot );
 		}
 	}
@@ -905,8 +905,8 @@ void CVideoMode_Common::DrawStartupGraphic()
 				// stop sliding about
 				slide = 0;
 				
-				DrawScreenSpaceRectangle( pMaterial, 0, 0+slide, w, h-50, 0, 0, tw-1, th-1, tw, th, NULL,1,1,depth );
-				DrawScreenSpaceRectangle( pLoadingMaterial, w-lw, h-lh+slide/2, lw, lh, 0, 0, lw-1, lh-1, lw, lh, NULL,1,1,depth-0.1f );
+				DrawScreenSpaceRectangle( pMaterial, 0, 0 + slide, w, h - 50, 0, 0, tw - 1, th - 1, tw, th, nullptr, 1, 1, depth );
+				DrawScreenSpaceRectangle( pLoadingMaterial, w - lw, h - lh + slide / 2, lw, lh, 0, 0, lw - 1, lh - 1, lw, lh, nullptr, 1, 1, depth - 0.1f );
 			}
 
 			if(0)
@@ -926,7 +926,7 @@ void CVideoMode_Common::DrawStartupGraphic()
 
 						//if (! ((x^y) & 1) )
 						{
-							DrawScreenSpaceRectangle( pMaterial, 10.0f+cornerx,10.0f+ cornery, 15, 15, 0, 0, tw-1, th-1, tw, th, NULL,1,1, depthacc );
+							DrawScreenSpaceRectangle( pMaterial, 10.0f + cornerx, 10.0f + cornery, 15, 15, 0, 0, tw - 1, th - 1, tw, th, nullptr, 1, 1, depthacc );
 						}
 						
 						depthacc += depthinc;
@@ -950,8 +950,8 @@ void CVideoMode_Common::DrawStartupGraphic()
 		{
 			pRenderContext->ClearColor3ub( 0, 0, 0 );
 			pRenderContext->ClearBuffers( true, true, true );
-			DrawScreenSpaceRectangle( pMaterial, 0, 0, w, h, 0, 0, tw-1, th-1, tw, th, NULL,1,1,depth );
-			DrawScreenSpaceRectangle( pLoadingMaterial, w-lw, h-lh, lw, lh, 0, 0, lw-1, lh-1, lw, lh, NULL,1,1,depth );
+			DrawScreenSpaceRectangle( pMaterial, 0, 0, w, h, 0, 0, tw - 1, th - 1, tw, th, nullptr, 1, 1, depth );
+			DrawScreenSpaceRectangle( pLoadingMaterial, w - lw, h - lh, lw, lh, 0, 0, lw - 1, lh - 1, lw, lh, nullptr, 1, 1, depth );
 			g_pMaterialSystem->SwapBuffers();
 		}
 	}
@@ -962,9 +962,9 @@ void CVideoMode_Common::DrawStartupGraphic()
 
     // release graphics
     DestroyVTFTexture( m_pBackgroundTexture );
-    m_pBackgroundTexture = NULL;
+	m_pBackgroundTexture = nullptr;
     DestroyVTFTexture( m_pLoadingTexture );
-    m_pLoadingTexture = NULL;
+	m_pLoadingTexture = nullptr;
 }
 
 void CVideoMode_Common::InvalidateWindow()
@@ -978,7 +978,7 @@ void CVideoMode_Common::InvalidateWindow()
 		fake.window.windowID = SDL_GetWindowID( (SDL_Window *) g_pLauncherMgr->GetWindowRef() );
 		SDL_PushEvent(&fake);
 #else
-		InvalidateRect( (HWND)game->GetMainWindow(), NULL, FALSE );
+		InvalidateRect( (HWND)game->GetMainWindow(), nullptr, FALSE );
 #endif
     }
 }
@@ -1029,7 +1029,7 @@ void CVideoMode_Common::DrawNullBackground( void *hHDC, int w, int h )
 
         rc.top = rc.bottom - 30;
 
-        if ( host_state.worldmodel != NULL )
+        if ( host_state.worldmodel != nullptr )
         {
             rc.left += 10;
             DrawText( hdc, modelloader->GetName( host_state.worldmodel ), -1, &rc, DT_NOPREFIX | DT_VCENTER | DT_SINGLELINE  );
@@ -1144,7 +1144,7 @@ void CVideoMode_Common::AdjustWindow( int nWidth, int nHeight, int nBPP, bool bW
 	nHeight = WindowRect.bottom - WindowRect.top;
 
 	// Prepare to set window pos, which is required when toggling between topmost and not window flags
-	HWND hWndAfter = NULL;
+	HWND hWndAfter = nullptr;
 	DWORD dwSwpFlags = 0;
 	{
 		if ( bWindowed )
@@ -1358,7 +1358,7 @@ void CVideoMode_Common::CenterEngineWindow( int width, int height)
 
     game->SetWindowXY( CenterX, CenterY );
 
-    SetWindowPos( hWndCenter, NULL, CenterX, CenterY, 0, 0,
+    SetWindowPos( hWndCenter, nullptr, CenterX, CenterY, 0, 0,
                   SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW | SWP_DRAWFRAME);
 #endif
 
@@ -1401,7 +1401,7 @@ void CVideoMode_Common::TakeSnapshotTGA( const char *pFilename )
     if ( TGAWriter::WriteToBuffer( pImage.get(), outBuf, GetModeStereoWidth(), GetModeStereoHeight(), IMAGE_FORMAT_RGB888,
         IMAGE_FORMAT_RGB888 ) )
     {
-        if ( !g_pFileSystem->WriteFile( pFilename, NULL, outBuf ) )
+        if ( !g_pFileSystem->WriteFile( pFilename, nullptr, outBuf ) )
         {
             Warning( "Couldn't write bitmap data snapshot to file %s.\n", pFilename );
         }
@@ -1503,7 +1503,7 @@ void CVideoMode_Common::TakeSnapshotPFMRect( const char *pFilename, int x, int y
     ReadScreenPixels( x, y, w, h, pImage, IMAGE_FORMAT_RGBA16161616F );
 
     // Draw what we just grabbed to the screen
-    pRenderContext->SetRenderTarget( NULL);
+    pRenderContext->SetRenderTarget( nullptr );
 
     int scrw, scrh;
     pRenderContext->GetRenderTargetDimensions( scrw, scrh );
@@ -1587,7 +1587,7 @@ void CVideoMode_Common::TakeSnapshotTGARect( const char *pFilename, int x, int y
     CUtlBuffer outBuf;
     if ( TGAWriter::WriteToBuffer( pImage1.get(), outBuf, resampleWidth, resampleHeight, IMAGE_FORMAT_RGBA8888, IMAGE_FORMAT_RGBA8888 ) )
     {
-        if ( !g_pFileSystem->WriteFile( pFilename, NULL, outBuf ) )
+        if ( !g_pFileSystem->WriteFile( pFilename, nullptr, outBuf ) )
         {
             Error( "Couldn't write bitmap data snapshot to file %s.\n", pFilename );
         }
@@ -1625,7 +1625,7 @@ static void VID_ProcessMovieFrame( const MovieInfo_t& info, bool jpeg, const cha
 
     if ( bSuccess )
     {
-        if ( !g_pFileSystem->WriteFile( filename, NULL, outBuf ) )
+        if ( !g_pFileSystem->WriteFile( filename, nullptr, outBuf ) )
         {
             Warning( "Couldn't write movie snapshot to file %s.\n", filename );
             Cbuf_AddText( "endmovie\n" );
@@ -1766,7 +1766,7 @@ GLOBAL(void) jpeg_UtlBuffer_dest (j_compress_ptr cinfo, CUtlBuffer *pBuffer )
     * manager serially with the same JPEG object, because their private object
     * sizes may be different.  Caveat programmer.
     */
-    if (cinfo->dest == NULL) {  /* first time for this JPEG object? */
+    if (cinfo->dest == nullptr) {  /* first time for this JPEG object? */
         cinfo->dest = (struct jpeg_destination_mgr *)
             (*cinfo->mem->alloc_small) ((j_common_ptr) cinfo, JPOOL_PERMANENT,
             sizeof(JPEGDestinationManager_t));
@@ -2134,10 +2134,10 @@ void CVideoMode_MaterialSystem::AdjustForModeChange( void )
 //-----------------------------------------------------------------------------
 void CVideoMode_MaterialSystem::SetGameWindow( void *hWnd )
 {
-    if ( hWnd == NULL )
+    if ( hWnd == nullptr )
     {
         // No longer confine rendering into this view
-        materials->SetView( NULL );
+        materials->SetView( nullptr );
         return;
     }
 
@@ -2322,7 +2322,7 @@ void CVideoMode_MaterialSystem::ReadScreenPixels( int x, int y, int w, int h, vo
 // Class factory
 //-----------------------------------------------------------------------------
 
-IVideoMode *videomode = ( IVideoMode * )NULL;
+IVideoMode *videomode = nullptr;
 
 void VideoMode_Create( )
 {
@@ -2334,8 +2334,8 @@ void VideoMode_Destroy()
 {
     if ( videomode )
     {
-        CVideoMode_MaterialSystem *pVideoMode_MS = static_cast<CVideoMode_MaterialSystem*>(videomode);
+        auto *pVideoMode_MS = static_cast<CVideoMode_MaterialSystem*>(videomode);
         delete pVideoMode_MS;
-        videomode = NULL;
+        videomode = nullptr;
     }
 }
