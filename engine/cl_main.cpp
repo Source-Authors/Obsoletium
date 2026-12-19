@@ -2277,13 +2277,12 @@ void CL_GetBackgroundLevelName( char *pszBackgroundName, int bufSize, bool bMapN
 	{
 		KeyValues *pChapterRoot = pChapterFile;
 
-		const char *szChapterIndex;
 		int nNumChapters = 1;
 		KeyValues *pChapters = pChapterFile->GetNextKey();
 		if ( bMapName && pChapters )
 		{
 			const char *pszName = pChapters->GetName();
-			if ( pszName && pszName[0] && !Q_strncmp( "BackgroundMaps", pszName, 14 ) )
+			if ( !Q_isempty( pszName ) && !Q_strncmp( "BackgroundMaps", pszName, 14 ) )
 			{
 				pChapterRoot = pChapters;
 				pChapters = pChapters->GetFirstSubKey();
@@ -2306,7 +2305,7 @@ void CL_GetBackgroundLevelName( char *pszBackgroundName, int bufSize, bool bMapN
 		// Find the highest indexed chapter
 		while ( pChapters )
 		{
-			szChapterIndex = pChapters->GetName();
+			const char *szChapterIndex = pChapters->GetName();
 
 			if ( szChapterIndex )
 			{
@@ -2317,7 +2316,7 @@ void CL_GetBackgroundLevelName( char *pszBackgroundName, int bufSize, bool bMapN
 			}
 			
 			pChapters = pChapters->GetNextKey();
-		}	
+		}
 
 		int nChapterToLoad = CL_GetBackgroundLevelIndex( nNumChapters );
 
