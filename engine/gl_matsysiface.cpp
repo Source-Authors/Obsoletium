@@ -213,20 +213,23 @@ CON_COMMAND_F( mat_crosshair_printmaterial, "print the material under the crossh
 
 static void RegisterLightmappedSurface( SurfaceHandle_t surfID )
 {
-	int lightmapSize[2];
 	int allocationWidth, allocationHeight;
-	bool bNeedsBumpmap;
 	
 	// fixme: lightmapSize needs to be in msurface_t once we
 	// switch over to having lightmap size untied to base texture
 	// size
-	lightmapSize[0] = ( MSurf_LightmapExtents( surfID )[0] ) + 1;
-	lightmapSize[1] = ( MSurf_LightmapExtents( surfID )[1] ) + 1;
+	// dimhotepus: Compute once.
+	const short *extents = MSurf_LightmapExtents( surfID );
+	int          lightmapSize[2]
+	{
+		extents[0] + 1,
+		extents[1] + 1
+	};
 	
 	// Allocate all bumped lightmaps next to each other so that we can just 
 	// increment the s texcoord by pSurf->bumpSTexCoordOffset to render the next
 	// of the three lightmaps
-	bNeedsBumpmap = SurfNeedsBumpedLightmaps( surfID );
+	const bool bNeedsBumpmap = SurfNeedsBumpedLightmaps( surfID );
 	if( bNeedsBumpmap )
 	{
 		MSurf_Flags( surfID ) |= SURFDRAW_BUMPLIGHT;
@@ -262,23 +265,23 @@ static bool LightmapLess( const SurfaceHandle_t& surfID1, const SurfaceHandle_t&
 {
 	// FIXME: This really should be in the material system,
 	// as it completely depends on the behavior of the lightmap packer
-	bool hasLightmap1 = (MSurf_Flags( surfID1 ) & SURFDRAW_NOLIGHT) == 0;
-	bool hasLightmap2 = (MSurf_Flags( surfID2 ) & SURFDRAW_NOLIGHT) == 0;
+	const bool hasLightmap1 = (MSurf_Flags( surfID1 ) & SURFDRAW_NOLIGHT) == 0;
+	const bool hasLightmap2 = (MSurf_Flags( surfID2 ) & SURFDRAW_NOLIGHT) == 0;
 
 	// We want lightmapped surfaces to show up first
 	if (hasLightmap1 != hasLightmap2)
 		return hasLightmap1 > hasLightmap2;
 	
 	// The sort by enumeration ID
-	IMaterial* pMaterial1 = MSurf_TexInfo( surfID1 )->material;
-	IMaterial* pMaterial2 = MSurf_TexInfo( surfID2 )->material;
-	int enum1 = pMaterial1->GetEnumerationID();
-	int enum2 = pMaterial2->GetEnumerationID();
+	const IMaterial* pMaterial1 = MSurf_TexInfo( surfID1 )->material;
+	const IMaterial* pMaterial2 = MSurf_TexInfo( surfID2 )->material;
+	const int enum1 = pMaterial1->GetEnumerationID();
+	const int enum2 = pMaterial2->GetEnumerationID();
 	if (enum1 != enum2)
 		return enum1 < enum2;
 
-	bool hasLightstyle1 = (MSurf_Flags( surfID1 ) & SURFDRAW_HASLIGHTSYTLES) == 0;
-	bool hasLightstyle2 = (MSurf_Flags( surfID2 ) & SURFDRAW_HASLIGHTSYTLES) == 0;
+	const bool hasLightstyle1 = (MSurf_Flags( surfID1 ) & SURFDRAW_HASLIGHTSYTLES) == 0;
+	const bool hasLightstyle2 = (MSurf_Flags( surfID2 ) & SURFDRAW_HASLIGHTSYTLES) == 0;
 
 	// We want Lightstyled surfaces to show up first
 	if (hasLightstyle1 != hasLightstyle2)
@@ -288,8 +291,10 @@ static bool LightmapLess( const SurfaceHandle_t& surfID1, const SurfaceHandle_t&
 	// NOTE: Don't care about bumpmap increasing area here because it is a linear factor 
 	// (all surfs with the same material have the same bumpmapping cost)
 #if 1
-	int area1 = MSurf_LightmapExtents( surfID1 )[0] * MSurf_LightmapExtents( surfID1 )[1];
-	int area2 = MSurf_LightmapExtents( surfID2 )[0] * MSurf_LightmapExtents( surfID2 )[1];
+	const short *extents1 = MSurf_LightmapExtents( surfID1 );
+	const short *extents2 = MSurf_LightmapExtents( surfID2 );
+	const int area1 = extents1[0] * extents1[1];
+	const int area2 = extents2[0] * extents2[1];
 	return area2 < area1;
 #else
 	// Previous algorithm: pack minimum height first
