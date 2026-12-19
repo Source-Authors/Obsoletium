@@ -5,24 +5,27 @@
 // $NoKeywords: $
 //=============================================================================//
 
-#if (defined(_WIN32) && (!defined(_X360) ) )
-#include "winlite.h"
-#endif
+#include "dt_instrumentation.h"
+
+#include "tier0/fasttimer.h"
+#include "tier0/dbg.h"
 #include "tier0/platform.h"
 #include "tier0/icommandline.h"
-#include "dt_instrumentation.h"
-#include "utlvector.h"
-#include "utllinkedlist.h"
-#include "tier0/fasttimer.h"
-#include "utllinkedlist.h"
-#include "tier0/dbg.h"
+
 #include "tier1/utlstring.h"
+#include "tier1/utlvector.h"
+#include "tier1/utllinkedlist.h"
+
 #include "dt_recv_decoder.h"
 #include "filesystem.h"
 #include "filesystem_engine.h"
 #include "cdll_int.h"
 #include "client.h"
 #include "common.h"
+
+#if defined( _WIN32 )
+#include "winlite.h"
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
