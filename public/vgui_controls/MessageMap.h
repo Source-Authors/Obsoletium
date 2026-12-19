@@ -383,7 +383,7 @@ struct PanelMap_t
 
 // could embed typeid() into here as well?
 #define IMPLEMENT_PANELMAP( derivedClass, baseClass ) \
-	vgui::PanelMap_t derivedClass::m_PanelMap = { derivedClass::m_MessageMap, ssize(derivedClass::m_MessageMap), #derivedClass, &baseClass::m_PanelMap, 0 }; \
+	vgui::PanelMap_t derivedClass::m_PanelMap = { derivedClass::m_MessageMap, static_cast<int>( ssize(derivedClass::m_MessageMap) ), #derivedClass, &baseClass::m_PanelMap, 0 }; \
 	vgui::PanelMap_t *derivedClass::GetPanelMap( void ) { return &m_PanelMap; }
 
 // dimhotepus: Pass parent to scale UI.
