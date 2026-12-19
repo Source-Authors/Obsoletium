@@ -390,34 +390,36 @@ static void GenerateTexCoordsForPrimVerts( void )
 {
 	for ( int surfaceIndex = 0; surfaceIndex < host_state.worldbrush->numsurfaces; surfaceIndex++ )
 	{
-		SurfaceHandle_t surfID = SurfaceHandleFromIndex( surfaceIndex );
+		const SurfaceHandle_t surfID = SurfaceHandleFromIndex( surfaceIndex );
 		// dimhotepus: Cache number of primitives.
 		for ( int j = 0, num = MSurf_NumPrims( surfID ); j < num; j++ )
 		{
 			const int primitiveIndex = MSurf_FirstPrimID( surfID ) + j;
 			Assert( primitiveIndex < host_state.worldbrush->numprimitives );
-			mprimitive_t *pPrim = &host_state.worldbrush->primitives[primitiveIndex];
+			const mprimitive_t *pPrim = &host_state.worldbrush->primitives[primitiveIndex];
 			// dimhotepus: This block was inside a loop over the primitive's vertices, whose body already loops over ALL of
 			// them again (l) and recomputes the very same values every time: vertCount squared work per primitive
 			// (slow map loads with big water surfaces) for identical results. Compute once.
 			{
-				int lightmapSize[2];
 				int lightmapPageSize[2];
-				float sOffset, sScale, tOffset, tScale;
-				
-				materials->GetLightmapPageSize( 
-					SortInfoToLightmapPage( MSurf_MaterialSortID( surfID ) ), 
+				materials->GetLightmapPageSize(
+					SortInfoToLightmapPage( MSurf_MaterialSortID( surfID ) ),
 					&lightmapPageSize[0], &lightmapPageSize[1] );
-				lightmapSize[0] = ( MSurf_LightmapExtents( surfID )[0] ) + 1;
-				lightmapSize[1] = ( MSurf_LightmapExtents( surfID )[1] ) + 1;
 
-				sScale = 1.0f / ( float )lightmapPageSize[0];
-				sOffset = ( float )MSurf_OffsetIntoLightmapPage( surfID )[0] * sScale;
-				sScale = MSurf_LightmapExtents( surfID )[0] * sScale;
+				// dimhotepus: Compute light map once.
+				const float lightmapSize[2]
+				{
+					static_cast<float>( MSurf_LightmapExtents( surfID )[0] ),
+					static_cast<float>( MSurf_LightmapExtents( surfID )[1] )
+				};
 
-				tScale = 1.0f / ( float )lightmapPageSize[1];
-				tOffset = ( float )MSurf_OffsetIntoLightmapPage( surfID )[1] * tScale;
-				tScale = MSurf_LightmapExtents( surfID )[1] * tScale;
+				float sScale = 1.0f / ( float )lightmapPageSize[0];
+				float sOffset = ( float )MSurf_OffsetIntoLightmapPage( surfID )[0] * sScale;
+				sScale = lightmapSize[0] * sScale;
+
+				float tScale = 1.0f / ( float )lightmapPageSize[1];
+				float tOffset = ( float )MSurf_OffsetIntoLightmapPage( surfID )[1] * tScale;
+				tScale = lightmapSize[1] * tScale;
 
 				for ( int l = 0; l < pPrim->vertCount; l++ )
 				{
@@ -426,21 +428,27 @@ static void GenerateTexCoordsForPrimVerts( void )
 					mprimvert_t &vert = host_state.worldbrush->primverts[l+pPrim->firstVert];
 					Vector& vec = vert.pos;
 
-					// base texture coordinate
-					vert.texCoord[0] = DotProduct (vec, MSurf_TexInfo( surfID )->textureVecsTexelsPerWorldUnits[0].AsVector3D()) + 
-						MSurf_TexInfo( surfID )->textureVecsTexelsPerWorldUnits[0][3];
-					vert.texCoord[0] /= MSurf_TexInfo( surfID )->material->GetMappingWidth();
+					const mtexinfo_t *texInfo = MSurf_TexInfo( surfID );
 
-					vert.texCoord[1] = DotProduct (vec, MSurf_TexInfo( surfID )->textureVecsTexelsPerWorldUnits[1].AsVector3D()) + 
-						MSurf_TexInfo( surfID )->textureVecsTexelsPerWorldUnits[1][3];
-					vert.texCoord[1] /= MSurf_TexInfo( surfID )->material->GetMappingHeight();
+					// base texture coordinate
+					// dimhotepus: Compute as single expression.
+					vert.texCoord[0] = (
+						DotProduct (vec, texInfo->textureVecsTexelsPerWorldUnits[0].AsVector3D()) + 
+						texInfo->textureVecsTexelsPerWorldUnits[0][3]
+					) / texInfo->material->GetMappingWidth();
+
+					// dimhotepus: Compute as single expression.
+					vert.texCoord[1] = (
+						DotProduct (vec, texInfo->textureVecsTexelsPerWorldUnits[1].AsVector3D()) + 
+						texInfo->textureVecsTexelsPerWorldUnits[1][3]
+					) / texInfo->material->GetMappingHeight();
 
 					if ( (MSurf_Flags( surfID ) & SURFDRAW_NOLIGHT) )
 					{
 						vert.lightCoord[0] = 0.5f;
 						vert.lightCoord[1] = 0.5f;
 					}
-					else if ( MSurf_LightmapExtents( surfID )[0] == 0 || MSurf_LightmapExtents( surfID )[1] == 0 )
+					else if ( lightmapSize[0] == 0.0f || lightmapSize[1] == 0.0f )
 					{
 						// dimhotepus: Only extents[0] was tested but both are used as divisors below, so a one luxel
 						// high lightmap (extents[1] == 0) divided by zero and produced NaN lightmap coordinates.
@@ -449,20 +457,17 @@ static void GenerateTexCoordsForPrimVerts( void )
 					}
 					else
 					{
-						vert.lightCoord[0] = DotProduct (vec, MSurf_TexInfo( surfID )->lightmapVecsLuxelsPerWorldUnits[0].AsVector3D()) + 
-							MSurf_TexInfo( surfID )->lightmapVecsLuxelsPerWorldUnits[0][3];
-						vert.lightCoord[0] -= MSurf_LightmapMins( surfID )[0];
-						vert.lightCoord[0] += 0.5f;
-						vert.lightCoord[0] /= ( float )MSurf_LightmapExtents( surfID )[0]; //pSurf->texinfo->texture->width;
+						// dimhotepus: Compute as single expression.
+						vert.lightCoord[0] = ( (
+							DotProduct (vec, texInfo->lightmapVecsLuxelsPerWorldUnits[0].AsVector3D()) + 
+							texInfo->lightmapVecsLuxelsPerWorldUnits[0][3]
+						) - MSurf_LightmapMins( surfID )[0] + 0.5f ) / lightmapSize[0] * sScale + sOffset;
 
-						vert.lightCoord[1] = DotProduct (vec, MSurf_TexInfo( surfID )->lightmapVecsLuxelsPerWorldUnits[1].AsVector3D()) + 
-							MSurf_TexInfo( surfID )->lightmapVecsLuxelsPerWorldUnits[1][3];
-						vert.lightCoord[1] -= MSurf_LightmapMins( surfID )[1];
-						vert.lightCoord[1] += 0.5f;
-						vert.lightCoord[1] /= ( float )MSurf_LightmapExtents( surfID )[1]; //pSurf->texinfo->texture->height;
-						
-						vert.lightCoord[0] = sOffset + vert.lightCoord[0] * sScale;
-						vert.lightCoord[1] = tOffset + vert.lightCoord[1] * tScale;
+						// dimhotepus: Compute as single expression.
+						vert.lightCoord[1] = ( (
+							DotProduct (vec, texInfo->lightmapVecsLuxelsPerWorldUnits[1].AsVector3D()) + 
+							texInfo->lightmapVecsLuxelsPerWorldUnits[1][3]
+						) - MSurf_LightmapMins( surfID )[1] + 0.5f ) / lightmapSize[1] * tScale + tOffset;
 					}
 				}
 			}
