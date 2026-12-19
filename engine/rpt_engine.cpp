@@ -207,25 +207,10 @@ CON_COMMAND_F( rpt_start, "", FCVAR_DONTRECORD | FCVAR_HIDDEN )
 	RPTClient().CreateListenSocket( rptAddr );
 
 	char pDir[MAX_PATH];
-#ifdef WIN32
 	int nDay, nMonth, nYear;
 	GetCurrentDate( &nDay, &nMonth, &nYear );
 	Q_snprintf( pDir, sizeof(pDir), "rpt/%d_%d_%d", nMonth, nDay, nYear );
-#elif POSIX
-	// dimhotepus: The Windows branch names the directory month_day_year with a 1-based month and the day of the
-	// month. This one used tm_mon (0-based) and tm_wday (the day of the WEEK), so the same date gave different
-	// directories per platform. localtime also returns NULL on failure and is not thread safe, use localtime_r.
-	time_t now = time(NULL);
-	struct tm tm;
-	if ( !localtime_r( &now, &tm ) )
-	{
-		ConMsg( "Unable to get the local time for the rpt directory.\n" );
-		return;
-	}
-	Q_snprintf( pDir, sizeof(pDir), "rpt/%d_%d_%d", tm.tm_mon + 1, tm.tm_mday, tm.tm_year + 1900 );
-#else
-#error "Please define your platform"
-#endif
+
 	RPTClient().SetRemoteFileDirectory( pDir );
 
 	// Send a command to the server indicating we want to connect to a remote client
