@@ -76,6 +76,12 @@ static inline int SHClip( CDecalVert *pDecalClipVerts, int vertCount, CDecalVert
 	s = &pDecalClipVerts[ vertCount-1 ];
 	for ( j = 0; j < vertCount; j++ ) 
 	{
+		// dimhotepus: A pass writes at most two vertices. Clipping adds a vertex per plane for a convex polygon and
+		// more for a degenerate / concave one, so the output buffers (MAX_DECALCLIPVERT) could overflow. Drop the
+		// remaining vertices instead.
+		if ( outCount > MAX_DECALCLIPVERT - 2 )
+			break;
+
 		p = &pDecalClipVerts[ j ];
 		if ( Clipper::Inside( p ) ) 
 		{
