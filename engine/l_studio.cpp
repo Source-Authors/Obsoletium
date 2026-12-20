@@ -3801,6 +3801,15 @@ void CModelRender::StaticPropColorTexelCallback(void *pContext, const void *pDat
 
 	pVhtHdr = (HardwareTexels::FileHeader_t *)pData;
 
+	// dimhotepus: See IsValidVhvFile, the file is untrusted. Bound the mesh table before walking it.
+	if ( numReadBytes < static_cast<int>( sizeof( *pVhtHdr ) ) ||
+		 pVhtHdr->m_nMeshes < 0 || pVhtHdr->m_nMeshes > kMaxStaticPropColorMeshes ||
+		 ( pVhtHdr->m_nMeshes > 0 &&
+		   !IsPointerRangeInFile( pVhtHdr, numReadBytes, pVhtHdr->pMesh( 0 ), static_cast<int64>( pVhtHdr->m_nMeshes ) * sizeof( *pVhtHdr->pMesh( 0 ) ) ) ) )
+	{
+		goto cleanUp;
+	}
+
 	int startMesh;
 	for (startMesh = 0; startMesh < pVhtHdr->m_nMeshes; startMesh++)
 	{
@@ -3818,6 +3827,17 @@ void CModelRender::StaticPropColorTexelCallback(void *pContext, const void *pDat
 	for ( meshID = startMesh; meshID < pVhtHdr->m_nMeshes; meshID++ )
 	{
 		const HardwareTexels::MeshHeader_t* pMeshData = pVhtHdr->pMesh( meshID );
+
+		// dimhotepus: More meshes than color meshes wrote m_pLightmapData past m_pMeshInfos, a negative / huge byte
+		// count or a texel offset outside of the file read out of bounds (and allocated gigabytes), and zero sized
+		// textures confuse the mip level computation.
+		if ( meshID - startMesh >= pStaticPropContext->m_pColorMeshData->m_nMeshes ||
+			 pMeshData->m_nBytes < 0 ||
+			 !IsPointerRangeInFile( pVhtHdr, numReadBytes, pVhtHdr->pTexelBase( meshID ), pMeshData->m_nBytes ) ||
+			 pMeshData->m_nWidth <= 0 || pMeshData->m_nHeight <= 0 )
+		{
+			break;
+		}
 
 		// We can't create the real texture here because that's just how the material system works.
 		// So instead, squirrel away what we need for later.
