@@ -3672,6 +3672,30 @@ void CModelRender::ValidateStaticPropColorData( ModelInstanceHandle_t handle )
 // Async loader callback
 // Called from async i/o thread - must spend minimal cycles in this context
 //-----------------------------------------------------------------------------
+// dimhotepus: The .vhv / .vht files come from the map (they are embedded in its pak file), so they are as untrusted as
+// the map itself. Every offset, count and size in them was trusted: mesh counts above the number of color meshes
+// wrote / read past m_pMeshInfos, and offsets and byte counts read outside of the file buffer.
+static constexpr int kMaxStaticPropColorMeshes = 256;	// colormeshparams_t::m_nVertexes[256]
+
+static bool IsPointerRangeInFile( const void *pBase, int numBytes, const void *pPtr, int64 nBytes )
+{
+	const auto nOffset = static_cast<int64>( reinterpret_cast<const byte *>( pPtr ) - reinterpret_cast<const byte *>( pBase ) );
+	return nBytes >= 0 && nOffset >= 0 && nOffset + nBytes <= numBytes;
+}
+
+static bool IsValidVhvFile( const HardwareVerts::FileHeader_t *pHdr, int numBytes )
+{
+	if ( !pHdr || numBytes < static_cast<int>( sizeof( *pHdr ) ) )
+		return false;
+
+	if ( pHdr->m_nMeshes < 0 || pHdr->m_nMeshes > kMaxStaticPropColorMeshes )
+		return false;
+
+	// The mesh header table must be inside the file.
+	return pHdr->m_nMeshes == 0 ||
+		IsPointerRangeInFile( pHdr, numBytes, pHdr->pMesh( 0 ), static_cast<int64>( pHdr->m_nMeshes ) * sizeof( *pHdr->pMesh( 0 ) ) );
+}
+
 void CModelRender::StaticPropColorMeshCallback( void *pContext, const void *pData, int numReadBytes, FSAsyncStatus_t asyncStatus )
 {
 	// get our preserved data
@@ -3681,9 +3705,9 @@ void CModelRender::StaticPropColorMeshCallback( void *pContext, const void *pDat
 	byte *pOriginalData = NULL;
 
 	auto *pVhvHdr = (HardwareVerts::FileHeader_t *)pData;
-	if ( asyncStatus != FSASYNC_OK )
+	if ( asyncStatus != FSASYNC_OK || !IsValidVhvFile( pVhvHdr, numReadBytes ) )
 	{
-		// any i/o error
+		// any i/o error or a broken file
 		goto cleanUp;
 	}
 
@@ -3700,6 +3724,12 @@ void CModelRender::StaticPropColorMeshCallback( void *pContext, const void *pDat
 
 	for ( int meshID = startMesh; meshID<pVhvHdr->m_nMeshes; meshID++ )
 	{
+		// dimhotepus: The file may hold more meshes than the model has color meshes.
+		if ( meshID - startMesh >= pStaticPropContext->m_pColorMeshData->m_nMeshes )
+		{
+			break;
+		}
+
 		int numVertexes = pVhvHdr->pMesh( meshID )->m_nVertexes;
 		if ( numVertexes != pStaticPropContext->m_pColorMeshData->m_pMeshInfos[meshID-startMesh].m_nNumVerts )
 		{
@@ -3710,6 +3740,12 @@ void CModelRender::StaticPropColorMeshCallback( void *pContext, const void *pDat
 		int nID = meshID-startMesh;
 
 		unsigned char *pIn = (unsigned char *) pVhvHdr->pVertexBase( meshID );
+
+		// dimhotepus: The vertex data offset is read from the file, the 4 byte colors must be inside of it.
+		if ( numVertexes < 0 || !IsPointerRangeInFile( pVhvHdr, numReadBytes, pIn, static_cast<int64>( numVertexes ) * 4 ) )
+		{
+			break;
+		}
 			
 		CMeshBuilder meshBuilder;
 		meshBuilder.Begin( pStaticPropContext->m_pColorMeshData->m_pMeshInfos[ nID ].m_pMesh, MATERIAL_HETEROGENOUS, numVertexes, 0 );
