@@ -319,6 +319,15 @@ CDecalVert* R_DecalVertsClip( CDecalVert *pOutVerts, decal_t *pDecal, SurfaceHan
 	float decalWorldScale[2];
 	Vector textureSpaceBasis[3]; 
 
+	// dimhotepus: R_SetupDecalVertsForMSurface copies ALL the surface's vertices (up to 255, the vertex count comes
+	// from the map) into g_DecalClipVerts, which holds MAX_DECALCLIPVERT. The only guard was an Assert, so a big
+	// polygon overflowed the global array. Do not put decals on such surfaces.
+	if ( MSurf_VertCount( surfID ) > MAX_DECALCLIPVERT )
+	{
+		pDecal->clippedVertCount = 0;
+		return NULL;
+	}
+
 	// Figure out where the decal maps onto the surface.
 	R_SetupDecalClip( pOutVerts, pDecal, MSurf_Plane( surfID ).normal, pMaterial, textureSpaceBasis, decalWorldScale );
 
