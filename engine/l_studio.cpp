@@ -4938,8 +4938,15 @@ static void CreateLightmapsFromData(CColorMeshData* _colorMeshData)
 	{
 		ColorMeshInfo_t* meshInfo = &_colorMeshData->m_pMeshInfos[mesh];
 
+		// dimhotepus: The texel file (untrusted, comes with the map) can hold fewer meshes than the model has; the
+		// remaining ones never got lightmap data and the Assert below is compiled out, so cti was dereferenced as NULL.
+		if (!meshInfo->m_pLightmapData)
+		{
+			AssertMsg( false, "Texel file has fewer meshes than the model has" );
+			continue;
+		}
+
 		// Ensure that we haven't somehow already messed with these.
-		Assert(meshInfo->m_pLightmapData);
 		Assert(!meshInfo->m_pLightmap);
 
 		ColorTexelsInfo_t* cti = meshInfo->m_pLightmapData;
