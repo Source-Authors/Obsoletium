@@ -1810,7 +1810,8 @@ inline int CMaterial::GetMaterialVarFlags2() const
 	if ( m_pShaderParams && m_VarCount > FLAGS2 )
 	{
 		IMaterialVar *var = m_pShaderParams[FLAGS2];
-		return var->GetIntValueFast();
+		// dimhotepus: Check var to match Set*
+		return var ? var->GetIntValueFast() : 0;
 	}
 
 	return 0;

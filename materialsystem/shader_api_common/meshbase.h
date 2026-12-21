@@ -109,7 +109,8 @@ inline void ComputeVertexDesc( unsigned char * pBuffer, VertexFormat_t vertexFor
 	int i;
 	int *pVertexSizesToSet[32];
 	int nVertexSizesToSet = 0;
-	alignas(float) static ModelVertexDX8_t temp[4];
+	// dimhotepus: 32 ok for float and SIMD code.
+	alignas(32) static ModelVertexDX8_t temp[4];
 	float *dummyData = (float*)&temp; // should be larger than any CMeshBuilder command can set.
 
 	// Determine which vertex compression type this format specifies (affects element sizes/decls):

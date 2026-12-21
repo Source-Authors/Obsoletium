@@ -1647,7 +1647,7 @@ void CShaderDeviceDx8::SetPresentParameters( void *hWnd, unsigned nAdapter, cons
 	DWORD               msQuality = 0;
 	int                 samplesUsed = 0;
 
-	// Try the requested count first, then halve it until a supported type is found.
+	// dimhotepus: Try the requested count first, then halve it until a supported type is found.
 	for ( int s = samples; s >= 2 && !found; s /= 2 )
 	{
 		// NVIDIA 16x is CSAA: 4x MSAA at the highest quality level, which the driver reports as 16 levels.
