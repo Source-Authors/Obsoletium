@@ -21,6 +21,9 @@ struct CeltPreset {
   int packet_size;
 };
 
+// Stock Source SDK 2013 CELT settings, required for wire compatibility.
+constexpr CeltPreset kCeltLegacyPreset{ 22050, 512, 64 };
+
 constexpr CeltPreset kCeltPresets[]{
     // Vocoder (mostly for comfortable noise)
     {8000, 120, 60},
@@ -81,12 +84,15 @@ bool VoiceEncoder_Celt::Init(VoiceCodecQuality quality, int &raw_frame_size,
                              int &encoded_frame_size) {
   static_assert(to_underlying(VoiceCodecQuality::Perfect) <
                 ssize(kCeltPresets));
-  if (to_underlying(quality) < 0 ||
-      to_underlying(quality) >= ssize(kCeltPresets)) {
+  if (quality != VoiceCodecQuality::Legacy &&
+      (to_underlying(quality) < 0 ||
+       to_underlying(quality) >= ssize(kCeltPresets))) {
     return false;
   }
 
-  preset_ = kCeltPresets[to_underlying(quality)];
+  preset_ = quality != VoiceCodecQuality::Legacy
+    ? kCeltPresets[to_underlying(quality)]
+    : kCeltLegacyPreset;
   raw_frame_size = preset_.frame_size * BYTES_PER_SAMPLE;
 
   int rc = 0;

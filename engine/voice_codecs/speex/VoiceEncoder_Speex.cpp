@@ -94,8 +94,11 @@ bool VoiceEncoder_Speex::Init(VoiceCodecQuality quality, int &rawFrameSize,
 
   if (!InitStates()) return false;
 
-  quality_ = GetSpeexQualityLevel(quality);
-  encoded_frame_size_ = kEncodedFrameSizes[to_underlying(quality)];
+  // dimhotepus: Support original Source SDK 2013 behavior.
+  const VoiceCodecQuality frameQuality =
+    quality == VoiceCodecQuality::Legacy ? VoiceCodecQuality::Good : quality;
+  quality_ = GetSpeexQualityLevel(frameQuality);
+  encoded_frame_size_ = kEncodedFrameSizes[to_underlying(frameQuality)];
 
   rawFrameSize = kSamplesPerFrame * BYTES_PER_SAMPLE;
   encodedFrameSize = encoded_frame_size_;

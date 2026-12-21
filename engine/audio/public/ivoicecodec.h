@@ -29,7 +29,9 @@ enum class VoiceCodecQuality
   // Need good headphones to tell the difference or hard to tell even with good headphones.
   Perfect = 4,
   // Completely transparent for voice, good quality music.
-  Best = 5
+  Best = 5,
+  // Stock Source SDK 2013 settings, required for wire compatibility.
+  Legacy = -1
 };
 
 

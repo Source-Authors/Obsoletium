@@ -702,8 +702,7 @@ bool Voice_Init( const char *pCodecName, int nSampleRate )
 		//
 		// Changing the quality level we use here will require either extending SVC_VoiceInit to pass down which quality is
 		// in use or using a different codec name (vaudio_celtHD!) for backwards compatibility
-		// dimhotepus: Breaking change. Always use good quality.
-		VoiceCodecQuality quality = VoiceCodecQuality::Good;
+		VoiceCodecQuality quality = VoiceCodecQuality::Legacy;
 
 		// Get the codec.
 		CreateInterfaceFnT<IVoiceCodec> createCodecFn = NULL;
