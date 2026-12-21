@@ -2016,6 +2016,19 @@ void CShaderAPIDx8::AcquireInternalRenderTargets()
 					m_ResolveMultiSampleQuality,
 					s1::win::com::com_error_category().message( hr ).c_str() );
 		}
+
+		if ( FAILED( hr ) )
+		{
+			// dimhotepus: Never keep a half-built MSAA pair. Fall back to the non-MSAA swap chain:
+			// ResolveBackBuffer() becomes a no-op and IsAAEnabled() reports false.
+			m_pBackBufferSurface.Release();
+			m_pZBufferSurface.Release();
+
+			m_ResolveMultiSampleType = D3DMULTISAMPLE_NONE;
+			m_ResolveMultiSampleQuality = 0;
+
+			Warning( "MSAA surfaces for flip model could not be created; running without AA.\n" );
+		}
 	}
 
 	if ( !m_pBackBufferSurface )
@@ -2042,13 +2055,36 @@ void CShaderAPIDx8::AcquireInternalRenderTargets()
 	if ( !m_pZBufferSurface )
 #endif
 	{
-		const HRESULT hr = Dx9Device()->GetDepthStencilSurface( &m_pZBufferSurface );
-		if ( FAILED(hr) )
+		HRESULT hr;
+		if ( m_PresentParameters.EnableAutoDepthStencil )
 		{
-			Assert(false);
-			Warning( __FUNCTION__ ": IDirect3DDevice9Ex::GetDepthStencilSurface() failed w/e %s.\n",
-				s1::win::com::com_error_category().message(hr).c_str() );
+			hr = Dx9Device()->GetDepthStencilSurface( &m_pZBufferSurface );
+			if ( FAILED( hr ) )
+			{
+				Assert( false );
+				Warning( __FUNCTION__ ": IDirect3DDevice9Ex::GetDepthStencilSurface() failed w/e %s.\n",
+				         s1::win::com::com_error_category().message(hr).c_str() );
+			}
 		}
+		else
+		{
+			// dimhotepus: Auto depth is disabled for flip model + AA. If the MSAA pair could not be
+			// created, we still need a (non-multisampled) depth buffer matching the swap chain.
+			hr = Dx9Device()->CreateDepthStencilSurface( m_PresentParameters.BackBufferWidth, m_PresentParameters.BackBufferHeight,
+			                                             m_PresentParameters.AutoDepthStencilFormat, D3DMULTISAMPLE_NONE, 0, FALSE, &m_pZBufferSurface, nullptr );
+			if ( FAILED( hr ) )
+			{
+				Assert( false );
+				Warning( __FUNCTION__ ": IDirect3DDevice9Ex::CreateDepthStencilSurface(width = %u, height = %u, format = %u, multisample_type = %u, multisample_quality = %lu, lockable = FALSE) failed w/e %s.\n",
+				         m_PresentParameters.BackBufferWidth,
+				         m_PresentParameters.BackBufferHeight,
+				         m_PresentParameters.AutoDepthStencilFormat,
+				         D3DMULTISAMPLE_NONE,
+				         0,
+				         s1::win::com::com_error_category().message(hr).c_str() );
+			}
+		}
+		
 		Assert( m_pZBufferSurface );
 	}
 	GLMPRINTF(( "<-A- CShaderAPIDx8::AcquireInternalRenderTargets...complete "));
