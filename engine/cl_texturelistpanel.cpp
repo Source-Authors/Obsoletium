@@ -1821,7 +1821,7 @@ void CRenderTextureEditor::Paint()
 			V_sprintfcat_safe( chLine1, "  Size(%s KiB)", chSizeBuf );
 		if ( ( iTxWidth > g_warn_texdimensions ) ||	( iTxHeight > g_warn_texdimensions ) )
 			V_sprintfcat_safe( chLine1, "  Dimensions(%dx%d)", iTxWidth, iTxHeight );
-		if ( stricmp( szTxFormat, "DXT1" ) || stricmp( szTxFormat, "DXT5" ) )
+		if ( stricmp( szTxFormat, "DXT1" ) && stricmp( szTxFormat, "DXT5" ) )
 			V_sprintfcat_safe( chLine1, "  Format(%s)", szTxFormat );
 		if ( pMatTexture && ( pMatTexture->GetFlags() & TEXTUREFLAGS_NOLOD ) )
 			V_sprintfcat_safe( chLine1, "  NoLod" );
