@@ -1247,7 +1247,10 @@ void CBaseServer::CheckTimeouts (void)
 	for ( auto *cl : m_Clients )
 	{
 		if ( cl->IsFakeClient() || !cl->IsConnected() )
+		{
+			++i;
 			continue;
+		}
 		
 		if ( cl->GetNetChannel() && cl->GetNetChannel()->IsOverflowed() )
 		{
