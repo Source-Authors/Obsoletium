@@ -384,8 +384,10 @@ private:
 		CDynamicModelInfo() : m_iRefCount(0), m_iClientRefCount(0), m_nLoadFlags(INVALIDFLAG), m_uLastTouchedMS_Div256(0) { }
 		int16 m_iRefCount;
 		int16 m_iClientRefCount; // also doublecounted in m_iRefCount
-		uint32 m_nLoadFlags : 8;
-		uint32 m_uLastTouchedMS_Div256 : 24;
+		// dimhotepus: uint32:8 -> uint8.
+		uint8 m_nLoadFlags;
+		// dimhotepus: uint32:24 -> uint32.
+		uint32 m_uLastTouchedMS_Div256;
 		CUtlVector< uintptr_t > m_Callbacks; // low bit = client only
 	};
 
