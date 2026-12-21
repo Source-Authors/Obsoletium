@@ -1087,6 +1087,15 @@ bool CGame::CreateGameWindow()
 
 #ifdef PLATFORM_64BITS
 	V_strcat_safe( utf8_window_name, " - 64 bit" );
+
+	// dimhotepus: Add CPU arch.
+#ifdef PLATFORM_INTEL
+	V_strcat_safe( utf8_window_name, " (x86-64)" );
+#elif defined( PLATFORM_ARM_64 )
+	V_strcat_safe( utf8_window_name, " (arm)" );
+#elif defined( PLATFORM_RISCV_64 )
+	V_strcat_safe( utf8_window_name, " (risc-v)" );
+#endif
 #endif
 
 	if ( const char *p = CommandLine()->ParmValue( "-window_name_suffix", "" );
