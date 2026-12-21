@@ -1679,6 +1679,13 @@ void CShaderDeviceDx8::SetPresentParameters( void *hWnd, unsigned nAdapter, cons
 			{
 				continue;
 			}
+
+			// NVIDIA 16x CSAA needs the top quality level on depth too, or it's not CSAA anymore.
+			if ( csaa && depthLevels != 16 )
+			{
+				continue;
+			}
+
 			quality = std::min( quality, depthLevels > 0 ? depthLevels - 1 : 0 );
 		}
 
