@@ -1954,23 +1954,18 @@ bool CVideoMode_MaterialSystem::Init( )
     m_bPlayedStartupVideo = false;
 
     // we only support 32-bit rendering.
-    int bitsperpixel = 32;
+    constexpr int bitsperpixel = 32;
+    const bool bAllowSmallModes = CommandLine()->HasParm( "-small" );
 
-    bool bAllowSmallModes = false;
-    if ( CommandLine()->HasParm( "-small" ) )
-    {
-        bAllowSmallModes = true;
-    }
-
-    unsigned nAdapter = materials->GetCurrentAdapter();
-    unsigned nModeCount = materials->GetModeCount(nAdapter);
+    const unsigned nAdapter = materials->GetCurrentAdapter();
+    const unsigned nModeCount = materials->GetModeCount(nAdapter);
 
     int nDesktopWidth, nDesktopHeight, nDesktopRefresh;
     game->GetDesktopInfo( nDesktopWidth, nDesktopHeight, nDesktopRefresh );
 
+	MaterialVideoMode_t info;
     for ( unsigned i = 0; i < nModeCount; i++ )
     {
-        MaterialVideoMode_t info;
         materials->GetModeInfo( nAdapter, i, info );
 
         if ( info.m_Width < BASE_WIDTH || info.m_Height < BASE_HEIGHT )
@@ -2015,12 +2010,13 @@ bool CVideoMode_MaterialSystem::Init( )
         if ( bAlreadyInList )
             continue;
 
-        m_rgModeList[ m_nNumModes ].width = info.m_Width;
-        m_rgModeList[ m_nNumModes ].height = info.m_Height;
-        m_rgModeList[ m_nNumModes ].bpp = bitsperpixel;
+        auto &mode = m_rgModeList[m_nNumModes];
+        mode.width = info.m_Width;
+        mode.height = info.m_Height;
+        mode.bpp = bitsperpixel;
         // NOTE: Don't clamp this to the desktop rate because we want to be sure we've only added
         // modes that the adapter can do and maybe the desktop rate isn't available in this mode
-        m_rgModeList[ m_nNumModes ].refreshRate = info.m_RefreshRate;
+        mode.refreshRate = info.m_RefreshRate;
 
         if ( ++m_nNumModes >= MAX_MODE_LIST )
             break;
