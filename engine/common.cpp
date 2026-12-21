@@ -600,6 +600,10 @@ bool COM_CopyFile ( IN_Z const char *pSourcePath, IN_Z const char *pDestPath )
 
 		// dimhotepus: Write only read bytes.
 		const int read = g_pFileSystem->Read( buf.get(), count, in );
+		// dimhotepus: The file shrank or hit EOF early.
+		if ( read <= 0 )
+			return false;
+
 		g_pFileSystem->Write( buf.get(), read, out );
 
 		remaining -= read;
@@ -751,6 +755,10 @@ void COM_CopyFileChunk( FileHandle_t dst, FileHandle_t src, int nSize )
 	{
 		// dimhotepus: Write exactly bytes count which was read.
 		const int read = g_pFileSystem->Read( copybuf, src );
+		// dimhotepus: The file shrank or hit EOF early.
+		if ( read <= 0 )
+			return;
+
 		g_pFileSystem->Write( copybuf, read, dst );
 
 		copysize -= read;
