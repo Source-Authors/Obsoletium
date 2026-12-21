@@ -315,6 +315,19 @@ static int NET_GetLastError()
 	return net_error;
 }
 
+// dimhotepus: Reset last error.
+static void NET_SetLastError(int net_error = 0)
+{
+#if defined( _WIN32 )
+	WSASetLastError( net_error );
+#else
+	errno = net_error;
+#endif
+#if !defined( NO_VCR )
+	VCRGenericValue( "WSASetLastError", &net_error, sizeof( net_error ) );
+#endif
+}
+
 /*
 ==================
 NET_ClearLaggedList
@@ -700,6 +713,9 @@ int NET_SendStream( socket_handle nSock, const char * buf, int len, int flags )
 
 int NET_ReceiveStream( socket_handle nSock, char * buf, int len, int flags )
 {
+	// dimhotepus: Reset global error on exit.
+	RunCodeAtScopeExit( NET_SetLastError() );
+
 	int ret = VCRHook_recv( nSock, buf, len, flags );
 	if ( ret == -1 )
 	{
@@ -1529,6 +1545,9 @@ bool NET_ReceiveValidDatagram ( const intp sock, netpacket_t * packet )
 	// --henryg 10/12/2011
 	for ( int i = 1000; i > 0; --i )
 	{
+		// dimhotepus: Reset global error on end of loop.
+		RunCodeAtScopeExit( NET_SetLastError() );
+
 		// Attempt to receive a valid packet.
 		if ( NET_ReceiveDatagram ( sock, packet ) )
 		{
