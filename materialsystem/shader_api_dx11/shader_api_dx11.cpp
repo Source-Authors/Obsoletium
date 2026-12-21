@@ -1,6 +1,7 @@
 // Copyright Valve Corporation, All rights reserved.
 
 #include "shader_api_dx11.h"
+#include "com_ptr_release_dx11.h"
 
 #include "shaderapibase.h"
 #include "shaderapi/ishaderutil.h"
@@ -12,9 +13,12 @@
 #include "mesh_dx11.h"
 #include "shader_shadow_dx11.h"
 #include "shader_device_dx11.h"
+#include "shader_manager_dx11.h"
 #include "imaterialinternal.h"
 
 #include "windows/com_error_category.h"
+
+using s1::shaderapidx11::SafeRelease;
 
 namespace s1::shaderapidx11 {
 
@@ -289,7 +293,7 @@ void GenerateRasterizerDesc(D3D11_RASTERIZER_DESC *pDesc,
                         : D3D11_FILL_SOLID;
 
   // Cull state
-  if (state.m_bCullEnable) {
+  if (!state.m_bCullEnable) {
     pDesc->CullMode = D3D11_CULL_NONE;
   } else {
     pDesc->CullMode = (state.m_CullMode == MATERIAL_CULLMODE_CW)
@@ -299,14 +303,13 @@ void GenerateRasterizerDesc(D3D11_RASTERIZER_DESC *pDesc,
   pDesc->FrontCounterClockwise = TRUE;
 
   // Depth bias state
-  if (!state.m_bDepthBias) {
-    pDesc->DepthBias = 0;
-    pDesc->DepthBiasClamp = 0.0f;
-    pDesc->SlopeScaledDepthBias = 0.0f;
-    pDesc->DepthClipEnable = FALSE;
-  } else {
-    // FIXME: Implement! Read ConVars
-  }
+  // FIXME: Depth bias values come with the state object rework (shadow
+  // state -> immutable D3D11 state objects).
+  pDesc->DepthBias = 0;
+  pDesc->DepthBiasClamp = 0.0f;
+  pDesc->SlopeScaledDepthBias = 0.0f;
+  // D3D9 always clips to near/far planes.
+  pDesc->DepthClipEnable = TRUE;
 
   pDesc->ScissorEnable = state.m_bScissorEnable ? TRUE : FALSE;
   pDesc->MultisampleEnable = state.m_bMultisampleEnable ? TRUE : FALSE;
@@ -321,9 +324,7 @@ void CommitSetRasterState(
   if (bForce || memcmp(&newState, &currentState.m_RasterState,
                        sizeof(ShaderRasterState_t))) {
     // Clear out the existing state
-    if (currentState.m_pRasterState) {
-      currentState.m_pRasterState.Release();
-    }
+    SafeRelease(currentState.m_pRasterState);
 
     D3D11_RASTERIZER_DESC desc;
     GenerateRasterizerDesc(&desc, newState);
@@ -331,7 +332,7 @@ void CommitSetRasterState(
     // NOTE: This does a search for existing matching state objects
     s1::win::com::com_ptr<ID3D11RasterizerState> rasterizer_state;
     HRESULT hr = pDevice->CreateRasterizerState(&desc, &rasterizer_state);
-    if (!FAILED(hr)) {
+    if (FAILED(hr)) {
       Warning("ID3D11Device::CreateRasterizerState failed w/e %s.\n",
               s1::win::com::com_error_category().message(hr).c_str());
     }
@@ -366,6 +367,7 @@ namespace s1::shaderapidx11 {
 //-----------------------------------------------------------------------------
 CShaderAPIDx11::CShaderAPIDx11() {
   m_bResettingRenderState = false;
+  m_bForceStateCommit = true;
   m_Commit.Init(COMMIT_FUNC_COUNT);
   ClearShaderState(&m_DesiredState);
   ClearShaderState(&m_CurrentState);
@@ -391,7 +393,9 @@ void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
   rasterizer_desc.CullMode = D3D11_CULL_NONE;
   rasterizer_desc.FrontCounterClockwise = TRUE;  // right-hand rule
 
-  ID3D11RasterizerState *rasterizer_state;
+  rasterizer_desc.DepthClipEnable = TRUE;
+
+  s1::win::com::com_ptr<ID3D11RasterizerState> rasterizer_state;
   HRESULT hr = g_pShaderDeviceDx11->D3D11Device()->CreateRasterizerState(
       &rasterizer_desc, &rasterizer_state);
   Assert(!FAILED(hr));
@@ -401,7 +405,7 @@ void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
   D3D11_DEPTH_STENCIL_DESC depth_stencil_desc;
   memset(&depth_stencil_desc, 0, sizeof(depth_stencil_desc));
 
-  ID3D11DepthStencilState *depth_stencil_state;
+  s1::win::com::com_ptr<ID3D11DepthStencilState> depth_stencil_state;
   hr = g_pShaderDeviceDx11->D3D11Device()->CreateDepthStencilState(
       &depth_stencil_desc, &depth_stencil_state);
   Assert(!FAILED(hr));
@@ -422,14 +426,26 @@ void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
       D3D11_COLOR_WRITE_ENABLE_ALL;
 
   constexpr FLOAT blend_factor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-  ID3D11BlendState *blend_state;
+  s1::win::com::com_ptr<ID3D11BlendState> blend_state;
   hr = g_pShaderDeviceDx11->D3D11Device()->CreateBlendState(&blend_desc,
                                                             &blend_state);
   Assert(!FAILED(hr));
   SetDebugName(blend_state, "Blend State");
   g_pShaderDeviceDx11->D3D11DeviceContext()->OMSetBlendState(
       blend_state, blend_factor, 0xFFFFFFFF);
+
+  // Engine back buffer.
+  g_pShaderDeviceDx11->BindSceneRenderTargets();
+
+  if (bFullReset) {
+    ClearShaderState(&m_DesiredState);
+    ClearShaderState(&m_CurrentState);
+  }
+
+  InvalidateDeviceState();
 }
+
+void CShaderAPIDx11::InvalidateDeviceState() { m_bForceStateCommit = true; }
 
 //-----------------------------------------------------------------------------
 // Commits queued-up state change requests
@@ -437,6 +453,25 @@ void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
 void CShaderAPIDx11::CommitStateChanges(bool should_force) {
   // Don't bother committing anything if we're deactivated
   if (g_pShaderDevice->IsDeactivated()) return;
+
+  if (m_bForceStateCommit) {
+    // Queue all commit funcs, as device context state is unknown.
+    ADD_COMMIT_FUNC(CommitSetViewports)
+    ADD_COMMIT_FUNC(CommitSetVertexShader)
+    ADD_COMMIT_FUNC(CommitSetGeometryShader)
+    ADD_COMMIT_FUNC(CommitSetPixelShader)
+    ADD_COMMIT_FUNC(CommitSetVertexBuffer)
+    ADD_COMMIT_FUNC(CommitSetIndexBuffer)
+    ADD_COMMIT_FUNC(CommitSetInputLayout)
+    ADD_COMMIT_FUNC(CommitSetTopology)
+    ADD_COMMIT_FUNC(CommitSetRasterState)
+    ADD_COMMIT_FUNC(CommitSetHullShader)
+    ADD_COMMIT_FUNC(CommitSetDomainShader)
+    ADD_COMMIT_FUNC(CommitSetComputeShader)
+
+    m_bForceStateCommit = false;
+    should_force = true;
+  }
 
   m_Commit.CallCommitFuncs(g_pShaderDeviceDx11->D3D11Device(),
                            g_pShaderDeviceDx11->D3D11DeviceContext(),
@@ -507,12 +542,21 @@ void CShaderAPIDx11::ClearBuffers(bool bClearColor, bool bClearDepth,
   // NOTE: State change commit isn't necessary since clearing doesn't use state
   //	CommitStateChanges();
 
-  // FIXME: This implementation is totally bust0red [doesn't guarantee exact
-  // color specified]
+  // FIXME: D3D9 clears only the viewport rect.  Rect clears come with the
+  // render target phase (ClearView for color, quad for depth / stencil).
+  auto context = g_pShaderDeviceDx11->D3D11DeviceContext();
+
   if (bClearColor) {
-    g_pShaderDeviceDx11->D3D11DeviceContext()->ClearRenderTargetView(
-        g_pShaderDeviceDx11->D3D11RenderTargetView(),
-        m_DesiredState.m_ClearColor);
+    context->ClearRenderTargetView(g_pShaderDeviceDx11->D3D11RenderTargetView(),
+                                   m_DesiredState.m_ClearColor);
+  }
+
+  if ((bClearDepth || bClearStencil) &&
+      g_pShaderDeviceDx11->D3D11DepthStencilView()) {
+    const UINT flags{(bClearDepth ? D3D11_CLEAR_DEPTH : 0U) |
+                     (bClearStencil ? D3D11_CLEAR_STENCIL : 0U)};
+    context->ClearDepthStencilView(g_pShaderDeviceDx11->D3D11DepthStencilView(),
+                                   flags, 1.0f, 0);
   }
 }
 
@@ -771,7 +815,21 @@ bool CShaderAPIDx11::DoRenderTargetsNeedSeparateDepthBuffer() const {
 
 bool CShaderAPIDx11::SetMode(void *hwnd, unsigned nAdapter,
                              const ShaderDeviceInfo_t &info) {
-  return g_pShaderDeviceMgr->SetMode(hwnd, nAdapter, info);
+  return g_pShaderDeviceMgr->SetMode(hwnd, nAdapter, info) != nullptr;
+}
+
+void CShaderAPIDx11::ChangeVideoMode(const ShaderDeviceInfo_t &info) {
+  g_pShaderDeviceDx11->QueueVideoModeChange(info);
+}
+
+void CShaderAPIDx11::ClearVertexAndPixelShaderRefCounts() {
+  LOCK_SHADERAPI();
+  g_pShaderManagerDx11->ClearVertexAndPixelShaderRefCounts();
+}
+
+void CShaderAPIDx11::PurgeUnusedVertexAndPixelShaders() {
+  LOCK_SHADERAPI();
+  g_pShaderManagerDx11->PurgeUnusedVertexAndPixelShaders();
 }
 
 // Can we download textures?
@@ -1061,9 +1119,13 @@ void CShaderAPIDx11::GetViewport(int &x, int &y, int &width,
                                  int &height) const {}
 
 // Sets the vertex and pixel shaders
-void CShaderAPIDx11::SetVertexShaderIndex(int vshIndex) {}
+void CShaderAPIDx11::SetVertexShaderIndex(int vshIndex) {
+  g_pShaderManagerDx11->SetVertexShaderIndex(vshIndex);
+}
 
-void CShaderAPIDx11::SetPixelShaderIndex(int pshIndex) {}
+void CShaderAPIDx11::SetPixelShaderIndex(int pshIndex) {
+  g_pShaderManagerDx11->SetPixelShaderIndex(pshIndex);
+}
 
 // Sets the constant register for vertex and pixel shaders
 void CShaderAPIDx11::SetVertexShaderConstant(int var, float const *pVec,
@@ -1211,7 +1273,7 @@ CMeshBuilder *CShaderAPIDx11::GetVertexModifyBuilder() { return 0; }
 // Implementations should chain back to IShaderUtil->BindTexture(), etc.
 
 // Use this to begin and end the frame
-void CShaderAPIDx11::BeginFrame() {}
+void CShaderAPIDx11::BeginFrame() { g_pShaderDeviceDx11->BeginFrame(); }
 
 void CShaderAPIDx11::EndFrame() {}
 

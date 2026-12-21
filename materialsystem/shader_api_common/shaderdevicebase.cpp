@@ -813,8 +813,18 @@ int CShaderDeviceMgrBase::GetClosestActualDXLevel( int nDxLevel ) const
 	if ( nDxLevel <= 110)
 		return 110;
 	
-	if ( nDxLevel <= 111)
+	if ( nDxLevel <= 111 )
 		return 111;
+	
+	if ( nDxLevel <= 112 )
+		return 112;
+
+	if ( nDxLevel <= 113 )
+		return 113;
+
+	// dimhotepus: DirectX 11.4 shader API (shaderapidx11).
+	if ( nDxLevel <= 114 )
+		return 114;
 
 	return 120;
 }

@@ -381,17 +381,21 @@ ImageFormat D3DFormatToImageFormat( D3DFORMAT format )
 // https://learn.microsoft.com/en-us/previous-versions//ff471324(v=vs.85)?redirectedfrom=MSDN
 ImageFormat DxgiFormatToImageFormat( DXGI_FORMAT format )
 {
+	// dimhotepus: DXGI has no FOURCC formats.  Vendor-specific D3D9 formats (INTZ, RAWZ,
+	// DF16, DF24, NULL, ATI1, ATI2) map onto real DXGI formats in ImageFormatToDxgiFormat,
+	// so map those DXGI formats back to the closest ImageFormat here.
 	switch ( format )
 	{
-	//case D3DFMT_R8G8B8:
-	//	return IMAGE_FORMAT_BGR888;
 	case DXGI_FORMAT_R32G32B32A32_FLOAT:
 		return IMAGE_FORMAT_RGBA32323232F;
+	case DXGI_FORMAT_R32G32B32_FLOAT:
+		return IMAGE_FORMAT_RGB323232F;
 	case DXGI_FORMAT_R16G16B16A16_FLOAT:
 		return IMAGE_FORMAT_RGBA16161616F;
 	case DXGI_FORMAT_R16G16B16A16_UNORM:
 		return IMAGE_FORMAT_RGBA16161616;
 	case DXGI_FORMAT_R8G8B8A8_UNORM:
+	case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB:
 		return IMAGE_FORMAT_RGBA8888;
 	case DXGI_FORMAT_R8G8B8A8_SNORM:
 		return IMAGE_FORMAT_UVWQ8888;
@@ -399,20 +403,30 @@ ImageFormat DxgiFormatToImageFormat( DXGI_FORMAT format )
 		return IMAGE_FORMAT_R32F;
 	case DXGI_FORMAT_R8G8_SNORM:
 		return IMAGE_FORMAT_UV88;
-	case DXGI_FORMAT_D16_UNORM:
-		return IMAGE_FORMAT_NV_DST16;
 	// Use .r swizzle in the pixel shader to duplicate red
 	// to other components to get Direct3D 9 behavior.
 	case DXGI_FORMAT_R8_UNORM:
 		return IMAGE_FORMAT_I8;
+	// Use .rrrg swizzle in the pixel shader to get Direct3D 9 A8L8 behavior.
+	case DXGI_FORMAT_R8G8_UNORM:
+		return IMAGE_FORMAT_IA88;
 	case DXGI_FORMAT_A8_UNORM:
 		return IMAGE_FORMAT_A8;
 	case DXGI_FORMAT_BC1_UNORM:
+	case DXGI_FORMAT_BC1_UNORM_SRGB:
 		return IMAGE_FORMAT_DXT1;
 	case DXGI_FORMAT_BC2_UNORM:
+	case DXGI_FORMAT_BC2_UNORM_SRGB:
 		return IMAGE_FORMAT_DXT3;
 	case DXGI_FORMAT_BC3_UNORM:
+	case DXGI_FORMAT_BC3_UNORM_SRGB:
 		return IMAGE_FORMAT_DXT5;
+	// AMD 3Dc+ / ATI1N.
+	case DXGI_FORMAT_BC4_UNORM:
+		return IMAGE_FORMAT_ATI1N;
+	// AMD 3Dc / ATI2N.  Note: R/G channels are swapped vs. ATI2N, swizzle in shader.
+	case DXGI_FORMAT_BC5_UNORM:
+		return IMAGE_FORMAT_ATI2N;
 	// Requires DXGI 1.2 or later. DXGI 1.2 types are only
 	// supported on systems with Direct3D 11.1 or later.
 	case DXGI_FORMAT_B5G6R5_UNORM:
@@ -422,61 +436,25 @@ ImageFormat DxgiFormatToImageFormat( DXGI_FORMAT format )
 	case DXGI_FORMAT_B5G5R5A1_UNORM:
 		return IMAGE_FORMAT_BGRA5551;
 	case DXGI_FORMAT_B8G8R8A8_UNORM:
+	case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB:
+	case DXGI_FORMAT_B8G8R8A8_TYPELESS:
 		return IMAGE_FORMAT_BGRA8888;
 	case DXGI_FORMAT_B8G8R8X8_UNORM:
+	case DXGI_FORMAT_B8G8R8X8_UNORM_SRGB:
+	case DXGI_FORMAT_B8G8R8X8_TYPELESS:
 		return IMAGE_FORMAT_BGRX8888;
-	//case D3DFMT_X1R5G5B5:
-	//	return IMAGE_FORMAT_BGRX5551;
 	// Requires DXGI 1.2 or later. DXGI 1.2 types are only
 	// supported on systems with Direct3D 11.1 or later.
 	case DXGI_FORMAT_B4G4R4A4_UNORM:
 		return IMAGE_FORMAT_BGRA4444;
-	//case D3DFMT_A8L8:
-	//	return IMAGE_FORMAT_IA88;
-	//case D3DFMT_X8L8V8U8:
-	//	return IMAGE_FORMAT_UVLX8888;
-	
-	SE_GCC_BEGIN_WARNING_OVERRIDE_SCOPE()
-	// dimhotepus: D3DFORMAT expected to contain vendor-specific.
-	SE_GCC_DISABLE_SWITCH_WARNING()
-	MSVC_BEGIN_WARNING_OVERRIDE_SCOPE()
-	// dimhotepus: DXGI_FORMAT expected to contain vendor-specific.
-	MSVC_DISABLE_WARNING(4063)
-	// DST and FOURCC formats mapped back to ImageFormat (for vendor-dependent shadow depth textures)
-	// Raw depth buffer format for GeForce 6 & 7 series. Depth is specially encoded into four channels.
-	case (DXGI_FORMAT)(MAKEFOURCC('R','A','W','Z')):
-		return IMAGE_FORMAT_NV_RAWZ;
-	// Depth-as-texture format (modern DX10+ hardware from NVIDIA, AMD, and Intel)
-	case (DXGI_FORMAT)(MAKEFOURCC('I','N','T','Z')):
-		return IMAGE_FORMAT_NV_INTZ;
-	case (DXGI_FORMAT)(MAKEFOURCC('N','U','L','L')):
-		return IMAGE_FORMAT_NV_NULL;
-	MSVC_END_WARNING_OVERRIDE_SCOPE()
-	SE_GCC_END_WARNING_OVERRIDE_SCOPE()
-	//case D3DFMT_D24S8:
-	//	return IMAGE_FORMAT_NV_DST24;
-	SE_GCC_BEGIN_WARNING_OVERRIDE_SCOPE()
-	MSVC_BEGIN_WARNING_OVERRIDE_SCOPE()
-	// dimhotepus: DXGI_FORMAT expected to contain vendor-specific.
-	SE_GCC_DISABLE_SWITCH_WARNING()
-	// dimhotepus: DXGI_FORMAT expected to contain vendor-specific.
-	MSVC_DISABLE_WARNING(4063)
-	// 16-bit depth format (AMD, Intel older cards, non-INTZ compatible)
-	case (DXGI_FORMAT)(MAKEFOURCC('D','F','1','6')):
-		return IMAGE_FORMAT_ATI_DST16;
-	// 24-bit depth format (AMD, Intel older cards, non-INTZ compatible)
-	case (DXGI_FORMAT)(MAKEFOURCC('D','F','2','4')):
-		return IMAGE_FORMAT_ATI_DST24;
 
-	// ATIxN FOURCC formats mapped back to ImageFormat
-	// AMD (also 3Dc+ or BC4) — Single-channel compression
-	case (DXGI_FORMAT)(MAKEFOURCC('A','T','I','1')):
-		return IMAGE_FORMAT_ATI1N;
-	// AMD (also 3Dc) — Two-channel compression (note: R/G channels swapped vs. BC5)
-	case (DXGI_FORMAT)(MAKEFOURCC('A','T','I','2')):
-		return IMAGE_FORMAT_ATI2N;
-	MSVC_END_WARNING_OVERRIDE_SCOPE()
-	SE_GCC_END_WARNING_OVERRIDE_SCOPE()
+	// Depth formats used for shadow depth textures.
+	case DXGI_FORMAT_D16_UNORM:
+	case DXGI_FORMAT_R16_TYPELESS:
+		return IMAGE_FORMAT_NV_DST16;
+	case DXGI_FORMAT_D24_UNORM_S8_UINT:
+	case DXGI_FORMAT_R24G8_TYPELESS:
+		return IMAGE_FORMAT_NV_DST24;
 
 	default:
 		AssertMsg( false, "Unknown DXGI_FORMAT 0x%x.", static_cast<unsigned>( format ) );
@@ -576,31 +554,33 @@ D3DFORMAT ImageFormatToD3DFormat( ImageFormat format )
 // https://learn.microsoft.com/en-us/previous-versions//ff471324(v=vs.85)?redirectedfrom=MSDN
 DXGI_FORMAT ImageFormatToDxgiFormat( ImageFormat format )
 {
-	// This doesn't care whether it's supported or not
+	// dimhotepus: This doesn't care whether it's supported or not.  Formats without a DXGI
+	// equivalent return DXGI_FORMAT_UNKNOWN; DirectX 11 shader API converts them
+	// to a supported format on upload (see GetNearestSupportedFormat).
+	// See https://learn.microsoft.com/en-us/windows/win32/direct3d10/d3d10-graphics-programming-guide-resources-legacy-formats
 	switch ( format )
 	{
-	//case IMAGE_FORMAT_BGR888:
-	//	return D3DFMT_R8G8B8;
 	case IMAGE_FORMAT_RGBA8888:
 		return DXGI_FORMAT_R8G8B8A8_UNORM;
-	//case IMAGE_FORMAT_BGRX5551:
-	//	return D3DFMT_X1R5G5B5;
 	// Use .r swizzle in the pixel shader to duplicate red
 	// to other components to get Direct3D 9 behavior.
 	case IMAGE_FORMAT_I8:
 		return DXGI_FORMAT_R8_UNORM;
-	//case IMAGE_FORMAT_IA88:
-	//	return D3DFMT_A8L8;
+	// Use .rrrg swizzle in the pixel shader to get Direct3D 9 A8L8 behavior.
+	case IMAGE_FORMAT_IA88:
+		return DXGI_FORMAT_R8G8_UNORM;
 	case IMAGE_FORMAT_A8:
 		return DXGI_FORMAT_A8_UNORM;
 	case IMAGE_FORMAT_BGRA8888:
 		return DXGI_FORMAT_B8G8R8A8_UNORM;
 	case IMAGE_FORMAT_DXT1:
 	case IMAGE_FORMAT_DXT1_ONEBITALPHA:
+	case IMAGE_FORMAT_DXT1_RUNTIME:
 		return DXGI_FORMAT_BC1_UNORM;
 	case IMAGE_FORMAT_DXT3:
 		return DXGI_FORMAT_BC2_UNORM;
 	case IMAGE_FORMAT_DXT5:
+	case IMAGE_FORMAT_DXT5_RUNTIME:
 		return DXGI_FORMAT_BC3_UNORM; //-V1037
 	case IMAGE_FORMAT_BGRX8888:
 		return DXGI_FORMAT_B8G8R8X8_UNORM;
@@ -614,55 +594,59 @@ DXGI_FORMAT ImageFormatToDxgiFormat( ImageFormat format )
 		return DXGI_FORMAT_B4G4R4A4_UNORM;
 	// Requires DXGI 1.2 or later. DXGI 1.2 types are only
 	// supported on systems with Direct3D 11.1 or later.
+	// BGRX5551 has no DXGI equivalent: upload as BGRA5551 with alpha forced to 1.
 	case IMAGE_FORMAT_BGRA5551:
 		return DXGI_FORMAT_B5G5R5A1_UNORM;
 	case IMAGE_FORMAT_UV88:
 		return DXGI_FORMAT_R8G8_SNORM;
 	case IMAGE_FORMAT_UVWQ8888:
 		return DXGI_FORMAT_R8G8B8A8_SNORM;
-	//case IMAGE_FORMAT_UVLX8888:
-	//	return D3DFMT_X8L8V8U8;
 	case IMAGE_FORMAT_RGBA16161616F:
 		return DXGI_FORMAT_R16G16B16A16_FLOAT;
 	case IMAGE_FORMAT_RGBA16161616:
 		return DXGI_FORMAT_R16G16B16A16_UNORM;
 	case IMAGE_FORMAT_R32F:
 		return DXGI_FORMAT_R32_FLOAT;
+	case IMAGE_FORMAT_RGB323232F:
+		return DXGI_FORMAT_R32G32B32_FLOAT;
 	case IMAGE_FORMAT_RGBA32323232F:
 		return DXGI_FORMAT_R32G32B32A32_FLOAT;
 
-	// ImageFormat mapped to vendor-dependent FOURCC formats (for shadow depth textures)
+	// Vendor-dependent D3D9 shadow depth formats.  DirectX 10+ samples depth
+	// natively, so all of them become typeless depth resources: DSV uses
+	// D16_UNORM / D24_UNORM_S8_UINT, SRV uses R16_UNORM / R24_UNORM_X8_TYPELESS.
 	case IMAGE_FORMAT_NV_DST16:
-		return DXGI_FORMAT_D16_UNORM;
-	case IMAGE_FORMAT_NV_INTZ:
-		// Depth-as-texture format (modern DX10+ hardware from NVIDIA, AMD, and Intel)
-		return (DXGI_FORMAT)(MAKEFOURCC('I','N','T','Z'));
-	case IMAGE_FORMAT_NV_RAWZ:
-		// Raw depth buffer format for GeForce 6 & 7 series. Depth is specially encoded into four channels.
-		return (DXGI_FORMAT)(MAKEFOURCC('R','A','W','Z'));
-	//case IMAGE_FORMAT_NV_DST24:
-	//	return D3DFMT_D24S8;
 	case IMAGE_FORMAT_ATI_DST16:
-		// 16-bit depth format (AMD, Intel older cards, non-INTZ compatible)
-		return (DXGI_FORMAT)(MAKEFOURCC('D','F','1','6'));
+		return DXGI_FORMAT_R16_TYPELESS;
+	case IMAGE_FORMAT_NV_DST24:
+	case IMAGE_FORMAT_NV_INTZ:
+	case IMAGE_FORMAT_NV_RAWZ:
 	case IMAGE_FORMAT_ATI_DST24:
-		// 24-bit depth format (AMD, Intel older cards, non-INTZ compatible)
-		return (DXGI_FORMAT)(MAKEFOURCC('D','F','2','4'));
+		return DXGI_FORMAT_R24G8_TYPELESS;
+	// DirectX 10+ allows depth-only rendering, no dummy color buffer is needed.
 	case IMAGE_FORMAT_NV_NULL:
-		return (DXGI_FORMAT)(MAKEFOURCC('N','U','L','L'));
+		return DXGI_FORMAT_UNKNOWN;
 
-	// ImageFormats mapped to ATIxN FOURCC
-	case IMAGE_FORMAT_ATI2N:
-		// AMD (also 3Dc) — Two-channel compression (note: R/G channels swapped vs. BC5)
-		return (DXGI_FORMAT)(MAKEFOURCC('A','T','I','2'));
+	// AMD (also 3Dc+ or BC4) — Single-channel compression
 	case IMAGE_FORMAT_ATI1N:
-		// AMD (also 3Dc+ or BC4) — Single-channel compression
-		return (DXGI_FORMAT)(MAKEFOURCC('A','T','I','1'));
+		return DXGI_FORMAT_BC4_UNORM;
+	// AMD (also 3Dc) — Two-channel compression (note: R/G channels swapped vs. BC5)
+	case IMAGE_FORMAT_ATI2N:
+		return DXGI_FORMAT_BC5_UNORM;
 
-	case IMAGE_FORMAT_DXT1_RUNTIME:
-		return DXGI_FORMAT_BC1_UNORM;
-	case IMAGE_FORMAT_DXT5_RUNTIME:
-		return DXGI_FORMAT_BC3_UNORM;
+	// No DXGI equivalents.  24-bit, ARGB/ABGR ordering, paletted and
+	// mixed signed/unsigned formats must be converted on upload.
+	case IMAGE_FORMAT_RGB888:
+	case IMAGE_FORMAT_BGR888:
+	case IMAGE_FORMAT_RGB888_BLUESCREEN:
+	case IMAGE_FORMAT_BGR888_BLUESCREEN:
+	case IMAGE_FORMAT_ABGR8888:
+	case IMAGE_FORMAT_ARGB8888:
+	case IMAGE_FORMAT_RGB565:
+	case IMAGE_FORMAT_BGRX5551:
+	case IMAGE_FORMAT_P8:
+	case IMAGE_FORMAT_UVLX8888:
+		return DXGI_FORMAT_UNKNOWN;
 
 	default:
 		AssertMsg( false, "Unknown ImageFormat 0x%x.", static_cast<unsigned>( format ) );

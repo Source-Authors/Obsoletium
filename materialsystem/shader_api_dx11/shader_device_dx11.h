@@ -17,6 +17,8 @@
 #include <dxgi1_6.h>
 #include "windows/com_ptr.h"
 
+#include "present_pass_dx11.h"
+
 namespace s1::shaderapidx11 {
 
 // Shader device manager on DirectX 11 hardware.
@@ -64,6 +66,10 @@ class CShaderDeviceMgrDx11 final : public CShaderDeviceMgrBase {
   // Returns the adapter interface for a particular adapter
   win::com::com_ptr<IDXGIAdapter4> GetAdapter(unsigned adapter_no) const;
 
+  // Recreates DXGI factory when it is stale (adapters or outputs changed,
+  // e.g. HDR toggled in Windows display settings).
+  void RefreshDxgiFactoryIfStale();
+
   // Used to enumerate adapters, attach to windows
   win::com::com_ptr<IDXGIFactory6> m_dxgi_factory;
 
@@ -105,8 +111,8 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   void DestroyGeometryShader(GeometryShaderHandle_t hShader) override;
   PixelShaderHandle_t CreatePixelShader(IShaderBuffer *pShaderBuffer) override;
   void DestroyPixelShader(PixelShaderHandle_t hShader) override;
-  void ReleaseResources() override {}
-  void ReacquireResources() override {}
+  void ReleaseResources() override;
+  void ReacquireResources() override;
   IMesh *CreateStaticMesh(VertexFormat_t format,
                           const char *pTextureBudgetGroup,
                           IMaterial *pMaterial) override;
@@ -150,8 +156,25 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   bool InitDevice(void *hwnd, unsigned nAdapter,
                   const ShaderDeviceInfo_t &mode) override;
   void ShutdownDevice() override;
-  bool IsDeactivated() const override { return false; }
+  bool IsDeactivated() const override { return m_is_device_removed; }
+  bool IsAAEnabled() const override { return m_scene_samples.Count > 1; }
+  int StencilBufferBits() const override { return 8; }
   bool DetermineHardwareCaps();
+
+  // Changes swap chain / scene targets for a new mode on the same device and
+  // window, keeping all other resources.  Returns false if the device must be
+  // recreated instead.
+  [[nodiscard]] bool ReconfigureMode(void *hwnd, const ShaderDeviceInfo_t &mode);
+
+  // Queues a video mode change, applied at the end of the next Present.
+  void QueueVideoModeChange(const ShaderDeviceInfo_t &mode);
+
+  // Called at frame start: waits for swap chain frame latency, restores
+  // exclusive fullscreen after Alt+Tab and follows display HDR changes.
+  void BeginFrame();
+
+  // Binds scene color (UNORM or sRGB view) + depth as render targets.
+  void BindSceneRenderTargets(bool is_srgb_write = false);
 
   // Other public methods
   ID3D11VertexShader *GetVertexShader(VertexShaderHandle_t hShader) const;
@@ -171,8 +194,30 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
     return m_d3d11_immediate_context;
   }
 
-  inline win::com::com_ptr<ID3D11RenderTargetView1> D3D11RenderTargetView() {
-    return m_d3d11_render_target_view;
+  // Scene (engine back buffer) color view.  Engine renders here, Present
+  // copies it to the swap chain.
+  inline ID3D11RenderTargetView *D3D11RenderTargetView(
+      bool is_srgb = false) const {
+    return is_srgb ? m_scene_rtv_srgb.GetInterfacePtr()
+                   : m_scene_rtv.GetInterfacePtr();
+  }
+
+  // Scene depth stencil view.
+  inline ID3D11DepthStencilView *D3D11DepthStencilView() const {
+    return m_scene_dsv.GetInterfacePtr();
+  }
+
+  // Scene color texture (multisampled when AA is enabled).
+  inline ID3D11Texture2D *SceneColorTexture() const {
+    return m_scene_color.GetInterfacePtr();
+  }
+
+  [[nodiscard]] bool IsHdrOutputActive() const {
+    return m_swap_chain_color_space == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
+  }
+
+  [[nodiscard]] bool IsExclusiveFullscreen() const {
+    return !m_mode.m_bWindowed;
   }
 
   void SetAdapterAndDriver(unsigned adapter_no, D3D_DRIVER_TYPE driver_type) {
@@ -233,11 +278,81 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
 
   void ReleaseInputLayouts(VertexShaderIndex_t nIndex);
 
+  // Swap chain.
+  [[nodiscard]] bool CreateSwapChain(HWND hwnd);
+  void DestroySwapChain();
+  [[nodiscard]] bool ResizeSwapChain(unsigned width, unsigned height,
+                                     DXGI_FORMAT format);
+  [[nodiscard]] bool CreateSwapChainViews();
+  [[nodiscard]] bool ApplyFullscreenState();
+  void GetSwapChainSize(unsigned &width, unsigned &height) const;
+
+  // Scene targets (engine back buffer).
+  [[nodiscard]] bool CreateSceneTargets(unsigned width, unsigned height);
+  void DestroySceneTargets();
+  [[nodiscard]] DXGI_SAMPLE_DESC ChooseSampleDesc() const;
+
+  // HDR output.
+  [[nodiscard]] bool UpdateOutputColorSpace(bool should_force);
+  [[nodiscard]] win::com::com_ptr<IDXGIOutput6> FindWindowOutput() const;
+  [[nodiscard]] PresentPassParams GetPresentPassParams() const;
+
+  // Device removal.
+  void RegisterDeviceRemovedEvent();
+  void UnregisterDeviceRemovedEvent();
+  void HandleDeviceRemoved(HRESULT present_hr);
+
+  void ApplyPendingVideoModeChange();
+
   win::com::com_ptr<IDXGIOutput6> m_dxgi_output;
   win::com::com_ptr<ID3D11Device5> m_d3d11_device;
   win::com::com_ptr<ID3D11DeviceContext4> m_d3d11_immediate_context;
   win::com::com_ptr<IDXGISwapChain4> m_dxgi_swap_chain;
-  win::com::com_ptr<ID3D11RenderTargetView1> m_d3d11_render_target_view;
+  win::com::com_ptr<ID3D11RenderTargetView> m_swap_chain_rtv;
+
+  // Scene targets.
+  win::com::com_ptr<ID3D11Texture2D> m_scene_color;
+  win::com::com_ptr<ID3D11RenderTargetView> m_scene_rtv;
+  win::com::com_ptr<ID3D11RenderTargetView> m_scene_rtv_srgb;
+  // Single sample copy of scene color for Present when AA is enabled.
+  win::com::com_ptr<ID3D11Texture2D> m_scene_resolved;
+  win::com::com_ptr<ID3D11ShaderResourceView> m_scene_present_srv;
+  win::com::com_ptr<ID3D11Texture2D> m_scene_depth;
+  win::com::com_ptr<ID3D11DepthStencilView> m_scene_dsv;
+  unsigned m_scene_width;
+  unsigned m_scene_height;
+  DXGI_SAMPLE_DESC m_scene_samples;
+
+  CPresentPassDx11 m_present_pass;
+  PresentGammaRamp m_gamma_ramp;
+
+  // Current and pending modes.
+  ShaderDeviceInfo_t m_mode;
+  ShaderDeviceInfo_t m_pending_mode;
+  bool m_has_pending_mode;
+
+  // Swap chain.
+  HANDLE m_frame_latency_waitable;
+  UINT m_frame_latency;
+  UINT m_swap_chain_flags;
+  DXGI_FORMAT m_swap_chain_format;
+  DXGI_COLOR_SPACE_TYPE m_swap_chain_color_space;
+  // Monitor swap chain was last checked for HDR on.
+  HMONITOR m_output_monitor;
+  // Display peak luminance, nits.
+  float m_display_peak_nits;
+  // Last applied mat_hdr_output.
+  int m_hdr_output_setting;
+  bool m_is_tearing_supported;
+  // Swap chain is in exclusive fullscreen now.
+  bool m_is_fullscreen;
+
+  // Device removal.
+  HANDLE m_device_removed_event;
+  DWORD m_device_removed_cookie;
+  bool m_is_device_removed;
+
+  int m_release_resources_refcount;
 
   CUtlFixedLinkedList<VertexShader_t> m_VertexShaderDict;
   CUtlFixedLinkedList<GeometryShader_t> m_GeometryShaderDict;
@@ -248,8 +363,6 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
 
   // Current display device name.
   CUtlString m_display_device_name;
-  // DXGI swap chaing description.
-  DXGI_SWAP_CHAIN_DESC m_dxgi_swap_chain_desc;
 
   // Current display adapter index.
   UINT m_dxgi_adapter_index;
@@ -258,10 +371,6 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   // Feature level supported by the DirectX 11 device.
   D3D_FEATURE_LEVEL m_d3d_feature_level;
 
-  // Present sync interval.
-  unsigned m_present_sync_interval;
-  // Present flags.
-  unsigned m_present_flags;
   // Rendering is occluded by another window.
   bool m_is_rendering_occluded;
 };

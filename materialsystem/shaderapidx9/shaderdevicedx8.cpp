@@ -1864,10 +1864,64 @@ void CShaderDeviceDx8::SpewDriverInfo() const
 	Msg("GPU version %lu.%lu.%lu.%lu\n", 
 		ident.VendorId, ident.DeviceId, ident.SubSysId, ident.Revision );
 
+	// dimhotepus: Desktop mode of the adapter, not game resolution: engine uses it as
+	// desktop size (resolution clamps, recommended config, power savings).
+	// dimhotepus: Same format as shaderapidx11.
 	ShaderDisplayMode_t mode;
 	g_pShaderDeviceMgr->GetCurrentModeInfo( &mode, m_nAdapter );
-	Msg("Display mode: %d x %d (%s)\n", 
-		mode.m_nWidth, mode.m_nHeight, ImageLoader::GetName( mode.m_Format ) );
+	Msg("Desktop display mode: %d x %d @ %.2f Hz (%s)\n",
+		mode.m_nWidth, mode.m_nHeight,
+		mode.m_nRefreshRateDenominator
+			? static_cast<double>( mode.m_nRefreshRateNumerator ) / mode.m_nRefreshRateDenominator
+			: 0.0,
+		ImageLoader::GetName( mode.m_Format ) );
+
+	// Game back buffer and swap chain.
+	const D3DPRESENT_PARAMETERS &pp = m_PresentParameters;
+	// FLIPEX back buffers can't be multisampled: AA renders into a separate
+	// multisampled target resolved before Present (m_ResolveMultiSample*).
+	const bool isResolveTarget = m_ResolveMultiSampleType != D3DMULTISAMPLE_NONE;
+	const D3DMULTISAMPLE_TYPE msaaType = GetBackBufferMultiSampleType();
+	const DWORD msaaQuality = isResolveTarget
+		? m_ResolveMultiSampleQuality
+		: pp.MultiSampleQuality;
+	// D3DMULTISAMPLE_NONMASKABLE uses quality levels only.
+	const unsigned msaaSamples = msaaType >= D3DMULTISAMPLE_2_SAMPLES
+		? static_cast<unsigned>( msaaType )
+		: 1U;
+	Msg("Back buffer: %u x %u, %ux MSAA (quality %lu), %s\n",
+		pp.BackBufferWidth, pp.BackBufferHeight, msaaSamples,
+		msaaQuality,
+		pp.Windowed ? "windowed" : "exclusive fullscreen" );
+
+	const char *swapEffect = "unknown";
+	switch ( pp.SwapEffect )
+	{
+	case D3DSWAPEFFECT_DISCARD: swapEffect = "discard"; break;
+	case D3DSWAPEFFECT_FLIP: swapEffect = "flip"; break;
+	case D3DSWAPEFFECT_COPY: swapEffect = "copy"; break;
+	case D3DSWAPEFFECT_OVERLAY: swapEffect = "overlay"; break;
+	case D3DSWAPEFFECT_FLIPEX: swapEffect = "flip"; break;
+	default: break;
+	}
+	// dimhotepus: Count buffers the way DXGI BufferCount does: all buffers of the swap
+	// chain, including the one on screen.  DXGI adds nothing on top.
+	// * D3DSWAPEFFECT_FLIPEX: DWM holds one of the back buffers while it is
+	//   displayed, there is no separate front buffer.
+	// * Windowed bitblt (DISCARD / COPY): the desktop is the front buffer.
+	// * Exclusive fullscreen non-FLIPEX: dedicated front buffer on top of
+	//   BackBufferCount.
+	const unsigned bufferCount = !pp.Windowed && pp.SwapEffect != D3DSWAPEFFECT_FLIPEX
+		? pp.BackBufferCount + 1
+		: pp.BackBufferCount;
+	// Direct3D 9 has no HDR output or tearing flag.
+	Msg("Swap chain: %u x %u, %u buffers, format %s, %s, %s%s\n",
+		pp.BackBufferWidth, pp.BackBufferHeight,
+		bufferCount,
+		ImageLoader::GetName( ImageLoader::D3DFormatToImageFormat( pp.BackBufferFormat ) ),
+		"SDR",
+		pp.Windowed ? swapEffect : "exclusive",
+		"" );
 	Msg("Vertex Shader Version: %d.%d Pixel Shader Version: %d.%d\n",
 		(caps.VertexShaderVersion >> 8) & 0xFF, caps.VertexShaderVersion & 0xFF,
 		(caps.PixelShaderVersion >> 8) & 0xFF, caps.PixelShaderVersion & 0xFF);

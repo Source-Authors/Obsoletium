@@ -545,6 +545,43 @@ static void WriteMaterialSystemConfigToRegistry( const MaterialSystem_Config_t &
 }
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Clamp DX level to what the current shader API runs at.
+// Video config (DXLevel_V1) is shared by all shader APIs, so a level saved by
+// shaderapidx9 (95) is loaded under shaderapidx11 (114) and vice versa.
+// DirectX 10+ shader APIs have no fallbacks to older DX levels.
+//-----------------------------------------------------------------------------
+static void ClampMaterialSystemConfigDXLevel( MaterialSystem_Config_t &config )
+{
+	uint max_dxlevel, recommended_dxlevel;
+	materials->GetDXLevelDefaults( max_dxlevel, recommended_dxlevel );
+
+	int dxlevel = config.dxSupportLevel;
+	if ( max_dxlevel >= 100 && dxlevel < 100 )
+	{
+		dxlevel = static_cast<int>( recommended_dxlevel );
+	}
+	else if ( dxlevel > static_cast<int>( max_dxlevel ) )
+	{
+		dxlevel = static_cast<int>( max_dxlevel );
+	}
+
+	if ( dxlevel == config.dxSupportLevel )
+		return;
+
+	DevMsg( "DX level %d is not supported by current shader API, using %d.\n",
+		config.dxSupportLevel, dxlevel );
+
+	config.dxSupportLevel = dxlevel;
+
+	// mat_dxlevel is saved in the registry, keep it in sync.
+	ConVarRef conVar( "mat_dxlevel" );
+	if ( conVar.IsValid() )
+	{
+		conVar.SetValue( dxlevel );
+	}
+}
+
+//-----------------------------------------------------------------------------
 // Override config with command line params
 //-----------------------------------------------------------------------------
 static void OverrideMaterialSystemConfigFromCommandLine( MaterialSystem_Config_t &config )
@@ -765,6 +802,7 @@ void InitMaterialSystemConfig( bool bInEditMode )
 #endif
 
 	OverrideMaterialSystemConfigFromCommandLine( config );
+	ClampMaterialSystemConfigDXLevel( config );
 	OverrideMaterialSystemConfig( config );
 
 	// Force the convars to update -- need this due to threading

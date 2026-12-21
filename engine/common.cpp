@@ -1071,6 +1071,18 @@ const char *COM_DXLevelToString( int dxlevel )
 			return !bHalfPrecision
 				? "11.1 [sm5] (full-precision)"
 				: "11.1 [sm5] (half-precision)";
+		case 112:
+			return !bHalfPrecision
+				? "11.2 [sm5] (full-precision)"
+				: "11.2 [sm5] (half-precision)";
+		case 113:
+			return !bHalfPrecision
+				? "11.3 [sm5] (full-precision)"
+				: "11.3 [sm5] (half-precision)";
+		case 114:
+			return !bHalfPrecision
+				? "11.4 [sm5] (full-precision)"
+				: "11.4 [sm5] (half-precision)";
 		case 120:
 			return !bHalfPrecision
 				? "12.0 [sm6] (full-precision)"
@@ -1119,6 +1131,18 @@ const char *COM_DXLevelToString( int dxlevel )
 			return !bHalfPrecision
 				? "gamemode - 11.1 [sm5] (full-precision)"
 				: "gamemode - 11.1 [sm5] (half-precision)";
+		case 112:
+			return !bHalfPrecision
+				? "gamemode - 11.2 [sm5] (full-precision)"
+				: "gamemode - 11.2 [sm5] (half-precision)";
+		case 113:
+			return !bHalfPrecision
+				? "gamemode - 11.3 [sm5] (full-precision)"
+				: "gamemode - 11.3 [sm5] (half-precision)";
+		case 114:
+			return !bHalfPrecision
+				? "gamemode - 11.4 [sm5] (full-precision)"
+				: "gamemode - 11.4 [sm5] (half-precision)";
 		case 120:
 			return !bHalfPrecision
 				? "gamemode - 12.0 [sm6] (full-precision)"

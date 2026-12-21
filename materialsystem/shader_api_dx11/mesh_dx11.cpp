@@ -22,6 +22,10 @@
 #include "winlite.h"
 #include <d3d11.h>
 
+#include "com_ptr_release_dx11.h"
+
+using s1::shaderapidx11::SafeRelease;
+
 namespace s1::shaderapidx11 {
 
 #ifndef NDEBUG
@@ -106,7 +110,7 @@ void CVertexBufferDx11::Free() {
     // Track VB allocations
     g_VBAllocTracker->UnCountVB(m_pVertexBuffer);
 
-    m_pVertexBuffer.Release();
+    SafeRelease(m_pVertexBuffer);
 
     if (!m_bIsDynamic) {
       VPROF_INCREMENT_GROUP_COUNTER(
@@ -381,7 +385,7 @@ void CIndexBufferDx11::Free() {
     --s_nBufferCount;
 #endif
 
-    m_pIndexBuffer.Release();
+    SafeRelease(m_pIndexBuffer);
 
     if (!m_bIsDynamic) {
       VPROF_INCREMENT_GROUP_COUNTER(

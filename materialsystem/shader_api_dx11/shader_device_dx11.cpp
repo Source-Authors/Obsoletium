@@ -1,12 +1,14 @@
 // Copyright Valve Corporation, All rights reserved.
 
 #include "shader_device_dx11.h"
+#include "com_ptr_release_dx11.h"
 
 #include "shader_api_dx11.h"
 #include "shader_api_dx11_global.h"
 #include "shader_shadow_dx11.h"
 #include "mesh_dx11.h"
 #include "input_layout_dx11.h"
+#include "shader_manager_dx11.h"
 
 #include "shaderapibase.h"
 #include "shaderapi/ishaderutil.h"
@@ -17,8 +19,10 @@
 
 #include <d3dcompiler.h>
 
-#ifndef NDEBUG
+#include <algorithm>
 #include <dxgi1_6.h>
+
+#ifndef NDEBUG
 #include <dxgidebug.h>
 #endif
 
@@ -32,13 +36,58 @@
 // NOTE: This has to be the last file included!
 #include "tier0/memdbgon.h"
 
+using s1::shaderapidx11::SafeRelease;
+
 // For testing Fast Clip
 ConVar mat_fastclip("mat_fastclip", "0", FCVAR_CHEAT);
+
+// HDR output.
+static ConVar mat_hdr_output(
+    "mat_hdr_output", "1", FCVAR_ARCHIVE,
+    "HDR display output: 0 - off (SDR), 1 - on when Windows HDR is enabled "
+    "for the display.",
+    true, 0, true, 1);
+static ConVar mat_hdr_paperwhite_nits(
+    "mat_hdr_paperwhite_nits", "200", FCVAR_ARCHIVE,
+    "Brightness of SDR white on HDR displays, in nits.", true, 80, true, 1000);
+static ConVar mat_hdr_peak_nits(
+    "mat_hdr_peak_nits", "0", FCVAR_ARCHIVE,
+    "Peak brightness of HDR display, in nits.  0 - use value reported by the "
+    "display.",
+    true, 0, true, 10000);
+
+// Frame latency.
+static ConVar mat_dx11_max_frame_latency(
+    "mat_dx11_max_frame_latency", "2", FCVAR_ARCHIVE,
+    "Maximum number of frames CPU may queue ahead of GPU (1-3).  Lower reduces "
+    "input latency.",
+    true, 1, true, 3);
 
 // Explicit instantiation of shader buffer implementation
 template class CShaderBuffer<ID3DBlob>;
 
 namespace {
+
+// DX level reported by DirectX 11.4 shader API.
+constexpr int kDxLevel{114};
+
+// Minimum feature level is 11_0, Windows 11 guarantees it for DX12 GPUs.
+constexpr D3D_FEATURE_LEVEL kD3dFeatureLevels[]{
+    D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0, D3D_FEATURE_LEVEL_11_1,
+    D3D_FEATURE_LEVEL_11_0};
+
+// Engine back buffer (scene target) formats.
+constexpr DXGI_FORMAT kSceneColorTypelessFormat{DXGI_FORMAT_B8G8R8A8_TYPELESS};
+constexpr DXGI_FORMAT kSceneColorFormat{DXGI_FORMAT_B8G8R8A8_UNORM};
+constexpr DXGI_FORMAT kSceneColorSrgbFormat{DXGI_FORMAT_B8G8R8A8_UNORM_SRGB};
+constexpr DXGI_FORMAT kSceneDepthFormat{DXGI_FORMAT_D24_UNORM_S8_UINT};
+
+// Swap chain formats.
+constexpr DXGI_FORMAT kSdrSwapChainFormat{DXGI_FORMAT_B8G8R8A8_UNORM};
+constexpr DXGI_FORMAT kHdrSwapChainFormat{DXGI_FORMAT_R16G16B16A16_FLOAT};
+
+// When display doesn't report peak luminance.
+constexpr float kDefaultPeakNits{1000.0f};
 
 // See https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-error
 [[nodiscard]] const char *GetDXGIErrorDescription(HRESULT error) {
@@ -228,7 +277,7 @@ bool CShaderDeviceMgrDx11::Connect(CreateInterfaceFn factory) {
 void CShaderDeviceMgrDx11::Disconnect() {
   LOCK_SHADERAPI();
 
-  if (m_dxgi_factory) m_dxgi_factory.Release();
+  SafeRelease(m_dxgi_factory);
 
   BaseClass::Disconnect();
 }
@@ -270,10 +319,11 @@ bool CShaderDeviceMgrDx11::InitGpuInfo() {
         ComputeCapsFromD3D(&info.m_ActualCaps, adapter, output);
     if (!info.m_ActualCaps.m_bDeviceOk) continue;
 
-    ReadDXSupportLevels(info.m_ActualCaps);
-
-    // Read dxsupport.cfg which has config overrides for particular cards.
-    ReadHardwareCaps(info.m_ActualCaps, info.m_ActualCaps.m_nMaxDXSupportLevel);
+    // dimhotepus: dxsupport.cfg DX levels are for Direct3D 9 parts, ignore
+    // them.  Card specific caps overrides still apply.
+    ReadHardwareCaps(info.m_ActualCaps, kDxLevel);
+    info.m_ActualCaps.m_nDXSupportLevel = kDxLevel;
+    info.m_ActualCaps.m_nMaxDXSupportLevel = kDxLevel;
 
     // What's in "-shader" overrides dxsupport.cfg
     const char *override = CommandLine()->ParmValue("-shader");
@@ -292,44 +342,73 @@ bool CShaderDeviceMgrDx11::ComputeCapsFromD3D(HardwareCaps_t *caps,
   DXGI_ADAPTER_DESC3 desc;
   HRESULT hr{adapter->GetDesc3(&desc)};
   Assert(SUCCEEDED(hr));
-  if (FAILED(hr) || (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) return false;
+  if (FAILED(hr) || (desc.Flags & DXGI_ADAPTER_FLAG3_SOFTWARE)) return false;
+
+  // Device must support at least feature level 11_0.
+  D3D_FEATURE_LEVEL feature_level{D3D_FEATURE_LEVEL_1_0_CORE};
+  hr = D3D11CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0,
+                         kD3dFeatureLevels, std::size(kD3dFeatureLevels),
+                         D3D11_SDK_VERSION, nullptr, &feature_level, nullptr);
+  if (FAILED(hr)) {
+    char adapter_name[MATERIAL_ADAPTER_NAME_LENGTH];
+    Q_UnicodeToUTF8(desc.Description, adapter_name, sizeof(adapter_name));
+
+    Warning("GPU %s doesn't support Direct3D 11 feature level 11.0 w/e %s.\n",
+            adapter_name, win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
 
   BOOL is_allow_tearing{FALSE};
   hr = m_dxgi_factory->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING,
                                            &is_allow_tearing,
                                            sizeof(is_allow_tearing));
-  Assert(SUCCEEDED(hr));
-  if (FAILED(hr)) return false;
+  if (FAILED(hr)) is_allow_tearing = FALSE;
 
-  // Dx11 settings
-  // NOTE: We'll need to have different settings for dx11.1 and dx11
   Q_UnicodeToUTF8(desc.Description, caps->m_pDriverName,
                   MATERIAL_ADAPTER_NAME_LENGTH);
   caps->m_VendorID = static_cast<VendorId>(desc.VendorId);
   caps->m_DeviceID = desc.DeviceId;
   caps->m_SubSysID = desc.SubSysId;
   caps->m_Revision = desc.Revision;
-  caps->m_nDXSupportLevel = 110;
-  caps->m_nMaxDXSupportLevel = 110;
+  caps->m_nDriverVersionHigh = 0;
+  caps->m_nDriverVersionLow = 0;
+  {
+    LARGE_INTEGER umd_version;
+    if (SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),
+                                                 &umd_version))) {
+      caps->m_nDriverVersionHigh = umd_version.HighPart;
+      caps->m_nDriverVersionLow = umd_version.LowPart;
+    }
+  }
+  caps->m_nDXSupportLevel = kDxLevel;
+  caps->m_nMaxDXSupportLevel = kDxLevel;
 
-  caps->m_NumSamplers = D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT;
+  // Samplers: D3D11 has 16 sampler slots per stage.  Source uses 16 pixel
+  // samplers and 4 vertex texture samplers, like SM3.
+  caps->m_NumSamplers = 16;
   caps->m_NumTextureStages = 0;
+  // Gamma ramp is emulated in the present pass for all window modes.
   caps->m_HasSetDeviceGammaRamp = true;
   caps->m_bSoftwareVertexProcessing = false;
+
+  // stdshader_dx11 is built from the same shader C++ as stdshader_dx9 and
+  // takes the most capable (SM3) paths there, compiled for SM5.
   caps->m_SupportsVertexShaders = true;
-  caps->m_SupportsVertexShaders_2_0 = false;
+  caps->m_SupportsVertexShaders_2_0 = true;
   caps->m_SupportsPixelShaders = true;
-  caps->m_SupportsPixelShaders_1_4 = false;
-  caps->m_SupportsPixelShaders_2_0 = false;
-  caps->m_SupportsPixelShaders_2_b = false;
-  caps->m_SupportsShaderModel_3_0 = false;
-  caps->m_SupportsShaderModel_4_0 = false;
+  caps->m_SupportsPixelShaders_1_4 = true;
+  caps->m_SupportsPixelShaders_2_0 = true;
+  caps->m_SupportsPixelShaders_2_b = true;
+  caps->m_SupportsShaderModel_3_0 = true;
+  caps->m_SupportsShaderModel_4_0 = true;
   caps->m_SupportsShaderModel_5_0 = true;
   caps->m_SupportsShaderModel_5_1 = false;
   caps->m_SupportsShaderModel_6_0 = false;
   caps->m_SupportsHullShaders = true;
   caps->m_SupportsDomainShaders = true;
   caps->m_SupportsComputeShaders = true;
+  caps->m_bSupportsStaticControlFlow = true;
+
   caps->m_SupportsCompressedTextures = COMPRESSED_TEXTURES_ON;
   caps->m_SupportsCompressedVertices = VERTEX_COMPRESSION_ON;
   caps->m_bSupportsAnisotropicFiltering = true;
@@ -339,68 +418,101 @@ bool CShaderDeviceMgrDx11::ComputeCapsFromD3D(HardwareCaps_t *caps,
   caps->m_MaxTextureWidth = D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
   caps->m_MaxTextureHeight = D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
   caps->m_MaxTextureDepth = D3D11_REQ_TEXTURE3D_U_V_OR_W_DIMENSION;
-  // Assume D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION : 1
   caps->m_MaxTextureAspectRatio = D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
   caps->m_MaxPrimitiveCount = (1ULL << D3D11_IA_PRIMITIVE_ID_BIT_COUNT) - 1;
   caps->m_ZBiasAndSlopeScaledDepthBiasSupported = true;
   caps->m_SupportsMipmapping = true;
   caps->m_SupportsOverbright = true;
   caps->m_SupportsCubeMaps = true;
-  caps->m_NumPixelShaderConstants =
-      std::min(D3D11_REQ_CONSTANT_BUFFER_ELEMENT_COUNT,
-               D3D11_REQ_IMMEDIATE_CONSTANT_BUFFER_ELEMENT_COUNT);
-  caps->m_NumVertexShaderConstants =
-      std::min(D3D11_REQ_CONSTANT_BUFFER_ELEMENT_COUNT,
-               D3D11_REQ_IMMEDIATE_CONSTANT_BUFFER_ELEMENT_COUNT);
+
+  // Shaders are written for SM3 register files: 256 vs / 224 ps float
+  // constants, 16 bool and 16 int constants.  Flex weights at c1024+ are
+  // handled by the constant buffer emulation separately.
+  caps->m_NumPixelShaderConstants = 224;
+  caps->m_NumBooleanPixelShaderConstants = 16;
+  caps->m_NumIntegerPixelShaderConstants = 16;
+  caps->m_NumVertexShaderConstants = 256;
+  caps->m_NumBooleanVertexShaderConstants = 16;
+  caps->m_NumIntegerVertexShaderConstants = 16;
+
   caps->m_TextureMemorySize = desc.DedicatedVideoMemory;
   caps->m_MaxNumLights = 4;
   caps->m_SupportsHardwareLighting = false;
   caps->m_MaxBlendMatrices = 0;
   caps->m_MaxBlendMatrixIndices = 0;
-  caps->m_MaxVertexShaderBlendMatrices = 53;  // FIXME
+  // cModel[53] in common_vs_fxc.h.
+  caps->m_MaxVertexShaderBlendMatrices = 53;
   caps->m_SupportsMipmappedCubemaps = true;
   caps->m_SupportsNonPow2Textures = true;
   caps->m_PreferDynamicTextures = false;
   caps->m_HasProjectedBumpEnv = true;
-  caps->m_MaxUserClipPlanes = MAXUSERCLIPPLANES;
+  // SV_ClipDistance supports 8 planes.
+  caps->m_MaxUserClipPlanes = D3D11_CLIP_OR_CULL_DISTANCE_COUNT;
   caps->m_HDRType = HDR_TYPE_FLOAT;
+  caps->m_MaxHDRType = HDR_TYPE_FLOAT;
   caps->m_SupportsSRGB = true;
-  caps->m_FakeSRGBWrite = true;
+  // Real sRGB render target views, no shader sRGB write emulation.
+  caps->m_FakeSRGBWrite = false;
   caps->m_CanDoSRGBReadFromRTs = true;
   caps->m_bSupportsSpheremapping = true;
   caps->m_UseFastClipping = false;
   caps->m_pShaderDLL[0] = 0;
   caps->m_bNeedsATICentroidHack = false;
+  caps->m_bDisableShaderOptimizations = false;
   caps->m_bColorOnSecondStream = true;
   caps->m_bSupportsStreamOffset = true;
-  caps->m_bFogColorSpecifiedInLinearSpace = desc.VendorId == VENDORID_NVIDIA;
-  caps->m_nVertexTextureCount = D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT;
+  // D3D10+ blends sRGB targets in linear space and fog is done in shaders.
+  caps->m_bFogColorSpecifiedInLinearSpace = true;
+  caps->m_bFogColorAlwaysLinearSpace = false;
+  caps->m_nVertexTextureCount = 4;
   caps->m_nMaxVertexTextureDimension = D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION;
   // https://learn.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-blend-state#alpha-to-coverage
   caps->m_bSupportsAlphaToCoverage = true;
+  caps->m_AlphaToCoverageState = 0;
+  caps->m_AlphaToCoverageEnableValue = 0;
+  caps->m_AlphaToCoverageDisableValue = 0;
+  // Depth textures are sampled natively, with comparison samplers.
   caps->m_bSupportsShadowDepthTextures = true;
-  caps->m_bSupportsFetch4 = desc.VendorId == VENDORID_ATI;
+  caps->m_ShadowDepthTextureFormat = IMAGE_FORMAT_NV_DST24;
+  caps->m_NullTextureFormat = IMAGE_FORMAT_NV_NULL;
+  // No ATI Fetch4 in D3D11, Gather is different.
+  caps->m_bSupportsFetch4 = false;
   caps->m_bSupportsBorderColor = true;
-  caps->m_ShadowDepthTextureFormat = IMAGE_FORMAT_UNKNOWN;
+  caps->m_bScissorSupported = true;
+  caps->m_bSupportsFloat32RenderTargets = true;
+  caps->m_bDX10Card = true;
+  caps->m_bDX10Blending = true;
+  caps->m_bSupportsGLMixedSizeTargets = false;
   caps->m_nMaxViewports =
       D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
   caps->m_bCanStretchRectFromTextures = true;
+  caps->m_MaxVertexShader30InstructionSlots = 32768;
+  caps->m_MaxPixelShader30InstructionSlots = 32768;
+  caps->m_MaxSimultaneousRenderTargets = 4;
 
-  DXGI_GAMMA_CONTROL_CAPABILITIES gammaCaps;
-  // Calling this method is only supported while in full-screen mode.
-  if (SUCCEEDED(output->GetGammaControlCapabilities(&gammaCaps))) {
-    caps->m_flMinGammaControlPoint = gammaCaps.MinConvertedValue;
-    caps->m_flMaxGammaControlPoint = gammaCaps.MaxConvertedValue;
-    caps->m_nGammaControlPointCount = gammaCaps.NumGammaControlPoints;
-  } else {
-    caps->m_flMinGammaControlPoint = 0.0f;
-    caps->m_flMaxGammaControlPoint = 65535.0f;
-    caps->m_nGammaControlPointCount = 256;
-  }
+  // Present pass emulates gamma ramp, so use D3D9-like ramp of 256 points.
+  caps->m_flMinGammaControlPoint = 0.0f;
+  caps->m_flMaxGammaControlPoint = 65535.0f;
+  caps->m_nGammaControlPointCount = 256;
+  (void)output;
 
   caps->m_bPresentAllowTearing = is_allow_tearing != FALSE;
 
   return true;
+}
+
+void CShaderDeviceMgrDx11::RefreshDxgiFactoryIfStale() {
+  if (m_dxgi_factory && m_dxgi_factory->IsCurrent()) return;
+
+  win::com::com_ptr<IDXGIFactory6> factory;
+  const HRESULT hr{CreateDXGIFactory2(0, IID_PPV_ARGS(&factory))};
+  if (FAILED(hr)) {
+    Warning("CreateDXGIFactory2 failed w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return;
+  }
+
+  m_dxgi_factory = factory;
 }
 
 // Gets the number of adapters...
@@ -598,30 +710,29 @@ void CShaderDeviceMgrDx11::GetCurrentModeInfo(ShaderDisplayMode_t *info,
 bool CShaderDeviceMgrDx11::SetAdapter(unsigned adapter_no, int flags) {
   LOCK_SHADERAPI();
 
-  // TODO(dimhotepus)Use D3D_DRIVER_TYPE_UNKNOWN as it is the only supported
-  // when external adapter passed to D3D11CreateDeviceAndSwapChain.
+  if (flags & MATERIAL_INIT_REFERENCE_RASTERIZER) {
+    // Reference rasterizer can't be created on explicit adapter, and is not
+    // shipped with Windows anyway.
+    Warning("Reference rasterizer is not supported by DirectX 11, ignoring.\n");
+  }
+
+  // D3D_DRIVER_TYPE_UNKNOWN is the only one supported when adapter is passed
+  // to D3D11CreateDevice.
   g_pShaderDeviceDx11->SetAdapterAndDriver(
       std::clamp(adapter_no, 0U, GetAdapterCount() - 1),
-      (flags & MATERIAL_INIT_REFERENCE_RASTERIZER) ? D3D_DRIVER_TYPE_REFERENCE
-                                                   : D3D_DRIVER_TYPE_UNKNOWN);
+      D3D_DRIVER_TYPE_UNKNOWN);
 
   if (!g_pShaderDeviceDx11->DetermineHardwareCaps()) return false;
 
-  // Modify the caps based on requested DXlevels
-  int forced_dx_level = CommandLine()->ParmValue("-dxlevel", 0);
-  if (forced_dx_level > 0) {
-    forced_dx_level = max(forced_dx_level, ABSOLUTE_MINIMUM_DXLEVEL);
+  // DirectX 11 shader API runs only at its own DX level, as stdshader_dx11 has
+  // no fallbacks to older shader models.
+  const int requested_dx_level{CommandLine()->ParmValue("-dxlevel", kDxLevel)};
+  if (requested_dx_level != kDxLevel) {
+    Warning("DirectX 11 shader API supports only -dxlevel %d, ignoring %d.\n",
+            kDxLevel, requested_dx_level);
   }
 
-  // Just use the actual caps if we can't use what was requested or if the
-  // default is requested
-  if (forced_dx_level <= 0) {
-    forced_dx_level = g_pHardwareConfig->ActualCaps().m_nDXSupportLevel;
-  }
-  forced_dx_level =
-      g_pShaderDeviceMgr->GetClosestActualDXLevel(forced_dx_level);
-
-  g_pHardwareConfig->SetupHardwareCaps(forced_dx_level,
+  g_pHardwareConfig->SetupHardwareCaps(kDxLevel,
                                        g_pHardwareConfig->ActualCaps());
 
   g_pShaderDevice = g_pShaderDeviceDx11;
@@ -636,15 +747,30 @@ CreateInterfaceFn CShaderDeviceMgrDx11::SetMode(
 
   Assert(adapter_no < GetAdapterCount());
 
-  const auto &actual_caps = m_Adapters[adapter_no].m_ActualCaps;
-  int dx_level =
-      mode.m_nDXLevel != 0 ? mode.m_nDXLevel : actual_caps.m_nDXSupportLevel;
-  if (m_use_dx_level_from_command_line) {
-    dx_level = CommandLine()->ParmValue("-dxlevel", dx_level);
-    m_use_dx_level_from_command_line = false;
+  if (mode.m_nDXLevel != 0 && mode.m_nDXLevel != kDxLevel) {
+    DevMsg("DirectX 11 shader API runs at -dxlevel %d, not %d.\n", kDxLevel,
+           mode.m_nDXLevel);
   }
-  dx_level =
-      GetClosestActualDXLevel(min(dx_level, actual_caps.m_nMaxDXSupportLevel));
+
+  ShaderDeviceInfo_t set_mode = mode;
+  set_mode.m_nDXLevel = kDxLevel;
+
+  // Same device and adapter: reconfigure swap chain and scene targets only.
+  // Textures, buffers and shaders survive, unlike Direct3D 9 device reset.
+  if (g_pShaderDevice == g_pShaderDeviceDx11 &&
+      g_pShaderDeviceDx11->IsUsingGraphics() &&
+      g_pShaderDeviceDx11->GetCurrentAdapter() == adapter_no) {
+    if (g_pShaderDeviceDx11->ReconfigureMode(hwnd, set_mode)) {
+      g_pShaderAPI = g_pShaderAPIDx11;
+      g_pShaderShadow = g_pShaderShadowDx11;
+      return ShaderInterfaceFactory;
+    }
+
+    Warning("Unable to reconfigure DirectX 11 swap chain, recreating device.\n");
+  }
+
+  const bool should_restore_resources{g_pShaderDeviceDx11->IsUsingGraphics()};
+  if (should_restore_resources) g_pShaderDeviceDx11->ReleaseResources();
 
   if (g_pShaderAPI) {
     g_pShaderAPI->OnDeviceShutdown();
@@ -658,35 +784,44 @@ CreateInterfaceFn CShaderDeviceMgrDx11::SetMode(
 
   g_pShaderShadow = nullptr;
 
-  ShaderDeviceInfo_t set_mode = mode;
-  set_mode.m_nDXLevel = dx_level;
-
   if (!g_pShaderDeviceDx11->InitDevice(hwnd, adapter_no, set_mode)) {
     return nullptr;
   }
-
-  if (!g_pShaderAPIDx11->OnDeviceInit()) return nullptr;
-
-  g_pShaderDeviceDx11->DetermineHardwareCaps();
 
   g_pShaderDevice = g_pShaderDeviceDx11;
   g_pShaderAPI = g_pShaderAPIDx11;
   g_pShaderShadow = g_pShaderShadowDx11;
 
+  if (!g_pShaderAPIDx11->OnDeviceInit()) return nullptr;
+
+  if (should_restore_resources) g_pShaderDeviceDx11->ReacquireResources();
+
   return ShaderInterfaceFactory;
 }
 
 CShaderDeviceDx11::CShaderDeviceDx11()
-    : m_dxgi_adapter_index(UINT_MAX),
-      m_d3d_driver_type(D3D_DRIVER_TYPE_NULL),
+    : m_scene_width{0},
+      m_scene_height{0},
+      m_scene_samples{1, 0},
+      m_has_pending_mode{false},
+      m_frame_latency_waitable{nullptr},
+      m_frame_latency{2},
+      m_swap_chain_flags{0},
+      m_swap_chain_format{DXGI_FORMAT_UNKNOWN},
+      m_swap_chain_color_space{DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709},
+      m_output_monitor{nullptr},
+      m_display_peak_nits{kDefaultPeakNits},
+      m_hdr_output_setting{-1},
+      m_is_tearing_supported{false},
+      m_is_fullscreen{false},
+      m_device_removed_event{nullptr},
+      m_device_removed_cookie{0},
+      m_is_device_removed{false},
+      m_release_resources_refcount{0},
+      m_dxgi_adapter_index(UINT_MAX),
+      m_d3d_driver_type(D3D_DRIVER_TYPE_UNKNOWN),
       m_d3d_feature_level{D3D_FEATURE_LEVEL_1_0_GENERIC},
-      m_present_sync_interval(0),
-      m_present_flags(0),
-      m_is_rendering_occluded{false} {
-  m_dxgi_swap_chain_desc.BufferDesc.Width = UINT_MAX;
-  m_dxgi_swap_chain_desc.BufferDesc.Height = UINT_MAX;
-  m_dxgi_swap_chain_desc.BufferDesc.Format = DXGI_FORMAT_UNKNOWN;
-}
+      m_is_rendering_occluded{false} {}
 
 CShaderDeviceDx11::~CShaderDeviceDx11() {}
 
@@ -696,7 +831,7 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
   // Make sure we've been shutdown previously
   if (m_nAdapter != UINT_MAX) {
     Warning(
-        "CShaderDeviceDx11::SetMode: Previous mode %u has not been shut "
+        "CShaderDeviceDx11::InitDevice: Previous mode %u has not been shut "
         "down!\n",
         m_nAdapter);
     return false;
@@ -706,60 +841,11 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
 
   const HardwareCaps_t &hardware_caps{
       g_ShaderDeviceMgrDx11.GetHardwareCaps(adapter_no)};
-  const bool is_present_allow_tearing{hardware_caps.m_bPresentAllowTearing};
+  m_is_tearing_supported = hardware_caps.m_bPresentAllowTearing;
 
   s1::win::com::com_ptr<IDXGIAdapter4> adapter{
       g_ShaderDeviceMgrDx11.GetAdapter(adapter_no)};
   if (!adapter) return false;
-
-  m_dxgi_output = g_ShaderDeviceMgrDx11.GetAdapterOutput(adapter_no);
-  if (!m_dxgi_output) return false;
-
-  BitwiseClear(m_dxgi_swap_chain_desc);
-  m_dxgi_swap_chain_desc.BufferDesc.Width = mode.m_DisplayMode.m_nWidth;
-  m_dxgi_swap_chain_desc.BufferDesc.Height = mode.m_DisplayMode.m_nHeight;
-  m_dxgi_swap_chain_desc.BufferDesc.Format =
-      ImageLoader::ImageFormatToDxgiFormat(mode.m_DisplayMode.m_Format);
-  m_dxgi_swap_chain_desc.BufferDesc.RefreshRate.Numerator =
-      mode.m_DisplayMode.m_nRefreshRateNumerator;
-  m_dxgi_swap_chain_desc.BufferDesc.RefreshRate.Denominator =
-      mode.m_DisplayMode.m_nRefreshRateDenominator;
-  m_dxgi_swap_chain_desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-  m_dxgi_swap_chain_desc.BufferCount = mode.m_nBackBufferCount;
-  m_dxgi_swap_chain_desc.OutputWindow = static_cast<HWND>(hwnd);
-  m_dxgi_swap_chain_desc.Windowed = mode.m_bWindowed ? TRUE : FALSE;
-  // It is recommended to always use the tearing flag when it is supported.
-  m_dxgi_swap_chain_desc.Flags =
-      (is_present_allow_tearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0) |
-      (mode.m_bWindowed ? 0 : DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH);
-
-  // DXGI_SWAP_EFFECT_FLIP_* requires 2+ back buffers.
-  Assert(m_dxgi_swap_chain_desc.BufferCount >= 2);
-  m_dxgi_swap_chain_desc.SwapEffect =
-      mode.m_bUsingPartialPresentation
-          // Use this flag to specify the flip presentation model and to specify
-          // that DXGI persist the contents of the back buffer after you call
-          // IDXGISwapChain1::Present1.  This flag cannot be used with
-          // multisampling.
-          ? DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
-          // Use this flag to specify the flip presentation model and to specify
-          // that DXGI discard the contents of the back buffer after you call
-          // IDXGISwapChain1::Present1.  This flag cannot be used with
-          // multisampling and partial presentation.
-          : DXGI_SWAP_EFFECT_FLIP_DISCARD;
-
-  // DXGI_SWAP_EFFECT_FLIP_* support Count == 1 and Quality == 0.
-  m_dxgi_swap_chain_desc.SampleDesc.Count = 1;
-  m_dxgi_swap_chain_desc.SampleDesc.Quality = 0;
-
-  m_present_flags = m_dxgi_swap_chain_desc.Windowed && is_present_allow_tearing
-                        ? DXGI_PRESENT_ALLOW_TEARING
-                        : 0;
-  if (m_present_flags & DXGI_PRESENT_ALLOW_TEARING) {
-    // The sync interval passed in to Present (or Present1) must be 0
-    // when allow tearing.
-    m_present_sync_interval = 0;
-  }
 
   UINT device_flags{0};
 #if !defined(NDEBUG)
@@ -767,58 +853,44 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
 #endif
 
   win::com::com_ptr<ID3D11Device> device;
-  win::com::com_ptr<ID3D11DeviceContext> deviceContext;
-  win::com::com_ptr<IDXGISwapChain> swapChain;
+  win::com::com_ptr<ID3D11DeviceContext> device_context;
 
-  const D3D_FEATURE_LEVEL levels[]{D3D_FEATURE_LEVEL_11_1,
-                                   D3D_FEATURE_LEVEL_11_0};
-  HRESULT hr{D3D11CreateDeviceAndSwapChain(
-      adapter, m_d3d_driver_type, nullptr, device_flags, levels,
-      std::size(levels), D3D11_SDK_VERSION, &m_dxgi_swap_chain_desc, &swapChain,
-      &device, &m_d3d_feature_level, &deviceContext)};
-  if (FAILED(hr)) {
+  HRESULT hr{D3D11CreateDevice(adapter, m_d3d_driver_type, nullptr,
+                               device_flags, kD3dFeatureLevels,
+                               std::size(kD3dFeatureLevels), D3D11_SDK_VERSION,
+                               &device, &m_d3d_feature_level, &device_context)};
+#if !defined(NDEBUG)
+  if (hr == DXGI_ERROR_SDK_COMPONENT_MISSING) {
+    // Debug layer is an optional Windows feature ("Graphics Tools").
     Warning(
-        "Unable to create DirectX 11 render device and swap chain (hr "
-        "0x%x).",
-        hr);
-    return false;
+        "Direct3D 11 debug layer is not installed (Settings > System > "
+        "Optional features > Graphics Tools).  Using non-debug device.\n");
+    device_flags &= ~D3D11_CREATE_DEVICE_DEBUG;
+    hr = D3D11CreateDevice(adapter, m_d3d_driver_type, nullptr, device_flags,
+                           kD3dFeatureLevels, std::size(kD3dFeatureLevels),
+                           D3D11_SDK_VERSION, &device, &m_d3d_feature_level,
+                           &device_context);
   }
-
-  // The DXGI_PRESENT_ALLOW_TEARING flag cannot be used in an
-  // application that is currently in full screen exclusive mode (set by
-  // calling SetFullscreenState(TRUE)).  It can only be used in windowed
-  // mode.  To use this flag in full screen Win32 apps, the application
-  // should present to a fullscreen borderless window and disable
-  // automatic ALT+ENTER fullscreen switching using
-  // IDXGIFactory::MakeWindowAssociation.
-  if (m_present_flags & DXGI_PRESENT_ALLOW_TEARING) {
-    s1::win::com::com_ptr<IDXGIFactory1> factory;
-
-    hr = swapChain->GetParent(IID_PPV_ARGS(&factory));
-    Assert(SUCCEEDED(hr));
-
-    // You must call the MakeWindowAssociation method on the factory
-    // object associated with the target HWND swap chain.
-    hr = factory->MakeWindowAssociation(m_dxgi_swap_chain_desc.OutputWindow,
-                                        DXGI_MWA_NO_ALT_ENTER);
-    Assert(SUCCEEDED(hr));
+#endif
+  if (FAILED(hr)) {
+    Warning("Unable to create DirectX 11 render device w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
   }
 
   hr = device.QueryInterface(IID_PPV_ARGS(&m_d3d11_device));
   if (FAILED(hr)) {
-    Warning("Unable to query ID3D11Device5 interface (hr 0x%x).", hr);
+    Warning("Unable to query ID3D11Device5 interface w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    ShutdownDevice();
     return false;
   }
 
-  hr = deviceContext.QueryInterface(IID_PPV_ARGS(&m_d3d11_immediate_context));
+  hr = device_context.QueryInterface(IID_PPV_ARGS(&m_d3d11_immediate_context));
   if (FAILED(hr)) {
-    Warning("Unable to query ID3D11DeviceContext4 interface (hr 0x%x).", hr);
-    return false;
-  }
-
-  hr = swapChain.QueryInterface(IID_PPV_ARGS(&m_dxgi_swap_chain));
-  if (FAILED(hr)) {
-    Warning("Unable to query IDXGISwapChain4 interface (hr 0x%x).", hr);
+    Warning("Unable to query ID3D11DeviceContext4 interface w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    ShutdownDevice();
     return false;
   }
 
@@ -827,40 +899,35 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
 
 // https://walbourn.github.io/dxgi-debug-device/
 #ifndef NDEBUG
-  s1::win::com::com_ptr<IDXGIInfoQueue> dxgi_info_queue;
-  if (SUCCEEDED(DXGIGetDebugInterface1(0, IID_PPV_ARGS(&dxgi_info_queue)))) {
-    hr = dxgi_info_queue->SetBreakOnSeverity(
-        DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_WARNING, true);
-    Assert(SUCCEEDED(hr));
-    hr = dxgi_info_queue->SetBreakOnSeverity(
-        DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, true);
-    Assert(SUCCEEDED(hr));
-    hr = dxgi_info_queue->SetBreakOnSeverity(
-        DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION, true);
-    Assert(SUCCEEDED(hr));
-  }
+  if (device_flags & D3D11_CREATE_DEVICE_DEBUG) {
+    s1::win::com::com_ptr<IDXGIInfoQueue> dxgi_info_queue;
+    if (SUCCEEDED(DXGIGetDebugInterface1(0, IID_PPV_ARGS(&dxgi_info_queue)))) {
+      hr = dxgi_info_queue->SetBreakOnSeverity(
+          DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_ERROR, true);
+      Assert(SUCCEEDED(hr));
+      hr = dxgi_info_queue->SetBreakOnSeverity(
+          DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION, true);
+      Assert(SUCCEEDED(hr));
+    }
 
-  s1::win::com::com_ptr<ID3D11Debug> d3d11_debug;
-  hr = m_d3d11_device.QueryInterface(IID_PPV_ARGS(&d3d11_debug));
-  if (SUCCEEDED(hr)) {
     s1::win::com::com_ptr<ID3D11InfoQueue> d3d11_info_queue;
-    hr = d3d11_debug.QueryInterface(IID_PPV_ARGS(&d3d11_info_queue));
+    hr = m_d3d11_device.QueryInterface(IID_PPV_ARGS(&d3d11_info_queue));
     if (SUCCEEDED(hr)) {
-#ifndef NDEBUG
       hr = d3d11_info_queue->SetBreakOnSeverity(
           D3D11_MESSAGE_SEVERITY_CORRUPTION, true);
       Assert(SUCCEEDED(hr));
       hr = d3d11_info_queue->SetBreakOnSeverity(D3D11_MESSAGE_SEVERITY_ERROR,
                                                 true);
       Assert(SUCCEEDED(hr));
-      hr = d3d11_info_queue->SetBreakOnSeverity(D3D11_MESSAGE_SEVERITY_WARNING,
-                                                true);
+      // dimhotepus: Break on warnings only with -dx11_break_on_warnings.
+      // Port is in progress, warnings are expected.
+      hr = d3d11_info_queue->SetBreakOnSeverity(
+          D3D11_MESSAGE_SEVERITY_WARNING,
+          CommandLine()->HasParm("-dx11_break_on_warnings"));
       Assert(SUCCEEDED(hr));
-#endif
 
       D3D11_MESSAGE_ID hide_ids[] = {
           D3D11_MESSAGE_ID_SETPRIVATEDATA_CHANGINGPARAMS,
-          // TODO: Add more message IDs here as needed
       };
 
       D3D11_INFO_QUEUE_FILTER filter = {};
@@ -873,39 +940,45 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
   }
 #endif
 
-  // Create a render target view
-  s1::win::com::com_ptr<ID3D11Texture2D> back_buffer_0;
-  hr = m_dxgi_swap_chain->GetBuffer(0, IID_PPV_ARGS(&back_buffer_0));
+  RegisterDeviceRemovedEvent();
+  m_is_device_removed = false;
 
-  if (FAILED(hr)) return false;
-  SetDebugName(back_buffer_0, "Back Buffer 0");
-
-  if (mode.m_nBackBufferCount > 1) {
-    Assert(mode.m_nBackBufferCount == 2);
-
-    s1::win::com::com_ptr<ID3D11Texture2D> back_buffer_1;
-    hr = m_dxgi_swap_chain->GetBuffer(0, IID_PPV_ARGS(&back_buffer_1));
-
-    if (FAILED(hr)) return false;
-    SetDebugName(back_buffer_1, "Back Buffer 1");
+  if (!m_present_pass.Init(m_d3d11_device)) {
+    Warning("Unable to create DirectX 11 present pass.\n");
+    ShutdownDevice();
+    return false;
   }
 
-  win::com::com_ptr<ID3D11RenderTargetView> render_target_view;
-  hr = m_d3d11_device->CreateRenderTargetView(back_buffer_0, nullptr,
-                                              &render_target_view);
-  if (FAILED(hr)) return false;
+  g_pShaderManagerDx11->Init(m_d3d11_device);
 
-  hr = render_target_view.QueryInterface(
-      IID_PPV_ARGS(&m_d3d11_render_target_view));
-  if (FAILED(hr)) return false;
-  SetDebugName(m_d3d11_render_target_view, "Render Target View");
-
-  ID3D11RenderTargetView *views[]{m_d3d11_render_target_view.GetInterfacePtr()};
-  m_d3d11_immediate_context->OMSetRenderTargets(std::size(views), views,
-                                                nullptr);
-
+  m_mode = mode;
+  m_has_pending_mode = false;
   m_hWnd = hwnd;
   m_nAdapter = m_dxgi_adapter_index = adapter_no;
+
+  m_dxgi_output = FindWindowOutput();
+  if (!m_dxgi_output) {
+    m_dxgi_output = g_ShaderDeviceMgrDx11.GetAdapterOutput(adapter_no);
+  }
+
+  if (!CreateSwapChain(static_cast<HWND>(hwnd))) {
+    ShutdownDevice();
+    return false;
+  }
+
+  unsigned scene_width, scene_height;
+  GetSwapChainSize(scene_width, scene_height);
+  if (mode.m_DisplayMode.m_nWidth > 0 && mode.m_DisplayMode.m_nHeight > 0) {
+    scene_width = mode.m_DisplayMode.m_nWidth;
+    scene_height = mode.m_DisplayMode.m_nHeight;
+  }
+
+  if (!CreateSceneTargets(scene_width, scene_height)) {
+    ShutdownDevice();
+    return false;
+  }
+
+  BindSceneRenderTargets();
 
   // This is our current view.
   m_ViewHWnd = hwnd;
@@ -919,17 +992,44 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
 
 // Shuts down the mode
 void CShaderDeviceDx11::ShutdownDevice() {
-  if (m_d3d11_immediate_context) m_d3d11_immediate_context->ClearState();
+  LOCK_SHADERAPI();
 
-  if (m_d3d11_render_target_view) m_d3d11_render_target_view.Release();
-  if (m_d3d11_immediate_context) m_d3d11_immediate_context.Release();
-  if (m_d3d11_device) m_d3d11_device.Release();
-  if (m_dxgi_swap_chain) m_dxgi_swap_chain.Release();
-  if (m_dxgi_output) m_dxgi_output.Release();
+  if (m_d3d11_immediate_context) {
+    m_d3d11_immediate_context->ClearState();
+    m_d3d11_immediate_context->Flush();
+  }
+
+  DestroySceneTargets();
+  DestroySwapChain();
+
+  g_pShaderManagerDx11->Shutdown();
+  m_present_pass.Shutdown();
+
+  UnregisterDeviceRemovedEvent();
+
+  SafeRelease(m_d3d11_immediate_context);
+  SafeRelease(m_dxgi_output);
+
+#ifndef NDEBUG
+  // Report leaked D3D objects.  Device itself is still alive here.
+  if (m_d3d11_device) {
+    s1::win::com::com_ptr<ID3D11Debug> d3d11_debug;
+    if (SUCCEEDED(m_d3d11_device.QueryInterface(IID_PPV_ARGS(&d3d11_debug)))) {
+      d3d11_debug->ReportLiveDeviceObjects(D3D11_RLDO_SUMMARY |
+                                           D3D11_RLDO_IGNORE_INTERNAL);
+    }
+  }
+#endif
+
+  SafeRelease(m_d3d11_device);
 
   m_hWnd = nullptr;
   m_nAdapter = UINT_MAX;
   m_dxgi_adapter_index = UINT_MAX;
+  m_has_pending_mode = false;
+  m_is_rendering_occluded = false;
+  m_output_monitor = nullptr;
+  m_hdr_output_setting = -1;
 }
 
 // Are we using graphics?
@@ -940,13 +1040,13 @@ unsigned CShaderDeviceDx11::GetCurrentAdapter() const {
 }
 
 ImageFormat CShaderDeviceDx11::GetBackBufferFormat() const {
-  return ImageLoader::DxgiFormatToImageFormat(
-      m_dxgi_swap_chain_desc.BufferDesc.Format);
+  // Engine back buffer is the scene target, not the swap chain.
+  return IMAGE_FORMAT_BGRA8888;
 }
 
 void CShaderDeviceDx11::GetBackBufferDimensions(int &width, int &height) const {
-  width = m_dxgi_swap_chain_desc.BufferDesc.Width;
-  height = m_dxgi_swap_chain_desc.BufferDesc.Height;
+  width = static_cast<int>(m_scene_width);
+  height = static_cast<int>(m_scene_height);
 }
 
 // Use this to spew information about the 3D layer.
@@ -962,10 +1062,36 @@ void CShaderDeviceDx11::SpewDriverInfo() const {
   Msg("GPU version %u.%u.%u.%u\n", adapter.m_VendorID, adapter.m_DeviceID,
     adapter.m_SubSysID, adapter.m_Revision);
 
+  // Desktop mode of the adapter output, not game resolution: engine uses it as
+  // desktop size (resolution clamps, recommended config, power savings).
   ShaderDisplayMode_t mode;
   g_pShaderDeviceMgr->GetCurrentModeInfo(&mode, m_nAdapter);
-  Msg("Display mode: %d x %d (%s)\n", mode.m_nWidth, mode.m_nHeight,
+  Msg("Desktop display mode: %d x %d @ %.2f Hz (%s)\n", mode.m_nWidth,
+    mode.m_nHeight,
+    mode.m_nRefreshRateDenominator
+        ? static_cast<double>(mode.m_nRefreshRateNumerator) /
+              mode.m_nRefreshRateDenominator
+        : 0.0,
     ImageLoader::GetName(mode.m_Format));
+
+  // Game back buffer (scene target) and swap chain.
+  Msg("Back buffer: %u x %u, %ux MSAA (quality %u), %s\n", m_scene_width,
+    m_scene_height, m_scene_samples.Count, m_scene_samples.Quality,
+    m_mode.m_bWindowed ? "windowed" : "exclusive fullscreen");
+
+  if (m_dxgi_swap_chain) {
+    DXGI_SWAP_CHAIN_DESC1 swap_chain_desc;
+    if (SUCCEEDED(m_dxgi_swap_chain->GetDesc1(&swap_chain_desc))) {
+      Msg("Swap chain: %u x %u, %u buffers, format %s, %s, %s%s\n",
+        swap_chain_desc.Width, swap_chain_desc.Height,
+        swap_chain_desc.BufferCount,
+        ImageLoader::GetName(
+            ImageLoader::DxgiFormatToImageFormat(swap_chain_desc.Format)),
+        IsHdrOutputActive() ? "HDR scRGB" : "SDR",
+        m_is_fullscreen ? "exclusive" : "flip",
+        m_is_tearing_supported ? ", tearing supported" : "");
+    }
+  }
 
   Msg("Size of Texture Memory: %zu KiB\n",
     g_pHardwareConfig->Caps().m_TextureMemorySize / 1024);
@@ -1114,59 +1240,66 @@ void CShaderDeviceDx11::SpewDriverInfo() const {
 
 // Swap buffers
 void CShaderDeviceDx11::Present() {
-  const DWORD present_flags{!m_is_rendering_occluded ? m_present_flags
-                                                     : DXGI_PRESENT_TEST};
+  LOCK_SHADERAPI();
 
-  // For the bit-block transfer (bitblt) model (DXGI_SWAP_EFFECT_DISCARD or
-  // DXGI_SWAP_EFFECT_SEQUENTIAL), values are:
-  // 0 - The presentation occurs immediately, there is no synchronization.
-  // 1 through 4 - Synchronize presentation after the nth vertical blank.
-  //
-  // For the flip model (DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL), values are:
+  if (m_is_device_removed || !m_dxgi_swap_chain) return;
+
+  ID3D11DeviceContext4 *context{m_d3d11_immediate_context};
+
+  if (!m_is_rendering_occluded) {
+    if (m_scene_samples.Count > 1) {
+      context->ResolveSubresource(m_scene_resolved, 0, m_scene_color, 0,
+                                  kSceneColorFormat);
+    }
+
+    DXGI_SWAP_CHAIN_DESC1 swap_chain_desc;
+    if (SUCCEEDED(m_dxgi_swap_chain->GetDesc1(&swap_chain_desc))) {
+      m_present_pass.Draw(context, m_scene_present_srv, m_swap_chain_rtv,
+                          swap_chain_desc.Width, swap_chain_desc.Height,
+                          GetPresentPassParams());
+    }
+  }
+
+  // For the flip model:
   // 0 - Cancel the remaining time on the previously presented frame and
-  // discard this frame if a newer frame is queued. 1 through 4 - Synchronize
-  // presentation for at least n vertical blanks.
-  DXGI_PRESENT_PARAMETERS present_params = {};
-  // For now update entire frame.
-  present_params.DirtyRectsCount = 0;
-  present_params.pDirtyRects = nullptr;
-  present_params.pScrollOffset = nullptr;
-  present_params.pScrollRect = nullptr;
+  // discard this frame if a newer frame is queued.
+  // 1 through 4 - Synchronize presentation for at least n vertical blanks.
+  const bool is_vsync{m_mode.m_bWaitForVSync};
+  const UINT sync_interval{is_vsync ? 1U : 0U};
 
-  HRESULT hr{m_dxgi_swap_chain->Present1(m_present_sync_interval, present_flags,
-                                         &present_params)};
+  UINT present_flags{0};
+  if (m_is_rendering_occluded) {
+    present_flags |= DXGI_PRESENT_TEST;
+  } else if (!is_vsync && m_is_tearing_supported && !m_is_fullscreen) {
+    // Variable refresh rate displays need tearing.  Not allowed in exclusive
+    // fullscreen.
+    present_flags |= DXGI_PRESENT_ALLOW_TEARING;
+  }
+
+  // For now update entire frame.
+  DXGI_PRESENT_PARAMETERS present_params = {};
+  const HRESULT hr{m_dxgi_swap_chain->Present1(sync_interval, present_flags,
+                                               &present_params)};
   if (hr == DXGI_STATUS_OCCLUDED) {
     // There is a window covering our entire rendering area.
     // Don't render until we're visible again.
     m_is_rendering_occluded = true;
-  } else if (hr == DXGI_ERROR_DEVICE_RESET) {
-    // TODO(dimhotepus): If a mode change happened, we must reset the device
-
-  } else if (DXGI_ERROR_DEVICE_REMOVED == hr) {
-    // Possible return values include:
-    // DXGI_ERROR_DEVICE_HUNG
-    // DXGI_ERROR_DEVICE_REMOVED
-    // DXGI_ERROR_DEVICE_RESET
-    // DXGI_ERROR_DRIVER_INTERNAL_ERROR
-    // DXGI_ERROR_INVALID_CALL
-    // S_OK
-    hr = m_d3d11_device->GetDeviceRemovedReason();
-
-    Warning("GPU device has been removed. 0x%x: %s.\n", hr,
-            GetDXGIErrorDescription(hr));
-
-    // TODO(dimhotepus):
-    // Use a callback to ask the app if it would like to find a new device.
-    // If no device removed callback is set, then look for a new device
+  } else if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
+    HandleDeviceRemoved(hr);
+    return;
   } else if (SUCCEEDED(hr)) {
-    if (m_is_rendering_occluded) {
-      // Now that we're no longer occluded allow us to render again.
-      m_is_rendering_occluded = false;
-    }
+    // Now that we're no longer occluded allow us to render again.
+    m_is_rendering_occluded = false;
   } else {
     Warning("IDXGISwapChain1::Present1 failed w/e %s.\n",
             s1::win::com::com_error_category().message(hr).c_str());
   }
+
+  // Present pass changed render targets and pipeline state.
+  BindSceneRenderTargets();
+  g_pShaderAPIDx11->InvalidateDeviceState();
+
+  ApplyPendingVideoModeChange();
 }
 
 // Camma ramp
@@ -1175,36 +1308,15 @@ void CShaderDeviceDx11::SetHardwareGammaRamp(float fGamma,
                                              float fGammaTVRangeMax,
                                              float fGammaTVExponent,
                                              bool bTVEnabled) {
-  DevMsg("CShaderDeviceDx11::SetHardwareGammaRamp %f\n", fGamma);
+  DevMsg(2, "CShaderDeviceDx11::SetHardwareGammaRamp( %f )\n", fGamma);
 
-  Assert(m_dxgi_output);
-  if (!m_dxgi_output) return;
-
-  float flMin = g_pHardwareConfig->Caps().m_flMinGammaControlPoint;
-  float flMax = g_pHardwareConfig->Caps().m_flMaxGammaControlPoint;
-  int nGammaPoints = g_pHardwareConfig->Caps().m_nGammaControlPointCount;
-
-  DXGI_GAMMA_CONTROL gammaControl;
-  gammaControl.Scale.Red = gammaControl.Scale.Green = gammaControl.Scale.Blue =
-      1.0f;
-  gammaControl.Offset.Red = gammaControl.Offset.Green =
-      gammaControl.Offset.Blue = 0.0f;
-
-  float flOOCount = 1.0f / (nGammaPoints - 1);
-  for (int i = 0; i < nGammaPoints; i++) {
-    float flGamma22 = i * flOOCount;
-    float flCorrection = powf(flGamma22, fGamma / 2.2f);
-    flCorrection = clamp(flCorrection, flMin, flMax);
-
-    gammaControl.GammaCurve[i].Red = flCorrection;
-    gammaControl.GammaCurve[i].Green = flCorrection;
-    gammaControl.GammaCurve[i].Blue = flCorrection;
-  }
-
-  HRESULT hr{m_dxgi_output->SetGammaControl(&gammaControl)};
-  if (FAILED(hr))
-    Warning("IDXGIOuput::SetGammaControl failed w/e %s.\n",
-            s1::win::com::com_error_category().message(hr).c_str());
+  // DXGI gamma control works only in exclusive fullscreen and changes the
+  // whole display.  Present pass applies the same curve in all window modes.
+  m_gamma_ramp.gamma = fGamma;
+  m_gamma_ramp.tv_range_min = fGammaTVRangeMin;
+  m_gamma_ramp.tv_range_max = fGammaTVRangeMax;
+  m_gamma_ramp.tv_exponent = fGammaTVExponent;
+  m_gamma_ramp.is_tv_enabled = bTVEnabled;
 }
 
 // Compiles all manner of shaders.
@@ -1250,9 +1362,7 @@ void CShaderDeviceDx11::ReleaseInputLayouts(VertexShaderIndex_t nIndex) {
   InputLayoutDict_t &dict = m_VertexShaderDict[nIndex].m_InputLayouts;
   unsigned short it = dict.FirstInorder();
   while (it != dict.InvalidIndex()) {
-    if (dict[it].m_pInputLayout) {
-      dict[it].m_pInputLayout.Release();
-    }
+    SafeRelease(dict[it].m_pInputLayout);
     it = dict.NextInorder(it);
   }
 }
@@ -1289,8 +1399,8 @@ void CShaderDeviceDx11::DestroyVertexShader(VertexShaderHandle_t hShader) {
 
   auto i = (VertexShaderIndex_t)hShader;
   VertexShader_t &dict = m_VertexShaderDict[i];
-  dict.m_pShader.Release();
-  dict.m_pInfo.Release();
+  SafeRelease(dict.m_pShader);
+  SafeRelease(dict.m_pInfo);
   delete[] dict.m_pByteCode;
   ReleaseInputLayouts(i);
   m_VertexShaderDict.Remove(i);
@@ -1323,8 +1433,8 @@ void CShaderDeviceDx11::DestroyGeometryShader(GeometryShaderHandle_t hShader) {
   g_pShaderAPIDx11->Unbind(hShader);
 
   auto i = (GeometryShaderIndex_t)hShader;
-  m_GeometryShaderDict[i].m_pShader.Release();
-  m_GeometryShaderDict[i].m_pInfo.Release();
+  SafeRelease(m_GeometryShaderDict[i].m_pShader);
+  SafeRelease(m_GeometryShaderDict[i].m_pInfo);
   m_GeometryShaderDict.Remove(i);
 }
 
@@ -1355,8 +1465,8 @@ void CShaderDeviceDx11::DestroyPixelShader(PixelShaderHandle_t hShader) {
   g_pShaderAPIDx11->Unbind(hShader);
 
   auto i = (PixelShaderIndex_t)hShader;
-  m_PixelShaderDict[i].m_pShader.Release();
-  m_PixelShaderDict[i].m_pInfo.Release();
+  SafeRelease(m_PixelShaderDict[i].m_pShader);
+  SafeRelease(m_PixelShaderDict[i].m_pInfo);
   m_PixelShaderDict.Remove(i);
 }
 
@@ -1387,8 +1497,8 @@ void CShaderDeviceDx11::DestroyHullShader(HullShaderHandle_t hShader) {
   g_pShaderAPIDx11->Unbind(hShader);
 
   auto i = (HullShaderIndex_t)hShader;
-  m_HullShaderDict[i].m_pShader.Release();
-  m_HullShaderDict[i].m_pInfo.Release();
+  SafeRelease(m_HullShaderDict[i].m_pShader);
+  SafeRelease(m_HullShaderDict[i].m_pInfo);
   m_HullShaderDict.Remove(i);
 }
 
@@ -1418,8 +1528,8 @@ void CShaderDeviceDx11::DestroyDomainShader(DomainShaderHandle_t hShader) {
   g_pShaderAPIDx11->Unbind(hShader);
 
   auto i = (DomainShaderIndex_t)hShader;
-  m_DomainShaderDict[i].m_pShader.Release();
-  m_DomainShaderDict[i].m_pInfo.Release();
+  SafeRelease(m_DomainShaderDict[i].m_pShader);
+  SafeRelease(m_DomainShaderDict[i].m_pInfo);
   m_DomainShaderDict.Remove(i);
 }
 
@@ -1449,8 +1559,8 @@ void CShaderDeviceDx11::DestroyComputeShader(ComputeShaderHandle_t hShader) {
   g_pShaderAPIDx11->Unbind(hShader);
 
   auto i = (ComputeShaderIndex_t)hShader;
-  m_ComputeShaderDict[i].m_pShader.Release();
-  m_ComputeShaderDict[i].m_pInfo.Release();
+  SafeRelease(m_ComputeShaderDict[i].m_pShader);
+  SafeRelease(m_ComputeShaderDict[i].m_pInfo);
   m_ComputeShaderDict.Remove(i);
 }
 
@@ -1557,11 +1667,869 @@ const char *CShaderDeviceDx11::GetDisplayDeviceName() {
   return m_display_device_name.Get();
 }
 
+// Swap chain buffer count, same as Direct3D 9 shader API for the same mode.
+// DXGI BufferCount counts all buffers of the swap chain, including the one on
+// screen, and adds no front buffer on top.  Engine m_nBackBufferCount is
+// D3D9 BackBufferCount: 2 for D3DSWAPEFFECT_FLIPEX, which also has no separate
+// front buffer, so the values map 1:1.  1 (D3D9 COPY / DISCARD) is raised to
+// 2, the flip model minimum.
+[[nodiscard]] UINT GetSwapChainBufferCount(const ShaderDeviceInfo_t &mode) {
+  return static_cast<UINT>(std::clamp(mode.m_nBackBufferCount, 2,
+                                      DXGI_MAX_SWAP_CHAIN_BUFFERS));
+}
+
+void CShaderDeviceDx11::GetSwapChainSize(unsigned &width,
+                                         unsigned &height) const {
+  width = static_cast<unsigned>(std::max(m_mode.m_DisplayMode.m_nWidth, 0));
+  height = static_cast<unsigned>(std::max(m_mode.m_DisplayMode.m_nHeight, 0));
+
+  // Windowed swap chain follows window client area.
+  if (m_mode.m_bWindowed && m_hWnd) {
+    RECT client;
+    if (::GetClientRect(static_cast<HWND>(m_hWnd), &client) &&
+        client.right > client.left && client.bottom > client.top) {
+      width = static_cast<unsigned>(client.right - client.left);
+      height = static_cast<unsigned>(client.bottom - client.top);
+    }
+  }
+
+  width = std::max(width, 1U);
+  height = std::max(height, 1U);
+}
+
+bool CShaderDeviceDx11::CreateSwapChain(HWND hwnd) {
+  Assert(!m_dxgi_swap_chain);
+
+  // Swap chain must be created by the factory which created device adapter.
+  win::com::com_ptr<IDXGIDevice> dxgi_device;
+  HRESULT hr{m_d3d11_device.QueryInterface(IID_PPV_ARGS(&dxgi_device))};
+  if (FAILED(hr)) {
+    Warning("Unable to query IDXGIDevice w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+
+  win::com::com_ptr<IDXGIAdapter> dxgi_adapter;
+  hr = dxgi_device->GetAdapter(&dxgi_adapter);
+  if (FAILED(hr)) {
+    Warning("Unable to get DXGI adapter w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+
+  win::com::com_ptr<IDXGIFactory2> factory;
+  hr = dxgi_adapter->GetParent(IID_PPV_ARGS(&factory));
+  if (FAILED(hr)) {
+    Warning("Unable to get DXGI factory w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+
+  unsigned width, height;
+  GetSwapChainSize(width, height);
+
+  // Start as SDR, UpdateOutputColorSpace switches to HDR when needed.
+  m_swap_chain_format = kSdrSwapChainFormat;
+  m_swap_chain_flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT |
+                       DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+  // It is recommended to always use the tearing flag when it is supported.
+  if (m_is_tearing_supported)
+    m_swap_chain_flags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
+
+  DXGI_SWAP_CHAIN_DESC1 desc{};
+  desc.Width = width;
+  desc.Height = height;
+  desc.Format = m_swap_chain_format;
+  desc.Stereo = FALSE;
+  // DXGI_SWAP_EFFECT_FLIP_* support Count == 1 and Quality == 0 only.  AA is
+  // done in the scene target and resolved in Present.
+  desc.SampleDesc.Count = 1;
+  desc.SampleDesc.Quality = 0;
+  desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+  desc.BufferCount = GetSwapChainBufferCount(m_mode);
+  desc.Scaling = DXGI_SCALING_STRETCH;
+  desc.SwapEffect = m_mode.m_bUsingPartialPresentation
+                        // Persist back buffer contents after Present1.
+                        ? DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL
+                        // Discard back buffer contents after Present1.
+                        : DXGI_SWAP_EFFECT_FLIP_DISCARD;
+  desc.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+  desc.Flags = m_swap_chain_flags;
+
+  // Always create windowed, exclusive fullscreen is entered later with
+  // SetFullscreenState as recommended for flip model.
+  DXGI_SWAP_CHAIN_FULLSCREEN_DESC fullscreen_desc{};
+  fullscreen_desc.RefreshRate.Numerator =
+      m_mode.m_DisplayMode.m_nRefreshRateNumerator;
+  fullscreen_desc.RefreshRate.Denominator =
+      m_mode.m_DisplayMode.m_nRefreshRateDenominator;
+  fullscreen_desc.ScanlineOrdering = DXGI_MODE_SCANLINE_ORDER_UNSPECIFIED;
+  fullscreen_desc.Scaling = DXGI_MODE_SCALING_UNSPECIFIED;
+  fullscreen_desc.Windowed = TRUE;
+
+  win::com::com_ptr<IDXGISwapChain1> swap_chain;
+  hr = factory->CreateSwapChainForHwnd(m_d3d11_device, hwnd, &desc,
+                                       &fullscreen_desc, nullptr, &swap_chain);
+  if (FAILED(hr)) {
+    Warning("Unable to create DXGI swap chain (%ux%u) w/e %s.\n", width,
+            height, win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+
+  hr = swap_chain.QueryInterface(IID_PPV_ARGS(&m_dxgi_swap_chain));
+  if (FAILED(hr)) {
+    Warning("Unable to query IDXGISwapChain4 interface w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+
+  // Engine handles Alt+Enter itself.
+  hr = factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
+  Assert(SUCCEEDED(hr));
+
+  m_frame_latency =
+      static_cast<UINT>(std::clamp(mat_dx11_max_frame_latency.GetInt(), 1, 3));
+  hr = m_dxgi_swap_chain->SetMaximumFrameLatency(m_frame_latency);
+  Assert(SUCCEEDED(hr));
+
+  m_frame_latency_waitable = m_dxgi_swap_chain->GetFrameLatencyWaitableObject();
+  m_swap_chain_color_space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+  m_is_fullscreen = false;
+
+  if (!CreateSwapChainViews()) return false;
+
+  if (!m_mode.m_bWindowed && !ApplyFullscreenState()) {
+    // Not fatal, e.g. window is not in foreground yet.  BeginFrame retries.
+    Warning("Unable to enter exclusive fullscreen now, will retry.\n");
+  }
+
+  // Detects HDR display, may change swap chain format.
+  (void)UpdateOutputColorSpace(true);
+
+  return true;
+}
+
+void CShaderDeviceDx11::DestroySwapChain() {
+  if (m_dxgi_swap_chain) {
+    // Swap chain must be windowed before release.
+    BOOL is_fullscreen{FALSE};
+    if (SUCCEEDED(m_dxgi_swap_chain->GetFullscreenState(&is_fullscreen,
+                                                        nullptr)) &&
+        is_fullscreen) {
+      (void)m_dxgi_swap_chain->SetFullscreenState(FALSE, nullptr);
+    }
+  }
+
+  SafeRelease(m_swap_chain_rtv);
+
+  if (m_frame_latency_waitable) {
+    ::CloseHandle(m_frame_latency_waitable);
+    m_frame_latency_waitable = nullptr;
+  }
+
+  SafeRelease(m_dxgi_swap_chain);
+  m_is_fullscreen = false;
+  m_swap_chain_format = DXGI_FORMAT_UNKNOWN;
+}
+
+bool CShaderDeviceDx11::CreateSwapChainViews() {
+  s1::win::com::com_ptr<ID3D11Texture2D> back_buffer;
+  HRESULT hr{m_dxgi_swap_chain->GetBuffer(0, IID_PPV_ARGS(&back_buffer))};
+  if (FAILED(hr)) {
+    Warning("Unable to get swap chain back buffer w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+  SetDebugName(back_buffer, "Swap Chain Back Buffer");
+
+  // Present pass writes display encoded values, so UNORM (not sRGB) view.
+  hr = m_d3d11_device->CreateRenderTargetView(back_buffer, nullptr,
+                                              &m_swap_chain_rtv);
+  if (FAILED(hr)) {
+    Warning("Unable to create swap chain render target view w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+  SetDebugName(m_swap_chain_rtv, "Swap Chain RTV");
+
+  return true;
+}
+
+bool CShaderDeviceDx11::ResizeSwapChain(unsigned width, unsigned height,
+                                        DXGI_FORMAT format) {
+  Assert(m_dxgi_swap_chain);
+
+  // All references to swap chain buffers must be released before resize.
+  SafeRelease(m_swap_chain_rtv);
+  m_d3d11_immediate_context->OMSetRenderTargets(0, nullptr, nullptr);
+  m_d3d11_immediate_context->Flush();
+
+  // 0 buffer count keeps the current one.
+  const HRESULT hr{m_dxgi_swap_chain->ResizeBuffers(0, width, height, format,
+                                                    m_swap_chain_flags)};
+  if (FAILED(hr)) {
+    Warning("Unable to resize swap chain to %ux%u (%d) w/e %s.\n", width,
+            height, static_cast<int>(format),
+            win::com::com_error_category().message(hr).c_str());
+    // Try to restore views for the old buffers.
+    (void)CreateSwapChainViews();
+    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
+      HandleDeviceRemoved(hr);
+    return false;
+  }
+
+  m_swap_chain_format = format;
+
+  if (!CreateSwapChainViews()) return false;
+
+  // Views changed, rebind.
+  BindSceneRenderTargets();
+  return true;
+}
+
+bool CShaderDeviceDx11::ApplyFullscreenState() {
+  BOOL is_fullscreen{FALSE};
+  HRESULT hr{m_dxgi_swap_chain->GetFullscreenState(&is_fullscreen, nullptr)};
+  if (FAILED(hr)) return false;
+
+  const bool should_be_fullscreen{!m_mode.m_bWindowed};
+
+  if (should_be_fullscreen) {
+    if (!is_fullscreen) {
+      const HWND hwnd{static_cast<HWND>(m_hWnd)};
+      // Exclusive mode can be entered only by the foreground window.
+      if (::GetForegroundWindow() != ::GetAncestor(hwnd, GA_ROOT) ||
+          ::IsIconic(hwnd)) {
+        return false;
+      }
+
+      if (!m_dxgi_output) m_dxgi_output = FindWindowOutput();
+      if (!m_dxgi_output) return false;
+
+      // Find exact display mode to switch to.
+      DXGI_MODE_DESC1 requested{};
+      requested.Width = static_cast<UINT>(m_mode.m_DisplayMode.m_nWidth);
+      requested.Height = static_cast<UINT>(m_mode.m_DisplayMode.m_nHeight);
+      requested.RefreshRate.Numerator =
+          m_mode.m_DisplayMode.m_nRefreshRateNumerator;
+      requested.RefreshRate.Denominator =
+          m_mode.m_DisplayMode.m_nRefreshRateDenominator;
+      requested.Format = kSdrSwapChainFormat;
+
+      DXGI_MODE_DESC1 closest{};
+      hr = m_dxgi_output->FindClosestMatchingMode1(&requested, &closest,
+                                                   m_d3d11_device);
+      if (FAILED(hr)) {
+        Warning("Unable to find display mode %ux%u@%u/%u w/e %s.\n",
+                requested.Width, requested.Height,
+                requested.RefreshRate.Numerator,
+                requested.RefreshRate.Denominator,
+                win::com::com_error_category().message(hr).c_str());
+        return false;
+      }
+
+      DXGI_MODE_DESC target{};
+      target.Width = closest.Width;
+      target.Height = closest.Height;
+      target.RefreshRate = closest.RefreshRate;
+      target.Format = closest.Format;
+      target.ScanlineOrdering = closest.ScanlineOrdering;
+      target.Scaling = closest.Scaling;
+
+      hr = m_dxgi_swap_chain->ResizeTarget(&target);
+      if (FAILED(hr)) {
+        Warning("Unable to resize swap chain target w/e %s.\n",
+                win::com::com_error_category().message(hr).c_str());
+        return false;
+      }
+
+      hr = m_dxgi_swap_chain->SetFullscreenState(TRUE, m_dxgi_output);
+      if (FAILED(hr) || hr == DXGI_STATUS_MODE_CHANGE_IN_PROGRESS) {
+        // DXGI_ERROR_NOT_CURRENTLY_AVAILABLE when other app owns output.
+        DevMsg("Unable to enter exclusive fullscreen w/e %s.\n",
+               win::com::com_error_category().message(hr).c_str());
+        return false;
+      }
+
+      // Recommended after mode switch to avoid refresh rate mismatch.
+      target.RefreshRate.Numerator = 0;
+      target.RefreshRate.Denominator = 0;
+      (void)m_dxgi_swap_chain->ResizeTarget(&target);
+    }
+  } else if (is_fullscreen) {
+    hr = m_dxgi_swap_chain->SetFullscreenState(FALSE, nullptr);
+    if (FAILED(hr)) {
+      Warning("Unable to leave exclusive fullscreen w/e %s.\n",
+              win::com::com_error_category().message(hr).c_str());
+      return false;
+    }
+  }
+
+  hr = m_dxgi_swap_chain->GetFullscreenState(&is_fullscreen, nullptr);
+  m_is_fullscreen = SUCCEEDED(hr) && is_fullscreen;
+
+  // Buffers must be resized after fullscreen state transition.
+  unsigned width, height;
+  GetSwapChainSize(width, height);
+  return ResizeSwapChain(width, height, m_swap_chain_format);
+}
+
+DXGI_SAMPLE_DESC CShaderDeviceDx11::ChooseSampleDesc() const {
+  DXGI_SAMPLE_DESC samples{1, 0};
+
+  const int requested{std::clamp(m_mode.m_nAASamples, 1,
+                                 D3D11_MAX_MULTISAMPLE_SAMPLE_COUNT)};
+  for (UINT count{static_cast<UINT>(requested)}; count > 1; --count) {
+    UINT color_levels{0}, depth_levels{0};
+    if (FAILED(m_d3d11_device->CheckMultisampleQualityLevels(
+            kSceneColorFormat, count, &color_levels)) ||
+        FAILED(m_d3d11_device->CheckMultisampleQualityLevels(
+            kSceneDepthFormat, count, &depth_levels))) {
+      continue;
+    }
+
+    const UINT levels{std::min(color_levels, depth_levels)};
+    if (!levels) continue;
+
+    samples.Count = count;
+    samples.Quality =
+        static_cast<UINT>(std::clamp(m_mode.m_nAAQuality, 0,
+                                     static_cast<int>(levels) - 1));
+    break;
+  }
+
+  if (samples.Count != static_cast<UINT>(requested)) {
+    Warning("%dx MSAA is not supported, using %ux.\n", requested,
+            samples.Count);
+  }
+
+  return samples;
+}
+
+bool CShaderDeviceDx11::CreateSceneTargets(unsigned width, unsigned height) {
+  DestroySceneTargets();
+
+  m_scene_samples = ChooseSampleDesc();
+  const bool is_multisampled{m_scene_samples.Count > 1};
+
+  // Color.  Typeless so both UNORM and sRGB render target views can be made:
+  // D3D9 toggled sRGB write per draw (D3DRS_SRGBWRITEENABLE).
+  D3D11_TEXTURE2D_DESC color_desc{};
+  color_desc.Width = width;
+  color_desc.Height = height;
+  color_desc.MipLevels = 1;
+  color_desc.ArraySize = 1;
+  color_desc.Format = kSceneColorTypelessFormat;
+  color_desc.SampleDesc = m_scene_samples;
+  color_desc.Usage = D3D11_USAGE_DEFAULT;
+  color_desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+
+  HRESULT hr{m_d3d11_device->CreateTexture2D(&color_desc, nullptr,
+                                             &m_scene_color)};
+  if (FAILED(hr)) {
+    Warning("Unable to create %ux%u (%ux MSAA) scene color target w/e %s.\n",
+            width, height, m_scene_samples.Count,
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+  SetDebugName(m_scene_color, "Scene Color");
+
+  D3D11_RENDER_TARGET_VIEW_DESC rtv_desc{};
+  rtv_desc.ViewDimension = is_multisampled ? D3D11_RTV_DIMENSION_TEXTURE2DMS
+                                           : D3D11_RTV_DIMENSION_TEXTURE2D;
+  rtv_desc.Format = kSceneColorFormat;
+  hr = m_d3d11_device->CreateRenderTargetView(m_scene_color, &rtv_desc,
+                                              &m_scene_rtv);
+  if (FAILED(hr)) {
+    Warning("Unable to create scene color RTV w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+  SetDebugName(m_scene_rtv, "Scene Color RTV");
+
+  rtv_desc.Format = kSceneColorSrgbFormat;
+  hr = m_d3d11_device->CreateRenderTargetView(m_scene_color, &rtv_desc,
+                                              &m_scene_rtv_srgb);
+  if (FAILED(hr)) {
+    Warning("Unable to create scene color sRGB RTV w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+  SetDebugName(m_scene_rtv_srgb, "Scene Color sRGB RTV");
+
+  // Present source: scene itself, or a single sample resolve target.
+  ID3D11Texture2D *present_source{m_scene_color};
+  if (is_multisampled) {
+    D3D11_TEXTURE2D_DESC resolved_desc{color_desc};
+    resolved_desc.SampleDesc = {1, 0};
+    resolved_desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    hr = m_d3d11_device->CreateTexture2D(&resolved_desc, nullptr,
+                                         &m_scene_resolved);
+    if (FAILED(hr)) {
+      Warning("Unable to create scene resolve target w/e %s.\n",
+              win::com::com_error_category().message(hr).c_str());
+      return false;
+    }
+    SetDebugName(m_scene_resolved, "Scene Color Resolved");
+
+    present_source = m_scene_resolved;
+  }
+
+  D3D11_SHADER_RESOURCE_VIEW_DESC srv_desc{};
+  srv_desc.Format = kSceneColorFormat;
+  srv_desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+  srv_desc.Texture2D.MostDetailedMip = 0;
+  srv_desc.Texture2D.MipLevels = 1;
+  hr = m_d3d11_device->CreateShaderResourceView(present_source, &srv_desc,
+                                                &m_scene_present_srv);
+  if (FAILED(hr)) {
+    Warning("Unable to create scene SRV w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+  SetDebugName(m_scene_present_srv, "Scene Color Present SRV");
+
+  // Depth stencil.  D3D9 always had 24 bit depth + 8 bit stencil.
+  D3D11_TEXTURE2D_DESC depth_desc{color_desc};
+  depth_desc.Format = kSceneDepthFormat;
+  depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+  hr = m_d3d11_device->CreateTexture2D(&depth_desc, nullptr, &m_scene_depth);
+  if (FAILED(hr)) {
+    Warning("Unable to create scene depth stencil w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+  SetDebugName(m_scene_depth, "Scene Depth Stencil");
+
+  D3D11_DEPTH_STENCIL_VIEW_DESC dsv_desc{};
+  dsv_desc.Format = kSceneDepthFormat;
+  dsv_desc.ViewDimension = is_multisampled ? D3D11_DSV_DIMENSION_TEXTURE2DMS
+                                           : D3D11_DSV_DIMENSION_TEXTURE2D;
+  hr = m_d3d11_device->CreateDepthStencilView(m_scene_depth, &dsv_desc,
+                                              &m_scene_dsv);
+  if (FAILED(hr)) {
+    Warning("Unable to create scene DSV w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+  SetDebugName(m_scene_dsv, "Scene Depth Stencil DSV");
+
+  m_scene_width = width;
+  m_scene_height = height;
+
+  // Start from black, as D3D9 back buffer did.
+  constexpr FLOAT black[4]{0.0f, 0.0f, 0.0f, 1.0f};
+  m_d3d11_immediate_context->ClearRenderTargetView(m_scene_rtv, black);
+  m_d3d11_immediate_context->ClearDepthStencilView(
+      m_scene_dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
+
+  DevMsg("Scene targets %ux%u, %ux MSAA (quality %u).\n", width, height,
+         m_scene_samples.Count, m_scene_samples.Quality);
+  return true;
+}
+
+void CShaderDeviceDx11::DestroySceneTargets() {
+  if (m_d3d11_immediate_context) {
+    m_d3d11_immediate_context->OMSetRenderTargets(0, nullptr, nullptr);
+  }
+
+  SafeRelease(m_scene_dsv);
+  SafeRelease(m_scene_depth);
+  SafeRelease(m_scene_present_srv);
+  SafeRelease(m_scene_resolved);
+  SafeRelease(m_scene_rtv_srgb);
+  SafeRelease(m_scene_rtv);
+  SafeRelease(m_scene_color);
+
+  m_scene_width = m_scene_height = 0;
+  m_scene_samples = {1, 0};
+}
+
+void CShaderDeviceDx11::BindSceneRenderTargets(bool is_srgb_write) {
+  if (!m_d3d11_immediate_context || !m_scene_rtv) return;
+
+  ID3D11RenderTargetView *views[]{is_srgb_write ? m_scene_rtv_srgb
+                                                : m_scene_rtv};
+  m_d3d11_immediate_context->OMSetRenderTargets(std::size(views), views,
+                                                m_scene_dsv);
+}
+
+win::com::com_ptr<IDXGIOutput6> CShaderDeviceDx11::FindWindowOutput() const {
+  if (m_dxgi_adapter_index == UINT_MAX) return {};
+
+  // Fresh factory adapter, outputs of stale ones report outdated HDR state.
+  win::com::com_ptr<IDXGIAdapter4> adapter{
+      g_ShaderDeviceMgrDx11.GetAdapter(m_dxgi_adapter_index)};
+  if (!adapter) return {};
+
+  RECT window_rect{};
+  const bool has_window{m_hWnd &&
+                        ::GetWindowRect(static_cast<HWND>(m_hWnd), &window_rect)};
+
+  win::com::com_ptr<IDXGIOutput> best_output;
+  LONG best_area{-1};
+
+  win::com::com_ptr<IDXGIOutput> output;
+  for (UINT i{0}; adapter->EnumOutputs(i, &output) != DXGI_ERROR_NOT_FOUND;
+       ++i) {
+    DXGI_OUTPUT_DESC desc;
+    if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
+
+    LONG area{0};
+    if (has_window) {
+      const RECT &d{desc.DesktopCoordinates};
+      const LONG w{std::max(0L, std::min(window_rect.right, d.right) -
+                                    std::max(window_rect.left, d.left))};
+      const LONG h{std::max(0L, std::min(window_rect.bottom, d.bottom) -
+                                    std::max(window_rect.top, d.top))};
+      area = w * h;
+    }
+
+    if (area > best_area) {
+      best_area = area;
+      best_output = output;
+    }
+  }
+
+  if (!best_output) return {};
+
+  win::com::com_ptr<IDXGIOutput6> output6;
+  if (FAILED(best_output.QueryInterface(IID_PPV_ARGS(&output6)))) return {};
+  return output6;
+}
+
+bool CShaderDeviceDx11::UpdateOutputColorSpace(bool should_force) {
+  if (!m_dxgi_swap_chain) return false;
+
+  const HWND hwnd{static_cast<HWND>(m_hWnd)};
+  const HMONITOR monitor{::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)};
+  const int hdr_output_setting{mat_hdr_output.GetInt()};
+
+  // Stale factory means display configuration changed (HDR toggled, monitor
+  // plugged, etc).
+  const bool is_factory_stale{!g_ShaderDeviceMgrDx11.m_dxgi_factory ||
+                              !g_ShaderDeviceMgrDx11.m_dxgi_factory->IsCurrent()};
+  if (is_factory_stale) g_ShaderDeviceMgrDx11.RefreshDxgiFactoryIfStale();
+
+  if (!should_force && !is_factory_stale && monitor == m_output_monitor &&
+      hdr_output_setting == m_hdr_output_setting) {
+    return true;
+  }
+
+  m_output_monitor = monitor;
+  m_hdr_output_setting = hdr_output_setting;
+
+  bool is_display_hdr{false};
+  float display_peak_nits{0.0f};
+
+  win::com::com_ptr<IDXGIOutput6> output{FindWindowOutput()};
+  if (output) {
+    DXGI_OUTPUT_DESC1 desc;
+    if (SUCCEEDED(output->GetDesc1(&desc))) {
+      is_display_hdr =
+          desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+      display_peak_nits = desc.MaxLuminance;
+    }
+
+    // Exclusive fullscreen should follow window display.
+    if (m_mode.m_bWindowed) m_dxgi_output = output;
+  }
+
+  m_display_peak_nits = mat_hdr_peak_nits.GetFloat() > 0.0f
+                            ? mat_hdr_peak_nits.GetFloat()
+                            : (display_peak_nits > 0.0f ? display_peak_nits
+                                                        : kDefaultPeakNits);
+
+  const bool should_use_hdr{hdr_output_setting != 0 && is_display_hdr};
+
+  DXGI_FORMAT format{kSdrSwapChainFormat};
+  DXGI_COLOR_SPACE_TYPE color_space{DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709};
+  if (should_use_hdr) {
+    // scRGB: linear, Rec.709 primaries, 1.0 = 80 nits.  Composited by DWM in
+    // windowed mode and works in exclusive fullscreen too.
+    format = kHdrSwapChainFormat;
+    color_space = DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709;
+  }
+
+  unsigned width, height;
+  GetSwapChainSize(width, height);
+
+  if (format != m_swap_chain_format &&
+      !ResizeSwapChain(width, height, format)) {
+    return false;
+  }
+
+  UINT support{0};
+  if (FAILED(m_dxgi_swap_chain->CheckColorSpaceSupport(color_space,
+                                                       &support)) ||
+      !(support & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT)) {
+    if (should_use_hdr) {
+      Warning("HDR (scRGB) output is not supported by swap chain, using SDR.\n");
+
+      if (!ResizeSwapChain(width, height, kSdrSwapChainFormat)) return false;
+      color_space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+    }
+  }
+
+  const HRESULT hr{m_dxgi_swap_chain->SetColorSpace1(color_space)};
+  if (FAILED(hr)) {
+    Warning("Unable to set swap chain color space %d w/e %s.\n",
+            static_cast<int>(color_space),
+            win::com::com_error_category().message(hr).c_str());
+    return false;
+  }
+
+  if (color_space != m_swap_chain_color_space || should_force) {
+    Msg("Display output: %s (display %s, peak %.0f nits, paper white %.0f "
+        "nits).\n",
+        color_space == DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 ? "HDR scRGB"
+                                                               : "SDR",
+        is_display_hdr ? "HDR" : "SDR", m_display_peak_nits,
+        mat_hdr_paperwhite_nits.GetFloat());
+  }
+
+  m_swap_chain_color_space = color_space;
+  return true;
+}
+
+PresentPassParams CShaderDeviceDx11::GetPresentPassParams() const {
+  PresentPassParams params;
+  // TODO(dimhotepus): kHdrFromLinearScene when client renders scene-linear
+  // HDR into FP16 back buffer (true HDR phase).
+  params.mode = IsHdrOutputActive() ? PresentOutputMode::kHdrFromSdrScene
+                                    : PresentOutputMode::kSdr;
+  params.gamma_ramp = m_gamma_ramp;
+  params.paper_white_nits = mat_hdr_paperwhite_nits.GetFloat();
+  params.peak_nits = m_display_peak_nits;
+  return params;
+}
+
+void CShaderDeviceDx11::RegisterDeviceRemovedEvent() {
+  Assert(!m_device_removed_event);
+
+  m_device_removed_event = ::CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  if (!m_device_removed_event) return;
+
+  win::com::com_ptr<ID3D11Device4> device4;
+  if (FAILED(m_d3d11_device.QueryInterface(IID_PPV_ARGS(&device4))) ||
+      FAILED(device4->RegisterDeviceRemovedEvent(m_device_removed_event,
+                                                 &m_device_removed_cookie))) {
+    ::CloseHandle(m_device_removed_event);
+    m_device_removed_event = nullptr;
+    m_device_removed_cookie = 0;
+  }
+}
+
+void CShaderDeviceDx11::UnregisterDeviceRemovedEvent() {
+  if (!m_device_removed_event) return;
+
+  win::com::com_ptr<ID3D11Device4> device4;
+  if (m_d3d11_device &&
+      SUCCEEDED(m_d3d11_device.QueryInterface(IID_PPV_ARGS(&device4)))) {
+    device4->UnregisterDeviceRemoved(m_device_removed_cookie);
+  }
+
+  ::CloseHandle(m_device_removed_event);
+  m_device_removed_event = nullptr;
+  m_device_removed_cookie = 0;
+}
+
+void CShaderDeviceDx11::HandleDeviceRemoved(HRESULT present_hr) {
+  if (m_is_device_removed) return;
+  m_is_device_removed = true;
+
+  const HRESULT reason{m_d3d11_device ? m_d3d11_device->GetDeviceRemovedReason()
+                                      : present_hr};
+  Warning("GPU device has been removed (0x%x): %s\n",
+          static_cast<unsigned>(reason), GetDXGIErrorDescription(reason));
+
+  // TODO(dimhotepus): Recreate device and reupload resources via
+  // ReleaseResources / ReacquireResources, like D3D9 device lost.  Needs
+  // texture and buffer managers (later phases).
+  Error(
+      "Your GPU driver has stopped responding or the GPU was removed "
+      "(0x%x).\n\n%s",
+      static_cast<unsigned>(reason), GetDXGIErrorDescription(reason));
+}
+
+void CShaderDeviceDx11::BeginFrame() {
+  if (!m_dxgi_swap_chain || m_is_device_removed) return;
+
+  if (m_device_removed_event &&
+      ::WaitForSingleObject(m_device_removed_event, 0) == WAIT_OBJECT_0) {
+    HandleDeviceRemoved(DXGI_ERROR_DEVICE_REMOVED);
+    return;
+  }
+
+  // Frame latency can change at runtime.
+  const UINT frame_latency{
+      static_cast<UINT>(std::clamp(mat_dx11_max_frame_latency.GetInt(), 1, 3))};
+  if (frame_latency != m_frame_latency) {
+    if (SUCCEEDED(m_dxgi_swap_chain->SetMaximumFrameLatency(frame_latency)))
+      m_frame_latency = frame_latency;
+  }
+
+  // Throttle CPU to frame latency, reduces input lag.
+  if (m_frame_latency_waitable) {
+    const DWORD rc{::WaitForSingleObjectEx(m_frame_latency_waitable, 1000, TRUE)};
+    if (rc == WAIT_TIMEOUT) DevMsg("Swap chain frame latency wait timed out.\n");
+  }
+
+  if (!m_mode.m_bWindowed) {
+    // DXGI leaves exclusive fullscreen on Alt+Tab, enter it again on return.
+    BOOL is_fullscreen{FALSE};
+    if (SUCCEEDED(m_dxgi_swap_chain->GetFullscreenState(&is_fullscreen,
+                                                        nullptr))) {
+      m_is_fullscreen = is_fullscreen != FALSE;
+      if (!m_is_fullscreen) (void)ApplyFullscreenState();
+    }
+  } else {
+    // Resizable windows change client size without mode change.
+    unsigned width, height;
+    GetSwapChainSize(width, height);
+
+    DXGI_SWAP_CHAIN_DESC1 desc;
+    if (!::IsIconic(static_cast<HWND>(m_hWnd)) &&
+        SUCCEEDED(m_dxgi_swap_chain->GetDesc1(&desc)) &&
+        (desc.Width != width || desc.Height != height)) {
+      (void)ResizeSwapChain(width, height, m_swap_chain_format);
+    }
+  }
+
+  (void)UpdateOutputColorSpace(false);
+}
+
+bool CShaderDeviceDx11::ReconfigureMode(void *hwnd,
+                                        const ShaderDeviceInfo_t &mode) {
+  LOCK_SHADERAPI();
+
+  if (!m_d3d11_device) return false;
+
+  const ShaderDeviceInfo_t old_mode{m_mode};
+  m_mode = mode;
+
+  // Swap chain is bound to a window.
+  const bool should_recreate_swap_chain{
+      hwnd != m_hWnd || !m_dxgi_swap_chain ||
+      old_mode.m_bUsingPartialPresentation != mode.m_bUsingPartialPresentation ||
+      GetSwapChainBufferCount(old_mode) != GetSwapChainBufferCount(mode)};
+  if (should_recreate_swap_chain) {
+    DestroySwapChain();
+
+    m_hWnd = hwnd;
+    m_ViewHWnd = hwnd;
+
+    if (!CreateSwapChain(static_cast<HWND>(hwnd))) {
+      m_mode = old_mode;
+      return false;
+    }
+  } else if (!ApplyFullscreenState() && !m_mode.m_bWindowed) {
+    // Not foreground, BeginFrame retries.
+    DevMsg("Exclusive fullscreen deferred until window is in foreground.\n");
+  }
+
+  unsigned scene_width, scene_height;
+  GetSwapChainSize(scene_width, scene_height);
+  if (mode.m_DisplayMode.m_nWidth > 0 && mode.m_DisplayMode.m_nHeight > 0) {
+    scene_width = mode.m_DisplayMode.m_nWidth;
+    scene_height = mode.m_DisplayMode.m_nHeight;
+  }
+
+  if (scene_width != m_scene_width || scene_height != m_scene_height ||
+      ChooseSampleDesc().Count != m_scene_samples.Count ||
+      old_mode.m_nAAQuality != mode.m_nAAQuality) {
+    if (!CreateSceneTargets(scene_width, scene_height)) return false;
+  }
+
+  if (mode.m_nAASamples != old_mode.m_nAASamples ||
+      mode.m_bWaitForVSync != old_mode.m_bWaitForVSync) {
+    // Nothing else to do, read per Present / scene creation.
+  }
+
+  BindSceneRenderTargets();
+  g_pShaderAPIDx11->InvalidateDeviceState();
+
+  GetWindowSize(m_nWindowWidth, m_nWindowHeight);
+
+  g_pHardwareConfig->SetupHardwareCaps(
+      m_mode, g_ShaderDeviceMgrDx11.GetHardwareCaps(m_dxgi_adapter_index));
+
+  return true;
+}
+
+void CShaderDeviceDx11::QueueVideoModeChange(const ShaderDeviceInfo_t &mode) {
+  LOCK_SHADERAPI();
+
+  m_pending_mode = mode;
+  m_pending_mode.m_nDXLevel = kDxLevel;
+  m_has_pending_mode = true;
+
+  if (mode.m_DisplayMode.m_nWidth != 0 && mode.m_DisplayMode.m_nHeight != 0) {
+    m_nWindowWidth = mode.m_DisplayMode.m_nWidth;
+    m_nWindowHeight = mode.m_DisplayMode.m_nHeight;
+  }
+}
+
+void CShaderDeviceDx11::ApplyPendingVideoModeChange() {
+  if (!m_has_pending_mode) return;
+  m_has_pending_mode = false;
+
+  const ShaderDeviceInfo_t mode{m_pending_mode};
+
+  // Back buffer sized render targets are owned by material system: release
+  // them so they are recreated with the new size.  Other resources survive.
+  const bool is_scene_size_changed{
+      static_cast<unsigned>(mode.m_DisplayMode.m_nWidth) != m_scene_width ||
+      static_cast<unsigned>(mode.m_DisplayMode.m_nHeight) != m_scene_height};
+
+  if (is_scene_size_changed) ReleaseResources();
+
+  if (!ReconfigureMode(m_hWnd, mode)) {
+    Warning("Unable to change video mode to %dx%d.\n",
+            mode.m_DisplayMode.m_nWidth, mode.m_DisplayMode.m_nHeight);
+  }
+
+  if (is_scene_size_changed) ReacquireResources();
+}
+
+void CShaderDeviceDx11::ReleaseResources() {
+  // Only the initial ReleaseResources actually has effect.
+  if (m_release_resources_refcount++ != 0) {
+    Warning("ReleaseResources has no effect, now at level %d.\n",
+            m_release_resources_refcount);
+    return;
+  }
+
+  LOCK_SHADERAPI();
+
+  if (ShaderUtil()) ShaderUtil()->ReleaseShaderObjects();
+  if (g_pShaderAPI) g_pShaderAPI->ReleaseShaderObjects();
+}
+
+void CShaderDeviceDx11::ReacquireResources() {
+  // Only the final ReacquireResources actually has effect.
+  if (--m_release_resources_refcount != 0) {
+    if (m_release_resources_refcount < 0) {
+      AssertMsg(false, "ReacquireResources without ReleaseResources.");
+      m_release_resources_refcount = 0;
+    }
+    return;
+  }
+
+  LOCK_SHADERAPI();
+
+  if (g_pShaderAPI) g_pShaderAPI->RestoreShaderObjects();
+  if (ShaderUtil())
+    ShaderUtil()->RestoreShaderObjects(CShaderDeviceMgrBase::ShaderInterfaceFactory);
+}
+
 bool CShaderDeviceDx11::DetermineHardwareCaps() {
   HardwareCaps_t &actual_caps = g_pHardwareConfig->ActualCapsForEdit();
 
   s1::win::com::com_ptr<IDXGIAdapter4> adapter{
       g_ShaderDeviceMgrDx11.GetAdapter(m_dxgi_adapter_index)};
+  if (!adapter) return false;
+
   s1::win::com::com_ptr<IDXGIOutput6> output{
       g_ShaderDeviceMgrDx11.GetAdapterOutput(m_dxgi_adapter_index)};
 
@@ -1570,12 +2538,11 @@ bool CShaderDeviceDx11::DetermineHardwareCaps() {
     return false;
   }
 
-  // See if the file tells us otherwise
-  g_ShaderDeviceMgrDx11.ReadDXSupportLevels(actual_caps);
-
-  // Read dxsupport.cfg which has config overrides for particular cards.
-  g_ShaderDeviceMgrDx11.ReadHardwareCaps(actual_caps,
-                                         actual_caps.m_nMaxDXSupportLevel);
+  // dimhotepus: dxsupport.cfg DX levels are for Direct3D 9 parts, ignore
+  // them.  Card specific caps overrides still apply.
+  g_ShaderDeviceMgrDx11.ReadHardwareCaps(actual_caps, kDxLevel);
+  actual_caps.m_nDXSupportLevel = kDxLevel;
+  actual_caps.m_nMaxDXSupportLevel = kDxLevel;
 
   // What's in "-shader" overrides dxsupport.cfg
   const char *override{CommandLine()->ParmValue("-shader")};

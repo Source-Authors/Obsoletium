@@ -165,6 +165,10 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   void UnbindVertexBuffer(ID3D11Buffer *pBuffer);
   void UnbindIndexBuffer(ID3D11Buffer *pBuffer);
 
+  // Device context state was changed outside of state tracking (present
+  // pass, swap chain resize).  Next commit re-applies all state.
+  void InvalidateDeviceState();
+
   void PrintfVA(char *fmt, va_list vargs) override {}
   void Printf(PRINTF_FORMAT_STRING const char *fmt, ...) override {}
   float Knob(char *knobname, float *setvalue = nullptr) override {
@@ -194,10 +198,8 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   bool SetMode(void *hwnd, unsigned nAdapter,
                const ShaderDeviceInfo_t &info) override;
 
-  void ChangeVideoMode(const ShaderDeviceInfo_t &) override {
-    // TODO: handle mode change.
-
-  }
+  // Queued, applied at the end of the next Present.
+  void ChangeVideoMode(const ShaderDeviceInfo_t &info) override;
 
   // Called when the dx support level has changed
   void DXSupportLevelChanged() override {}
@@ -678,9 +680,9 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
 
   virtual void SetModeChangeCallback(ModeChangeCallbackFunc_t func) {}
 
-  void ClearVertexAndPixelShaderRefCounts() override {}
+  void ClearVertexAndPixelShaderRefCounts() override;
 
-  void PurgeUnusedVertexAndPixelShaders() override {}
+  void PurgeUnusedVertexAndPixelShaders() override;
 
   // Binds a vertex texture to a particular texture stage in the vertex pipe
   void BindVertexTexture(VertexTextureSampler_t nStage,
@@ -747,7 +749,8 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
 
   void GetDXLevelDefaults(uint &max_dxlevel,
                           uint &recommended_dxlevel) override {
-    max_dxlevel = recommended_dxlevel = 90;
+    // DirectX 11.4.
+    max_dxlevel = recommended_dxlevel = 114;
   }
 
   void GetMaxToRender(IMesh *pMesh, bool bMaxUntilFlush, int *pMaxVerts,
@@ -871,6 +874,8 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   CMeshDx11 m_Mesh;
 
   bool m_bResettingRenderState : 1;
+  // Re-apply all state on next commit.
+  bool m_bForceStateCommit : 1;
   CFunctionCommit m_Commit;
   ShaderStateDx11_t m_DesiredState;
   ShaderStateDx11_t m_CurrentState;

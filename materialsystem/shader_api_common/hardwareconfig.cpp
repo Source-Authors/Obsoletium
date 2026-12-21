@@ -1134,6 +1134,13 @@ int CHardwareConfig::MaxTextureDepth() const
 
 int CHardwareConfig::GetDXSupportLevel() const
 {
+	// dimhotepus: DirectX 10+ shader APIs have no fallbacks to older DX levels,
+	// ignore config levels saved by Direct3D 9 shader API.
+	if ( m_Caps.m_nDXSupportLevel >= 100 )
+	{
+		return m_Caps.m_nDXSupportLevel;
+	}
+
 	const int shaderDxLevel = ShaderUtil()->GetConfig().dxSupportLevel;
 	if ( shaderDxLevel != 0 )
 	{

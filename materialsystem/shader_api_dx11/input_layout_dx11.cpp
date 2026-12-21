@@ -210,7 +210,7 @@ namespace s1::shaderapidx11 {
 
 // Gets the input layout associated with a vertex format.
 win::com::com_ptr<ID3D11InputLayout> CreateInputLayout(
-    VertexFormat_t format, ID3D11Device5 *device,
+    VertexFormat_t format, ID3D11Device *device,
     ID3D11ShaderReflection *reflection, const void *byte_code,
     size_t byte_code_size) {
   D3D11_INPUT_ELEMENT_DESC descs[32];

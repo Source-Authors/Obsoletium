@@ -6,6 +6,8 @@
 
 $macro SRCDIR		"..\.."
 $Macro OUTBINDIR	"$SRCDIR\..\game\bin"
+$Macro LIBBZSRCDIR		"$SRCDIR\thirdparty\bzip2"
+$Macro LIBBZOUTDIR		"$LIBBZSRCDIR"
 
 $Include "$SRCDIR\vpc_scripts\source_dll_base.vpc"
 
@@ -22,7 +24,7 @@ $Configuration
 
 	$Linker
 	{
-		$AdditionalDependencies			"$BASE d3d11.lib d3dcompiler.lib dxgi.lib Gdi32.lib" [$WINDOWS]
+		$AdditionalDependencies			"$BASE d3d11.lib d3dcompiler.lib dxgi.lib dxguid.lib Gdi32.lib" [$WINDOWS]
 	}
 }
 
@@ -42,6 +44,8 @@ $Project "shaderapidx11"
 		// DX11 related files
 		$File	"shader_device_dx11.cpp"		\
 				"shader_api_dx11.cpp"			\
+				"shader_manager_dx11.cpp"		\
+				"present_pass_dx11.cpp"			\
 				"mesh_dx11.cpp"					\
 				"input_layout_dx11.cpp"			\
 				"shader_shadow_dx11.cpp"
@@ -84,8 +88,11 @@ $Project "shaderapidx11"
 
 		// DX11 related files
 		$File	"input_layout_dx11.h"
+		$File	"com_ptr_release_dx11.h"
 		$File	"mesh_dx11.h"
+		$File	"present_pass_dx11.h"
 		$File	"shader_api_dx11.h"
+		$File	"shader_manager_dx11.h"
 		$File	"shader_api_dx11_global.h"
 		$File	"shader_device_dx11.h"
 		$File	"shader_shadow_dx11.h"
@@ -96,10 +103,23 @@ $Project "shaderapidx11"
 		// $File	"Recording.h"
 	}
 
+	$Folder	"Shader Files"
+	{
+		// Embedded into present_pass_dx11.cpp, keep in sync.
+		$File	"hlsl\present_pass.hlsl"
+		{
+			$Configuration
+			{
+				$ExcludedFromBuild	"Yes"
+			}
+		}
+	}
+
 	$Folder	"Link Libraries"
 	{
 		$Lib	bitmap
 		$Lib	mathlib
 		$Lib	tier2
+		$Libexternal	"$LIBBZOUTDIR/libbz2"
 	}
 }
