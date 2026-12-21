@@ -541,7 +541,7 @@ static ConVar	host_profile( "host_profile","0" );
 ConVar	host_limitlocal( "host_limitlocal", "0", 0, "Apply cl_cmdrate and cl_updaterate to loopback connection" );
 ConVar	host_framerate( "host_framerate","0", 0, "Set to lock per-frame time elapse." );
 // dimhotepus: Lock host_timescale min/max to prevent abuse.
-ConVar	host_timescale( "host_timescale","1.0", FCVAR_REPLICATED, "Prescale the clock by this amount.", true, 0.0001f, true, 1.2f );
+ConVar	host_timescale( "host_timescale","1.0", FCVAR_REPLICATED, "Prescale the clock by this amount.", true, 0.0001f, true, 10.0f );
 ConVar	host_speeds( "host_speeds","0", 0, "Show general system running times." );		// set for running times
 
 // dimhotepus: X360 only, dropped.
