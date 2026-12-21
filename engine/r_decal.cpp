@@ -549,8 +549,9 @@ static WorldDecalHandle_t DecalToHandle( decal_t *pDecal )
 // Init the decal pool
 void R_DecalInit( void )
 {
-	// dimhotepus: Use current r_decals value as upper bound instead of default one.
-	g_nMaxDecals = max( 64, r_decals.GetInt() );
+	// dimhotepus: Use max r_decals value as upper bound instead of default one.
+	float maxDecals = 64;
+	g_nMaxDecals = max( 64, r_decals.GetMax( maxDecals ) ? static_cast<int>( maxDecals ) : 64 );
 	Assert( g_DecalAllocator.Count() == 0 );
 	g_nDynamicDecals = 0;
 	g_nStaticDecals = 0;
