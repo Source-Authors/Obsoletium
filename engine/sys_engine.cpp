@@ -51,8 +51,10 @@ int Sys_InitGame( CreateInterfaceFn appSystemFactory,
 // dimhotepus: Reduce default no focus sleep time from 50 to 25 milliseconds.
 ConVar engine_no_focus_sleep( "engine_no_focus_sleep", "25", FCVAR_ARCHIVE, "How much time in milliseconds to sleep", true, 0, true, 1000.f );
 
+// dimhotepus: 300 -> 400 for max FPS.
 #define DEFAULT_FPS_MAX	400
-#define DEFAULT_FPS_MAX_S "400"
+constexpr inline char DEFAULT_FPS_MAX_S[] = V_STRINGIFY( DEFAULT_FPS_MAX );
+
 static int s_nDesiredFPSMax = DEFAULT_FPS_MAX;
 static bool s_bFPSMaxDrivenByPowerSavings = false;
 

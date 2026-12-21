@@ -44,6 +44,7 @@ class CEntityReadInfo;
 class CPureServerWhitelist;
 struct SoundInfo_t;
 
+// dimhotepus: 50 -> 98.
 #define DEFAULT_JPEG_QUALITY 98
 
 void CL_TakeJpeg( const char *name = NULL, int quality = DEFAULT_JPEG_QUALITY );
