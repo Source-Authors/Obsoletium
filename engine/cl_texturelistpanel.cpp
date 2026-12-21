@@ -543,17 +543,17 @@ template<intp bufferSize>
 static void FmtCommaNumber( char (&pchBuffer)[bufferSize], unsigned int uiNumber )
 {
 	pchBuffer[0] = '\0';
-	for ( unsigned int uiDivisor = 1024u * 1024 * 1024; uiDivisor > 0; uiDivisor /= 1024u )
+	for ( unsigned int uiDivisor = 1000u * 1000 * 1000; uiDivisor > 0; uiDivisor /= 1000u )
 	{
 		if ( uiNumber > uiDivisor )
 		{
-			unsigned int uiPrint = ( uiNumber / uiDivisor ) % 1024u;
+			unsigned int uiPrint = ( uiNumber / uiDivisor ) % 1000u;
 
 			intp bufferLen = V_strlen(pchBuffer);
 
 			V_snprintf( pchBuffer + bufferLen,
 				bufferSize - bufferLen,
-				( uiNumber / uiDivisor < 1024u ) ? "%u," : "%03u,", uiPrint );
+				( uiNumber / uiDivisor < 1000u ) ? "%u," : "%03u,", uiPrint );
 		}
 	}
 
@@ -1784,7 +1784,8 @@ void CRenderTextureEditor::Paint()
 
 	char chSizeBuf[20] = { 0 };
 	if ( iTxSize >= 0 )
-		FmtCommaNumber( chSizeBuf, iTxSize );
+		// dimhotepus: KB -> KiB.
+		FmtCommaNumber( chSizeBuf, iTxSize * 1000 / 1024 );
 	else
 		chSizeBuf[0] = '-';
 
@@ -2242,7 +2243,8 @@ fmtlenreduce:
 	char chSizeBuf[20] = {0};
 	if ( iTxSize >= 0 ) 
 	{
-		FmtCommaNumber( chSizeBuf,  iTxSize );
+		// dimhotepus: KB -> KiB.
+		FmtCommaNumber( chSizeBuf,  iTxSize * 1000 / 1024 );
 	}
 	else
 	{
