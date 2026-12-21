@@ -439,8 +439,8 @@ static void ReadMaterialSystemConfigFromRegistry( MaterialSystem_Config_t &confi
 
 	for ( auto *var : s_pRegistryConVars )
 	{
-		int nValue = ReadVideoConfigInt( var, -1 );
-		if ( nValue == -1 )
+		int nValue = ReadVideoConfigInt( var, std::numeric_limits<int>::min() );
+		if ( nValue == std::numeric_limits<int>::min() )
 			continue;
 		
 		nValue = OverrideVideoConfigFromCommandLine( var, nValue );
