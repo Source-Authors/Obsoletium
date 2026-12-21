@@ -1666,7 +1666,7 @@ void CShaderDeviceDx8::SetPresentParameters( void *hWnd, unsigned nAdapter, cons
 			continue;
 		}
 
-		// The reported value is the number of quality levels, so the highest valid index is count - 1.
+		// dimhotepus: The reported value is the number of quality levels, so the highest valid index is count - 1.
 		DWORD quality = levels > 0 ? levels - 1 : 0;
 
 		if ( resolveIntoSwapChain )
