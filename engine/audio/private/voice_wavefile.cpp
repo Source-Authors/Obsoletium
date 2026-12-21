@@ -82,11 +82,31 @@ bool ReadWaveFile(
 	if (errc) return false;
 
 	// DataSize
-	std::tie(nDataBytes, errc) = ReadDWord(f);
+	uint32_t dataBytes;
+	std::tie(dataBytes, errc) = ReadDWord(f);
 	if (errc) return false;
 
+	// dimhotepus: DataSize comes straight from the file header and was used as an int
+	// allocation size. Sizes >= 2 GiB turned negative (std::bad_array_new_length), and any
+	// size larger than the real file made us allocate up to 4 GiB for a corrupt header.
+	// Validate it against the actual file size first (size() keeps the file position).
+	int64_t fileSize;
+	std::tie(fileSize, errc) = f.size();
+	if (errc) return false;
+
+	// dimhotepus: Canonical WAVE header is 44 bytes, sample data starts right after it.
+	constexpr int64_t kDataOffset = 44;
+
+	if (dataBytes == 0 ||
+		dataBytes > static_cast<uint32_t>(std::numeric_limits<int>::max()) ||
+		static_cast<int64_t>(dataBytes) > fileSize - kDataOffset)
+	{
+		return false;
+	}
+
+	nDataBytes = static_cast<int>(dataBytes);
+
 	pData = new char[nDataBytes];
-	if (!pData)	return false;
 
 	// SampledData
 	size_t num;
