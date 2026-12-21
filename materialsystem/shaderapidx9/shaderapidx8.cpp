@@ -5065,7 +5065,7 @@ void CShaderAPIDx8::CommitFastClipPlane( )
 	DirectX::XMMATRIX viewToProjInv = DirectX::XMMatrixInverse( nullptr, viewToProj );
 	DirectX::XMMATRIX viewToProjInvTrans = DirectX::XMMatrixTranspose( viewToProjInv );
 
-	DirectX::XMVECTOR  plane = DirectX::XMPlaneNormalizeEst( m_DynamicState.m_FastClipPlane );
+	DirectX::XMVECTOR  plane = DirectX::XMPlaneNormalize( m_DynamicState.m_FastClipPlane );
 
 	// transform clip plane into view space
 	plane = DirectX::XMVector4Transform( plane, worldToViewInvTrans );
@@ -5092,15 +5092,16 @@ void CShaderAPIDx8::CommitFastClipPlane( )
 				DirectX::XMVectorGetW( plane ) );
 #endif
 
-		plane = DirectX::XMVector4NormalizeEst( plane );
+		plane = DirectX::XMVector4Normalize( plane );
 
 		//if ((fabs(clipPlane.z) > 0.01) && (fabs(clipPlane.w) > 0.01f))  
 		{
 			// put projection space clip plane in Z column
-			DirectX::XMVectorSetZ( m_CachedFastClipProjectionMatrix.r[0], DirectX::XMVectorGetX( plane ) );
-			DirectX::XMVectorSetZ( m_CachedFastClipProjectionMatrix.r[1], DirectX::XMVectorGetY( plane ) );
-			DirectX::XMVectorSetZ( m_CachedFastClipProjectionMatrix.r[2], DirectX::XMVectorGetZ( plane ) );
-			DirectX::XMVectorSetZ( m_CachedFastClipProjectionMatrix.r[3], DirectX::XMVectorGetW( plane ) );
+			auto &m = m_CachedFastClipProjectionMatrix;
+			m.r[0] = DirectX::XMVectorSetZ( m_CachedFastClipProjectionMatrix.r[0], DirectX::XMVectorGetX( plane ) );
+			m.r[1] = DirectX::XMVectorSetZ( m_CachedFastClipProjectionMatrix.r[1], DirectX::XMVectorGetY( plane ) );
+			m.r[2] = DirectX::XMVectorSetZ( m_CachedFastClipProjectionMatrix.r[2], DirectX::XMVectorGetZ( plane ) );
+			m.r[3] = DirectX::XMVectorSetZ( m_CachedFastClipProjectionMatrix.r[3], DirectX::XMVectorGetW( plane ) );
 		}
 	}
 #if (ALLOW_FOR_FASTCLIPDUMPS == 1)
@@ -9413,10 +9414,10 @@ void CShaderAPIDx8::PickMatrix( int x, int y, int width, int height )
 		// we need to translate (px, py) to the origin
 		// and scale so (pw,ph) -> (2, 2)
 		DirectX::XMMATRIX matrix = DirectX::XMMatrixIdentity();
-		DirectX::XMVectorSetX( matrix.r[0], 2.0f / pw );
-		DirectX::XMVectorSetY( matrix.r[1], 2.0f / ph );
-		DirectX::XMVectorSetX( matrix.r[3], -2.0f * px / pw );
-		DirectX::XMVectorSetY( matrix.r[3], -2.0f * py / ph );
+		matrix.r[0] = DirectX::XMVectorSetX( matrix.r[0], 2.0f / pw );
+		matrix.r[1] = DirectX::XMVectorSetY( matrix.r[1], 2.0f / ph );
+		matrix.r[3] = DirectX::XMVectorSetX( matrix.r[3], -2.0f * px / pw );
+		matrix.r[3] = DirectX::XMVectorSetY( matrix.r[3], -2.0f * py / ph );
 
 		m_pMatrixStack[m_CurrStack]->MultiplyMatrixLocal( matrix );
 		UpdateMatrixTransform();
