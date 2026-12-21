@@ -312,7 +312,8 @@ void R_DrawSkyBox( float zFar, int nDrawFlags /*= 0x3F*/  )
 		ConVarRef fov_desired("fov_desired");
 		Assert( fov_desired.IsValid() );
 
-		const float fovDegrees = fov_desired.GetFloat();
+		// dimhotepus: For old mods with no fov_desired fallback to 90.0.
+		const float fovDegrees = fov_desired.IsValid() ? fov_desired.GetFloat() : 90.0f;
 
 		// Normals are reversed so looking at face dots to 1.0, looking away from is -1.0
 		// Reject backfacing surfaces on the inside of the cube to avoid binding their texture
