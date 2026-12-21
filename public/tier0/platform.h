@@ -314,7 +314,7 @@ PLATFORM_INTERFACE Plat_MessageBoxButton Plat_MessageBox( IN_Z const char* title
 	public:												\
 		_classname &operator=( const _classname &src )	\
 		{												\
-			BitwiseCopy( &src, this, sizeof( _classname ) );	\
+			memcpy( static_cast< void * >( this ), &src, sizeof( _classname ) ); \
 			return *this;								\
 		}
 
