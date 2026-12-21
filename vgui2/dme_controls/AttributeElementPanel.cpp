@@ -84,7 +84,7 @@ void CAttributeElementPanel::Refresh()
 		char idstr[ 37 ];
 		if ( !UniqueIdToString( element->GetId(), idstr ) )
 		{
-			AssertMsg( "Unable to convert ID to string for '%s' element.", element->GetName() );
+			AssertMsg( false, "Unable to convert ID to string for '%s' element.", element->GetName() );
 			V_strcpy_safe( idstr, "N/A" );
 		}
 

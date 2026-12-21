@@ -1437,7 +1437,7 @@ void AnimationController::RunCmd_SetFont( PostedMessage_t &msg )
 	inputData->SetString(varName, g_ScriptSymbols.String(msg.variable2));
 	if (!panel->SetInfo(inputData))
 	{
-		AssertMsg("Unknown animation font variable '%s'.\n", varName);
+		AssertMsg(false, "Unknown animation font variable '%s'.", varName);
 	}
 }
 
@@ -1456,7 +1456,7 @@ void AnimationController::RunCmd_SetTexture( PostedMessage_t &msg )
 	inputData->SetString(varName, g_ScriptSymbols.String(msg.variable2));
 	if (!panel->SetInfo(inputData))
 	{
-		AssertMsg("Unknown animation texture variable '%s'.\n", varName);
+		AssertMsg(false, "Unknown animation texture variable '%s'.", varName);
 	}
 }
 
@@ -1475,7 +1475,7 @@ void AnimationController::RunCmd_SetString( PostedMessage_t &msg )
 	inputData->SetString(varName, g_ScriptSymbols.String(msg.variable2));
 	if (!panel->SetInfo(inputData))
 	{
-		AssertMsg("Unknown animation string variable '%s'.\n", varName);
+		AssertMsg(false, "Unknown animation string variable '%s'.", varName);
 	}
 }
 
@@ -1616,7 +1616,7 @@ AnimationController::Value_t AnimationController::GetValue(ActiveAnimation_t& an
 		}
 		else
 		{
-			AssertMsg("Unknown animation variable '%s'.\n", varName);
+			AssertMsg(false, "Unknown animation variable '%s'.", varName);
 		}
 	}
 	return val;
@@ -1705,7 +1705,7 @@ void AnimationController::SetValue(ActiveAnimation_t& anim, Panel *panel, UtlSym
 		}
 		if (!panel->SetInfo(inputData))
 		{
-			AssertMsg("Unknown animation variable '%s'.\n", varName);
+			AssertMsg(false, "Unknown animation variable '%s'.", varName);
 		}
 	}
 }

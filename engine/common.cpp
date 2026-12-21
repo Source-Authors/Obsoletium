@@ -194,7 +194,7 @@ skipwhite:
 				}
 				else
 				{
-					AssertMsg( "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
+					AssertMsg( false, "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
 					token[maxLen] = '\0';
 				}
 				return data;
@@ -206,7 +206,7 @@ skipwhite:
 			}
 			else
 			{
-				AssertMsg( "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
+				AssertMsg( false, "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
 				token[maxLen] = '\0';
 				return data;
 			}
@@ -226,7 +226,7 @@ skipwhite:
 		}
 		else
 		{
-			AssertMsg( "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
+			AssertMsg( false, "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
 			token[maxLen] = '\0';
 			return data;
 		}
@@ -242,7 +242,7 @@ skipwhite:
 		}
 		else
 		{
-			AssertMsg( "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
+			AssertMsg( false, "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
 			token[maxLen] = '\0';
 			return data;
 		}
@@ -259,7 +259,7 @@ skipwhite:
 	}
 	else
 	{
-		AssertMsg( "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
+		AssertMsg( false, "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
 		token[maxLen] = '\0';
 		return data;
 	}
@@ -340,7 +340,7 @@ const char *COM_ParseLine ( IN_Z const char *data, OUT_Z_CAP(tokenSize) char* to
 		}
 		else
 		{
-			AssertMsg( "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
+			AssertMsg( false, "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
 			token[maxLen] = '\0';
 			return data;
 		}
@@ -357,7 +357,7 @@ const char *COM_ParseLine ( IN_Z const char *data, OUT_Z_CAP(tokenSize) char* to
 	}
 	else
 	{
-		AssertMsg( "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
+		AssertMsg( false, "%s buffer token is truncated, %zu bytes is not enough.", data, tokenSize );
 		token[maxLen] = '\0';
 		return data;
 	}

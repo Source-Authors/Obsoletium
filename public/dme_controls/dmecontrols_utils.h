@@ -52,7 +52,7 @@ inline void AddStandardElementKeys( KeyValues *pKeyValues, CDmElement *pElement 
 		}
 		else
 		{
-			AssertMsg( "Unable to convert ID to string for '%s' element.", pElement->GetName() );
+			AssertMsg( false, "Unable to convert ID to string for '%s' element.", pElement->GetName() );
 
 			// dimhotepus: Send invalid ID when unable to convert real one.
 			UniqueId_t invalid;
