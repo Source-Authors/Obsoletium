@@ -1197,14 +1197,14 @@ void CMultiSource::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 { 
 	int i = 0;
 
-	// Find the entity in our list
-	while (i < m_iTotal)
-		if ( m_rgEntities[i++] == pCaller )
+	// dimhotepus: Find the entity in our list
+	for ( ; i < m_iTotal; ++i )
+		if ( m_rgEntities[i] == pCaller )
 			break;
 
 	// if we didn't find it, report error and leave
 	// dimhotepus: Exit when caller not found.
-	if (i >= m_iTotal)
+	if (i == m_iTotal)
 	{
 		Warning("MultiSrc: Used by non member %s.\n", pCaller->edict() ? pCaller->GetClassname() : "<logical entity>");
 		return;	
@@ -1212,8 +1212,8 @@ void CMultiSource::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 
 	// CONSIDER: a Use input to the multisource always toggles.  Could check useType for ON/OFF/TOGGLE
 	// dimhotepus: Ensure no buffer underflow.
-	if (i > 0)
-		m_rgTriggered[i-1] ^= 1;
+	if (i)
+		m_rgTriggered[i] ^= 1;
 
 	// 
 	if ( IsTriggered( pActivator ) )
