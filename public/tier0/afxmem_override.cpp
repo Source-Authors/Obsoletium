@@ -321,7 +321,7 @@ AFX_STATIC_DATA const _PNH _pfnUninitialized = (_PNH)-1;
 #endif
   }
 
-  throw new std::bad_alloc();
+  throw std::bad_alloc();
 }
 
 void __cdecl operator delete(void* p) {
@@ -371,7 +371,7 @@ void __cdecl operator delete[](void* p) { ::operator delete(p); }
 #endif
   }
 
-  throw new std::bad_alloc();
+  throw std::bad_alloc();
 #endif
 }
 
