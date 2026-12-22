@@ -2348,9 +2348,14 @@ CBoneCache *C_BaseAnimating::GetBoneCache( CStudioHdr *pStudioHdr )
 	CBoneCache *pcache = Studio_GetBoneCache( m_hitboxBoneCacheHandle );
 	if ( pcache )
 	{
-		// dimhotepus: Use default 0.1 jitter as server does and ensure (as server does) bone cache
+		// dimhotepus: Use 0.0 jitter (server does 0.1) and ensure (as server does) bone cache
 		// is not from future (due to prediction).
-		if ( pcache->IsValid( gpGlobals->curtime ) && pcache->m_timeValid <= gpGlobals->curtime )
+		//
+		// dimhotepus: The server only builds hitbox bones once per tick, so 0.1 s is fine there.
+		// The client builds them every frame, and they now feed TestHitboxes and ComputeHitboxSurroundingBox.
+		// As a result, client hitbox traces and hitbox-based bounds can use bones up to 100 ms old on moving models
+		// if we use 0.1 jitter like server.
+		if ( pcache->IsValid( gpGlobals->curtime, 0.0f ) && pcache->m_timeValid <= gpGlobals->curtime )
 		{
 			// in memory and still valid, use it!
 			return pcache;
