@@ -305,7 +305,19 @@ float3 BlendPixelFog( const float3 vShaderColor, float pixelFogFactor, const flo
 }
 
 
-#if ((defined(SHADER_MODEL_PS_2_B) || defined(SHADER_MODEL_PS_3_0)) && ( CONVERT_TO_SRGB != 0 ) )
+#if defined(SHADER_MODEL_PS_2_B) && !defined( SHADER_MODEL_SM5 ) && ( CONVERT_TO_SRGB != 0 ) && defined( SHADER_SRGB_OUTPUT_ALU )
+// dimhotepus: Opt-in for ps_2_b shaders whose dependent texture reads leave no room for the s15
+// gamma table lookup (fxc error X4018).  Only for shaders that always enable sRGB write: then
+// s15 holds exactly the SrgbLinearToGamma curve, which this computes with ALU instead.
+float3 SRGBOutput( const float3 vShaderColor )
+{
+	const float3 x = saturate( vShaderColor );
+	const float3 vLow = x * 12.92f;
+	const float3 vHigh = 1.055f * pow( x, 1.0f / 2.4f ) - 0.055f;
+	return ( x <= 0.0031308f ) ? vLow : vHigh;
+}
+
+#elif ((defined(SHADER_MODEL_PS_2_B) || defined(SHADER_MODEL_PS_3_0)) && ( CONVERT_TO_SRGB != 0 ) )
 sampler1D GammaTableSampler : register( s15 );
 
 float3 SRGBOutput( const float3 vShaderColor )

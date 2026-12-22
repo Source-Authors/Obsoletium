@@ -14,6 +14,9 @@
 
 // SKIP: ( $REFRACT || $CORECOLORTEXTURE ) && $CUBEMAP
 
+// dimhotepus: ps_2_b dependent read chain is too long for the s15 gamma table lookup (X4018).
+// This shader always enables sRGB write, so compute the same curve with ALU (see common_ps_fxc.h).
+#define SHADER_SRGB_OUTPUT_ALU 1
 #include "common_ps_fxc.h"
 
 sampler RefractSampler	: register( s2 );
