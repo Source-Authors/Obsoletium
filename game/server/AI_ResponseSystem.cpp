@@ -1738,27 +1738,21 @@ bool CResponseSystem::FindBestResponse( const AI_CriteriaSet& set, AI_Response& 
 			V_strcpy_safe( responseName, result.action->value );
 			responseType = result.action->GetType();
 			rp = result.group->rp;
-			
-			// dimhotepus: Init response only if response valid. Or leak criteria inside.
-			valid = true;
 		}
 
 		V_strcpy_safe( ruleName, m_Rules.GetElementName( bestRule ) );
 
-		// Disable the rule if it only allows for matching one time
 		if ( r.IsMatchOnce() )
 		{
 			r.Disable();
 		}
 		context = r.GetContext();
 		bcontexttoworld = r.IsApplyContextToWorld();
+
+		valid = true;
 	}
 
-	if ( valid )
-	{
-		// dimhotepus: Init response only if response valid. Or leak criteria inside.
-		response.Init( responseType, responseName, set, rp, ruleName, context, bcontexttoworld );
-	}
+	response.Init( responseType, responseName, set, rp, ruleName, context, bcontexttoworld );
 
 	if ( showResult && ( valid || showRules ) )
 	{

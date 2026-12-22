@@ -256,7 +256,7 @@ void AI_Response::Init( ResponseType_t type, const char *responseName, const AI_
 	V_strcpy_safe( m_szMatchingRule, ruleName ? ruleName : "NULL" );
 
 	// Copy underlying criteria
-	Assert( !m_pCriteria );
+	delete m_pCriteria;
 	m_pCriteria = new AI_CriteriaSet( criteria );
 
 	m_Params = responseparams;
