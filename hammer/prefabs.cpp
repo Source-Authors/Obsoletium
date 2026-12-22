@@ -708,7 +708,7 @@ int CPrefabLibraryRMF::Save(LPCTSTR pszFilename, BOOL bIndexOnly)
 		{
 			// change size of file first
 			int iHandle = _open(m_strOpenFileName, _O_BINARY | _O_WRONLY);
-			RunCodeAtScopeExit( iHandle != -1, _close( iHandle ));
+			RunCodeAtScopeExitOpt( iHandle != -1, _close( iHandle ));
 
 			// dimhotepus: Dump warning if size not changed.
 			if ( iHandle != -1 && _chsize(iHandle, m_dwDirOffset) != 0 )
