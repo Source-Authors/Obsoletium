@@ -261,14 +261,13 @@ void CTextWindow::ShowFile( const char *filename )
 
 		RunCodeAtScopeExit(g_pFullFileSystem->Close(f));
 
-		char buffer[2048];
+		char buffer[2048 + 1];
 
-		unsigned size = MIN( g_pFullFileSystem->Size( f ), static_cast<unsigned>( sizeof(buffer) ) ); // just allow 2KB
-
-		g_pFullFileSystem->Read( buffer, size, f );
+		const unsigned size = min( g_pFullFileSystem->Size( f ), static_cast<unsigned>( sizeof(buffer) - 1 ) ); // just allow 2KB
+		const int read = g_pFullFileSystem->Read( buffer, size, f );
 
 		// dimhotepus: Ensure zero termination.
-		buffer[size - 1]=0; //terminate string
+		buffer[max( read, 0 )] = '\0'; //terminate string
 
 		ShowText( buffer );
 	}
