@@ -690,6 +690,7 @@ void CBlockingFileIOPanel::Paint()
 	y += 2*( itemHeight + QuickPropScale( 2 ) );
 	DrawIOTime( x, y, w, itemHeight, FILESYSTEM_BLOCKING_ASYNCHRONOUS, "Asynchronous", Color( 0, 255, 0, 255 ) );
 
+	constexpr intp c = ssize( m_History );
 	for ( i = 0; i < c; ++i )
 	{
 		if ( m_History[ i ].m_flCurrent > m_History[ i ].m_flHistory )
