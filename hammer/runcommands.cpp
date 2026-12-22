@@ -391,9 +391,9 @@ bool RunCommands(CCommandArray& Commands, LPCTSTR pszOrigDocName, CWnd *parent, 
 	//  create two sets of buffers - one set with the long filename
 	//  and one set with the 8.3 format.
 
-	static char szDocLongPath[MAX_PATH] = {0}, szDocLongName[MAX_PATH] = {0}, 
-		szDocLongExt[MAX_PATH] = {0};
-	szDocLongPath[0] = szDocLongName[0] = szDocLongExt[0];
+	static char szDocLongPath[MAX_PATH], szDocLongName[MAX_PATH], 
+		szDocLongExt[MAX_PATH];
+	szDocLongPath[0] = szDocLongName[0] = szDocLongExt[0] = '\0';
 
 	char szDocShortPath[MAX_PATH] = {0}, szDocShortName[MAX_PATH] = {0}, 
 		szDocShortExt[MAX_PATH] = {0};
