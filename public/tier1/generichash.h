@@ -94,7 +94,8 @@ constexpr inline unsigned g_nRandomValues[256] =
 {
 	unsigned odd   = g_nRandomValues[((n >> 8) & 0xff)];
 
-	unsigned even  = g_nRandomValues[odd ^ (n >> 24)]; //-V519
+	// dimhotepus: Add unsigned to fix reads out of bounds for negative n.
+	unsigned even  = g_nRandomValues[odd ^ ((unsigned)n >> 24)]; //-V519
 	odd   = g_nRandomValues[even ^ ((n >> 16) & 0xff)];
 	even  = g_nRandomValues[odd ^ ((n >> 8) &  0xff)];
 	odd   = g_nRandomValues[even  ^ (n & 0xff)];
