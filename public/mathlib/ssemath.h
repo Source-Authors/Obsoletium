@@ -2059,17 +2059,20 @@ public:
 	/// normalize all 4 vectors in place. not mega-accurate (uses reciprocal approximation instruction)
 	FORCEINLINE void VectorNormalizeFast()
 	{
-		fltx4 mag_sq=(*this)*(*this);						// length^2
+		fltx4 mag_sq = (*this) * (*this);	// length^2
+		// dimhotepus: Avoid 1/0 only for (near-)zero vectors; zero vector stays zero (0 * huge = 0)
+		mag_sq = MaxSIMD( mag_sq, ReplicateX4( FLT_MIN ) );
 		// dimhotepus: Ensure no zero division.
-		(*this) *= ReciprocalSqrtEstSIMD( AddSIMD( Four_Epsilons, mag_sq ) );			// *(1.0/sqrt(length^2))
+		(*this) *= ReciprocalSqrtEstSIMD( mag_sq );		// *(1.0/sqrt(length^2))
 	}
 
 	/// normalize all 4 vectors in place.
 	FORCEINLINE void VectorNormalize()
 	{
-		fltx4 mag_sq=(*this)*(*this);						// length^2
-		// dimhotepus: Ensure no zero division.
-		(*this) *= ReciprocalSqrtSIMD( AddSIMD( Four_Epsilons, mag_sq ) );				// *(1.0/sqrt(length^2))
+		fltx4 mag_sq = (*this) * (*this);	// length^2
+		// dimhotepus: Avoid 1/0 only for (near-)zero vectors; zero vector stays zero (0 * huge = 0)
+		mag_sq = MaxSIMD( mag_sq, ReplicateX4( FLT_MIN ) );
+		(*this) *= ReciprocalSqrtSIMD( mag_sq );	// *(1.0/sqrt(length^2))
 	}
 
 	/// construct a FourVectors from 4 separate Vectors
