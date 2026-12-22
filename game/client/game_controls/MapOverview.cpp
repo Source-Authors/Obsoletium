@@ -873,7 +873,7 @@ void CMapOverview::SetMap(const char * levelname)
 	}
 	
 	// dimhotepus: Do not leak textures.
-	if ( m_nMapTextureID != 1 )
+	if ( m_nMapTextureID != -1 )
 	{
 		surface()->DestroyTextureID( m_nMapTextureID );
 	}
