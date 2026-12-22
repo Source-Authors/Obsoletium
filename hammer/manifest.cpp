@@ -1440,9 +1440,9 @@ void CManifest::CheckFileStatus( void )
 	// dimhotepus: No Perforce.
 	// P4File_t	FileInfo;
 	// 
-	// m_bReadOnly = !g_pFullFileSystem->IsFileWritable( GetPathName() );
-	// m_bCheckedOut = false;
-	// m_bIsVersionControlled = false;
+	m_bReadOnly = !g_pFullFileSystem->IsFileWritable( GetPathName() );
+	m_bCheckedOut = false;
+	m_bIsVersionControlled = false;
 	// if ( p4 != NULL && p4->GetFileInfo( GetPathName(), &FileInfo ) == true )
 	// {
 	// 	m_bIsVersionControlled = true;
@@ -1452,14 +1452,14 @@ void CManifest::CheckFileStatus( void )
 	// 	}
 	// }
 	// 
-	// for( intp i = 0; i < GetNumMaps(); i++ )
-	// {
-	// 	CManifestMap	*pManifestMap = GetMap( i );
-	// 
-	// 	pManifestMap->m_bReadOnly = !g_pFullFileSystem->IsFileWritable( pManifestMap->m_AbsoluteMapFileName );
-	// 	pManifestMap->m_bCheckedOut = false;
-	// 	pManifestMap->m_bIsVersionControlled = false;
-	// 
+	for( intp i = 0; i < GetNumMaps(); i++ )
+	{
+	 	CManifestMap	*pManifestMap = GetMap( i );
+	 
+	 	pManifestMap->m_bReadOnly = !g_pFullFileSystem->IsFileWritable( pManifestMap->m_AbsoluteMapFileName );
+	 	pManifestMap->m_bCheckedOut = false;
+	 	pManifestMap->m_bIsVersionControlled = false;
+	 
 	// 	if ( p4 != NULL && p4->GetFileInfo( pManifestMap->m_AbsoluteMapFileName, &FileInfo ) == true )
 	// 	{
 	// 		pManifestMap->m_bIsVersionControlled = true;
@@ -1468,7 +1468,7 @@ void CManifest::CheckFileStatus( void )
 	// 			pManifestMap->m_bCheckedOut = true;
 	// 		}
 	// 	}
-	// }
+	}
 }
 
 
