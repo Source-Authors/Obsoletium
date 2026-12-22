@@ -1,3 +1,6 @@
+// dimhotepus: Direct3D 9 runs the SM3 version on SM3 hardware, mirror it in SM5.
+#define SHADER_MODEL_SM5_COMPAT_30 1
+
 #include "common_vs_fxc.h"
 
 

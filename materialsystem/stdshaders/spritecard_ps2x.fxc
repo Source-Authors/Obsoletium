@@ -1,4 +1,4 @@
-// STATIC: "CONVERT_TO_SRGB"		"0..1"	[ps20b][= g_pHardwareConfig->NeedsShaderSRGBConversion()] [PC]
+// STATIC: "CONVERT_TO_SRGB"		"0..1"	[ps20b] [ps50][= g_pHardwareConfig->NeedsShaderSRGBConversion()] [PC]
 // STATIC: "CONVERT_TO_SRGB"		"0..0"	[= 0] [XBOX]
 // STATIC: "DUALSEQUENCE"			"0..1"
 // STATIC: "SEQUENCE_BLEND_MODE"	"0..2"
@@ -9,7 +9,7 @@
 // STATIC: "COLORRAMP"				"0..1"
 // STATIC: "ANIMBLEND"				"0..1"
 // STATIC: "ADDSELF"				"0..1"
-// STATIC: "DEPTHBLEND"				"0..1"	[ps20b]
+// STATIC: "DEPTHBLEND"				"0..1"	[ps20b] [ps50]
 
 #define COMBINE_MODE_AVERAGE							0
 #define COMBINE_MODE_USE_FIRST_AS_ALPHA_MASK_ON_SECOND	1

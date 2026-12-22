@@ -8,9 +8,17 @@
 #include "BaseVSShader.h"
 #include "refract_dx9_helper.h"
 #include "convar.h"
+#ifdef STDSHADER_DX11
+#include "refract_vs50.inc"
+#else
 #include "Refract_vs20.inc"
+#endif
 #include "Refract_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "refract_ps50.inc"
+#else
 #include "Refract_ps20b.inc"
+#endif
 #include "cpp_shader_constant_register_map.h"
 
 #define MAXBLUR 1
@@ -176,16 +184,28 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 
 		pShaderShadow->VertexShaderVertexFormat( flags, nTexCoordCount, NULL, userDataSize );
 		
+#ifdef STDSHADER_DX11
+		DECLARE_STATIC_VERTEX_SHADER( refract_vs50 );
+#else
 		DECLARE_STATIC_VERTEX_SHADER( refract_vs20 );
+#endif
 		SET_STATIC_VERTEX_SHADER_COMBO( MODEL,  bIsModel );
 		SET_STATIC_VERTEX_SHADER_COMBO( COLORMODULATE, bColorModulate );
+#ifdef STDSHADER_DX11
+		SET_STATIC_VERTEX_SHADER( refract_vs50 );
+#else
 		SET_STATIC_VERTEX_SHADER( refract_vs20 );
+#endif
 
 		// We have to do this in the shader on R500 or Leopard
 		bool bShaderSRGBConvert = IsOSX() && ( g_pHardwareConfig->FakeSRGBWrite() || !g_pHardwareConfig->CanDoSRGBReadFromRTs() );
 		if ( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // always send OpenGL down the ps2b path
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_PIXEL_SHADER( refract_ps50 );
+#else
 			DECLARE_STATIC_PIXEL_SHADER( refract_ps20b );
+#endif
 			SET_STATIC_PIXEL_SHADER_COMBO( BLUR,  blurAmount );
 			SET_STATIC_PIXEL_SHADER_COMBO( FADEOUTONSILHOUETTE,  bFadeOutOnSilhouette );
 			SET_STATIC_PIXEL_SHADER_COMBO( CUBEMAP,  bHasEnvmap );
@@ -195,7 +215,11 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 			SET_STATIC_PIXEL_SHADER_COMBO( SECONDARY_NORMAL, bSecondaryNormal );
 			SET_STATIC_PIXEL_SHADER_COMBO( NORMAL_DECODE_MODE, (int) NORMAL_DECODE_NONE );
 			SET_STATIC_PIXEL_SHADER_COMBO( SHADER_SRGB_READ, bShaderSRGBConvert );
+#ifdef STDSHADER_DX11
+			SET_STATIC_PIXEL_SHADER( refract_ps50 );
+#else
 			SET_STATIC_PIXEL_SHADER( refract_ps20b );
+#endif
 		}
 		else
 		{
@@ -249,17 +273,33 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 			pShader->BindTexture( SHADER_SAMPLER5, info.m_nRefractTintTexture, info.m_nRefractTintTextureFrame );
 		}
 
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_VERTEX_SHADER( refract_vs50 );
+#else
 		DECLARE_DYNAMIC_VERTEX_SHADER( refract_vs20 );
+#endif
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING,  pShaderAPI->GetCurrentNumBones() > 0 );
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+		SET_DYNAMIC_VERTEX_SHADER( refract_vs50 );
+#else
 		SET_DYNAMIC_VERTEX_SHADER( refract_vs20 );
+#endif
 
 		if ( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // always send Posix down the ps2b path
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( refract_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( refract_ps20b );
+#endif
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bWriteZ && bFullyOpaque && pShaderAPI->ShouldWriteDepthToDestAlpha() );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_PIXEL_SHADER( refract_ps50 );
+#else
 			SET_DYNAMIC_PIXEL_SHADER( refract_ps20b );
+#endif
 		}
 		else
 		{

@@ -9,9 +9,17 @@
 #include "eyes_flashlight_vs11.inc"
 #include "eyes_flashlight_ps11.inc"
 
+#ifdef STDSHADER_DX11
+#include "eye_refract_vs50.inc"
+#else
 #include "eye_refract_vs20.inc"
+#endif
 #include "eye_refract_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "eye_refract_ps50.inc"
+#else
 #include "eye_refract_ps20b.inc"
+#endif
 
 #ifndef _X360
 #include "eye_refract_vs30.inc"
@@ -145,25 +153,41 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 		if ( !g_pHardwareConfig->HasFastVertexTextures() )
 #endif
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( eye_refract_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( eye_refract_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( HALFLAMBERT, IS_FLAG_SET( MATERIAL_VAR_HALFLAMBERT ) );
 			SET_STATIC_VERTEX_SHADER_COMBO( INTRO, bIntro ? 1 : 0 );
 			SET_STATIC_VERTEX_SHADER_COMBO( FLASHLIGHT, bDrawFlashlightAdditivePass ? 1 : 0 );
 			SET_STATIC_VERTEX_SHADER_COMBO( LIGHTWARPTEXTURE, bDiffuseWarp ? 1 : 0 );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( eye_refract_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( eye_refract_vs20 );
+#endif
 
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
 				bool bSphereTexKillCombo = IS_PARAM_DEFINED( info.m_nSphereTexKillCombo ) ? ( params[info.m_nSphereTexKillCombo]->GetIntValue() ? true : false ) : ( kDefaultSphereTexKillCombo ? true : false );
 				bool bRayTraceSphere = IS_PARAM_DEFINED( info.m_nRaytraceSphere ) ? ( params[info.m_nRaytraceSphere]->GetIntValue() ? true : false ) : ( kDefaultRaytraceSphere ? true : false );
 
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( eye_refract_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( eye_refract_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( SPHERETEXKILLCOMBO, bSphereTexKillCombo ? 1 : 0 );
 				SET_STATIC_PIXEL_SHADER_COMBO( RAYTRACESPHERE, bRayTraceSphere ? 1 : 0 );
 				SET_STATIC_PIXEL_SHADER_COMBO( FLASHLIGHT, bDrawFlashlightAdditivePass ? 1 : 0 );
 				SET_STATIC_PIXEL_SHADER_COMBO( LIGHTWARPTEXTURE, bDiffuseWarp ? 1 : 0 );
 				SET_STATIC_PIXEL_SHADER_COMBO( FLASHLIGHTDEPTHFILTERMODE, nShadowFilterMode );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( eye_refract_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( eye_refract_ps20b );
+#endif
 
 				if ( bDrawFlashlightAdditivePass == true )
 				{
@@ -284,14 +308,22 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 		if ( !g_pHardwareConfig->HasFastVertexTextures() )
 #endif
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( eye_refract_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( eye_refract_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DYNAMIC_LIGHT, lightState.HasDynamicLight() );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( STATIC_LIGHT, lightState.m_bStaticLightVertex ? 1 : 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( NUM_LIGHTS, lightState.m_nNumLights );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( eye_refract_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( eye_refract_vs20 );
+#endif
 		}
 #ifndef _X360
 		else
@@ -361,10 +393,18 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 		{
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( eye_refract_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( eye_refract_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( NUM_LIGHTS, lightState.m_nNumLights );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( FLASHLIGHTSHADOWS, bFlashlightShadows );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( eye_refract_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( eye_refract_ps20b );
+#endif
 			}
 			else // ps.2.0
 			{

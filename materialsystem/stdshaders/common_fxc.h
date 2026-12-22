@@ -8,6 +8,8 @@
 #ifndef COMMON_FXC_H_
 #define COMMON_FXC_H_
 
+// dimhotepus: Must be first, defines shader model macros for SM5 builds.
+#include "common_fxc_sm5_compat.h"
 #include "common_pragmas.h"
 #include "common_hlsl_cpp_consts.h"
 

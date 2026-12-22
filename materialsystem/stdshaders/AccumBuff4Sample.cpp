@@ -7,9 +7,17 @@
 
 #include "BaseVSShader.h"
 #include "common_hlsl_cpp_consts.h"
+#ifdef STDSHADER_DX11
+#include "screenspaceeffect_vs50.inc"
+#else
 #include "screenspaceeffect_vs20.inc"
+#endif
 #include "accumbuff4sample_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "accumbuff4sample_ps50.inc"
+#else
 #include "accumbuff4sample_ps20b.inc"
+#endif
 #include "convar.h"
 
 BEGIN_VS_SHADER_FLAGS( accumbuff4sample, "Help for AccumBuff4Sample", SHADER_NOT_EDITABLE )
@@ -71,13 +79,23 @@ BEGIN_VS_SHADER_FLAGS( accumbuff4sample, "Help for AccumBuff4Sample", SHADER_NOT
 			pShaderShadow->EnableSRGBRead( SHADER_SAMPLER3, bForceSRGBReadAndWrite );
 			pShaderShadow->EnableSRGBWrite( bForceSRGBReadAndWrite );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 			
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( accumbuff4sample_ps50 );
+				SET_STATIC_PIXEL_SHADER( accumbuff4sample_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( accumbuff4sample_ps20b );
 				SET_STATIC_PIXEL_SHADER( accumbuff4sample_ps20b );
+#endif
 			}
 			else
 			{
@@ -95,13 +113,23 @@ BEGIN_VS_SHADER_FLAGS( accumbuff4sample, "Help for AccumBuff4Sample", SHADER_NOT
 
 			SetPixelShaderConstant( 0, WEIGHTS );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( accumbuff4sample_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( accumbuff4sample_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( accumbuff4sample_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( accumbuff4sample_ps20b );
+#endif
 			}
 			else
 			{

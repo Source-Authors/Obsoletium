@@ -90,9 +90,17 @@
 #include "convar.h"
 
 // Auto generated inc files
+#ifdef STDSHADER_DX11
+#include "emissive_scroll_blended_pass_vs50.inc"
+#else
 #include "emissive_scroll_blended_pass_vs20.inc"
+#endif
 #include "emissive_scroll_blended_pass_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "emissive_scroll_blended_pass_ps50.inc"
+#else
 #include "emissive_scroll_blended_pass_ps20b.inc"
+#endif
 
 #ifndef _X360
 #include "emissive_scroll_blended_pass_vs30.inc"
@@ -148,14 +156,24 @@ void DrawEmissiveScrollBlendedPass( CBaseVSShader *pShader, IMaterialVar** param
 #endif
 		{
 			// Vertex Shader
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( emissive_scroll_blended_pass_vs50 );
+			SET_STATIC_VERTEX_SHADER( emissive_scroll_blended_pass_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( emissive_scroll_blended_pass_vs20 );
 			SET_STATIC_VERTEX_SHADER( emissive_scroll_blended_pass_vs20 );
+#endif
 
 			// Pixel Shader
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( emissive_scroll_blended_pass_ps50 );
+				SET_STATIC_PIXEL_SHADER( emissive_scroll_blended_pass_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( emissive_scroll_blended_pass_ps20b );
 				SET_STATIC_PIXEL_SHADER( emissive_scroll_blended_pass_ps20b );
+#endif
 			}
 			else
 			{
@@ -200,10 +218,18 @@ void DrawEmissiveScrollBlendedPass( CBaseVSShader *pShader, IMaterialVar** param
 #endif
 		{
 			// Set Vertex Shader Combos
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( emissive_scroll_blended_pass_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( emissive_scroll_blended_pass_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( emissive_scroll_blended_pass_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( emissive_scroll_blended_pass_vs20 );
+#endif
 
 			// Set Vertex Shader Constants 
 			// None?
@@ -211,8 +237,13 @@ void DrawEmissiveScrollBlendedPass( CBaseVSShader *pShader, IMaterialVar** param
 			// Set Pixel Shader Combos
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( emissive_scroll_blended_pass_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( emissive_scroll_blended_pass_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( emissive_scroll_blended_pass_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( emissive_scroll_blended_pass_ps20b );
+#endif
 			}
 			else
 			{

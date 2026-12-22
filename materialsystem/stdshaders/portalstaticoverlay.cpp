@@ -7,9 +7,17 @@
 
 #include "BaseVSShader.h"
 #include "convar.h"
+#ifdef STDSHADER_DX11
+#include "portalstaticoverlay_vs50.inc"
+#else
 #include "portalstaticoverlay_vs20.inc"
+#endif
 #include "portalstaticoverlay_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "portalstaticoverlay_ps50.inc"
+#else
 #include "portalstaticoverlay_ps20b.inc"
+#endif
 #include "cpp_shader_constant_register_map.h"
 
 BEGIN_VS_SHADER( PortalStaticOverlay, 
@@ -115,19 +123,35 @@ SHADER_DRAW
 		}
 		pShaderShadow->VertexShaderVertexFormat( fmt, 1, 0, userDataSize );
 
+#ifdef STDSHADER_DX11
+		DECLARE_STATIC_VERTEX_SHADER( portalstaticoverlay_vs50 );
+#else
 		DECLARE_STATIC_VERTEX_SHADER( portalstaticoverlay_vs20 );
+#endif
 		SET_STATIC_VERTEX_SHADER_COMBO( MODEL,  bIsModel );
+#ifdef STDSHADER_DX11
+		SET_STATIC_VERTEX_SHADER( portalstaticoverlay_vs50 );
+#else
 		SET_STATIC_VERTEX_SHADER( portalstaticoverlay_vs20 );
+#endif
 
 		// Avoid setting a pixel shader when only doing depth/stencil operations, as recommended by PIX
 		if( bColorWrites || bAlphaMaskTexture || g_pHardwareConfig->PlatformRequiresNonNullPixelShaders() )
 		{
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( portalstaticoverlay_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( portalstaticoverlay_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( HASALPHAMASK, bAlphaMaskTexture );
 				SET_STATIC_PIXEL_SHADER_COMBO( HASSTATICTEXTURE, bStaticBlendTexture );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( portalstaticoverlay_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( portalstaticoverlay_ps20b );
+#endif
 			}
 			else
 			{
@@ -166,19 +190,35 @@ SHADER_DRAW
 		vEyePos_SpecExponent[3] = 0.0f;
 		pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
 
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_VERTEX_SHADER( portalstaticoverlay_vs50 );
+#else
 		DECLARE_DYNAMIC_VERTEX_SHADER( portalstaticoverlay_vs20 );
+#endif
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
+#ifdef STDSHADER_DX11
+		SET_DYNAMIC_VERTEX_SHADER( portalstaticoverlay_vs50 );
+#else
 		SET_DYNAMIC_VERTEX_SHADER( portalstaticoverlay_vs20 );
+#endif
 
 		// Avoid setting a pixel shader when only doing depth/stencil operations, as recommended by PIX
 		if( bColorWrites || bAlphaMaskTexture || g_pHardwareConfig->PlatformRequiresNonNullPixelShaders() )
 		{
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( portalstaticoverlay_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( portalstaticoverlay_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( HDRENABLED, IsHDREnabled() );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( portalstaticoverlay_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( portalstaticoverlay_ps20b );
+#endif
 			}
 			else
 			{

@@ -15,12 +15,25 @@
 
 #ifdef STDSHADER_DX9_DLL_EXPORT
 
+#ifdef STDSHADER_DX11
+#include "eyes_vs50.inc"
+#else
 #include "eyes_vs20.inc"
+#endif
 #include "eyes_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "eyes_ps50.inc"
+#include "eyes_flashlight_vs50.inc"
+#else
 #include "eyes_ps20b.inc"
 #include "eyes_flashlight_vs20.inc"
+#endif
 #include "eyes_flashlight_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "eyes_flashlight_ps50.inc"
+#else
 #include "eyes_flashlight_ps20b.inc"
+#endif
 
 #ifndef _X360
 #include "eyes_vs30.inc"
@@ -138,14 +151,27 @@ static void DrawFlashlight( bool bDX9, CBaseVSShader *pShader,  [[maybe_unused]]
 			if ( !g_pHardwareConfig->HasFastVertexTextures() )
 #endif
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( eyes_flashlight_vs50 );
+				SET_STATIC_VERTEX_SHADER( eyes_flashlight_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( eyes_flashlight_vs20 );
 				SET_STATIC_VERTEX_SHADER( eyes_flashlight_vs20 );
+#endif
 
 				if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_STATIC_PIXEL_SHADER( eyes_flashlight_ps50 );
+#else
 					DECLARE_STATIC_PIXEL_SHADER( eyes_flashlight_ps20b );
+#endif
 					SET_STATIC_PIXEL_SHADER_COMBO( FLASHLIGHTDEPTHFILTERMODE, nShadowFilterMode );
+#ifdef STDSHADER_DX11
+					SET_STATIC_PIXEL_SHADER( eyes_flashlight_ps50 );
+#else
 					SET_STATIC_PIXEL_SHADER( eyes_flashlight_ps20b );
+#endif
 				}
 				else
 				{
@@ -221,11 +247,19 @@ static void DrawFlashlight( bool bDX9, CBaseVSShader *pShader,  [[maybe_unused]]
 			if ( !g_pHardwareConfig->HasFastVertexTextures() )
 #endif
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_VERTEX_SHADER( eyes_flashlight_vs50 );
+#else
 				DECLARE_DYNAMIC_VERTEX_SHADER( eyes_flashlight_vs20 );
+#endif
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_VERTEX_SHADER( eyes_flashlight_vs50 );
+#else
 				SET_DYNAMIC_VERTEX_SHADER( eyes_flashlight_vs20 );
+#endif
 			}
 #ifndef _X360
 			else
@@ -268,10 +302,18 @@ static void DrawFlashlight( bool bDX9, CBaseVSShader *pShader,  [[maybe_unused]]
 			{
 				if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_PIXEL_SHADER( eyes_flashlight_ps50 );
+#else
 					DECLARE_DYNAMIC_PIXEL_SHADER( eyes_flashlight_ps20b );
+#endif
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( FLASHLIGHTSHADOWS, flashlightState.m_bEnableShadows && ( pFlashlightDepthTexture != NULL ) );
+#ifdef STDSHADER_DX11
+					SET_DYNAMIC_PIXEL_SHADER( eyes_flashlight_ps50 );
+#else
 					SET_DYNAMIC_PIXEL_SHADER( eyes_flashlight_ps20b );
+#endif
 
 					SetDepthFlashlightParams( pShader, pShaderAPI, worldToTexture, flashlightState );
 				}
@@ -344,16 +386,29 @@ static void DrawUsingVertexShader( bool bDX9, CBaseVSShader *pShader, IMaterialV
 			{
 				bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
 
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( eyes_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( eyes_vs20 );
+#endif
 				SET_STATIC_VERTEX_SHADER_COMBO( HALFLAMBERT, IS_FLAG_SET( MATERIAL_VAR_HALFLAMBERT ) );
 				SET_STATIC_VERTEX_SHADER_COMBO( INTRO, params[info.m_nIntro]->GetIntValue() ? 1 : 0 );
 				SET_STATIC_VERTEX_SHADER_COMBO( USE_STATIC_CONTROL_FLOW, bUseStaticControlFlow );
+#ifdef STDSHADER_DX11
+				SET_STATIC_VERTEX_SHADER( eyes_vs50 );
+#else
 				SET_STATIC_VERTEX_SHADER( eyes_vs20 );
+#endif
 
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_STATIC_PIXEL_SHADER( eyes_ps50 );
+					SET_STATIC_PIXEL_SHADER( eyes_ps50 );
+#else
 					DECLARE_STATIC_PIXEL_SHADER( eyes_ps20b );
 					SET_STATIC_PIXEL_SHADER( eyes_ps20b );
+#endif
 				}
 				else
 				{
@@ -418,14 +473,22 @@ static void DrawUsingVertexShader( bool bDX9, CBaseVSShader *pShader, IMaterialV
 			{
 				bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
 
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_VERTEX_SHADER( eyes_vs50 );
+#else
 				DECLARE_DYNAMIC_VERTEX_SHADER( eyes_vs20 );
+#endif
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( DYNAMIC_LIGHT, lightState.HasDynamicLight() );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( STATIC_LIGHT,  lightState.m_bStaticLightVertex  ? 1 : 0 );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( NUM_LIGHTS, bUseStaticControlFlow ? 0 : lightState.m_nNumLights );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_VERTEX_SHADER( eyes_vs50 );
+#else
 				SET_DYNAMIC_VERTEX_SHADER( eyes_vs20 );
+#endif
 			}
 #ifndef _X360
 			else
@@ -470,10 +533,18 @@ static void DrawUsingVertexShader( bool bDX9, CBaseVSShader *pShader, IMaterialV
 			{
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_PIXEL_SHADER( eyes_ps50 );
+#else
 					DECLARE_DYNAMIC_PIXEL_SHADER( eyes_ps20b );
+#endif
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, pShaderAPI->ShouldWriteDepthToDestAlpha() );
+#ifdef STDSHADER_DX11
+					SET_DYNAMIC_PIXEL_SHADER( eyes_ps50 );
+#else
 					SET_DYNAMIC_PIXEL_SHADER( eyes_ps20b );
+#endif
 				}
 				else
 				{

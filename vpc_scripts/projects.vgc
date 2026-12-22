@@ -947,6 +947,11 @@ $Project "stdshader_dx9"
 	"materialsystem\stdshaders\stdshader_dx9.vpc" [$WINDOWS||$POSIX]
 }
 
+$Project "stdshader_dx11"
+{
+	"materialsystem\stdshaders\stdshader_dx11.vpc" [$WINDOWS||$POSIX]
+}
+
 $Project "SteamBackup"
 {
 	"SteamBackup\SteamBackup.vpc" [$WINDOWS]

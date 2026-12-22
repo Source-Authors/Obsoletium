@@ -11,8 +11,13 @@
 #include "vr_distort_texture_ps20.inc"
 #include "vr_distort_texture_ps20b.inc"
 #include "vr_distort_texture_vs20.inc"
+#ifdef STDSHADER_DX11
+#include "vr_distort_texture_ps50.inc"
+#include "vr_distort_texture_vs50.inc"
+#else
 #include "vr_distort_texture_ps30.inc"
 #include "vr_distort_texture_vs30.inc"
+#endif
 
 #include "../materialsystem_global.h"
 
@@ -156,11 +161,21 @@ BEGIN_VS_SHADER( vr_distort_texture, "Help for warp" )
 			}
 			else
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( vr_distort_texture_vs50 );
+				SET_STATIC_VERTEX_SHADER( vr_distort_texture_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( vr_distort_texture_vs30 );
 				SET_STATIC_VERTEX_SHADER( vr_distort_texture_vs30 );
+#endif
 
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( vr_distort_texture_ps50 );
+				SET_STATIC_PIXEL_SHADER( vr_distort_texture_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( vr_distort_texture_ps30 );
 				SET_STATIC_PIXEL_SHADER( vr_distort_texture_ps30 );
+#endif
 			}
 		}
 
@@ -194,12 +209,25 @@ BEGIN_VS_SHADER( vr_distort_texture, "Help for warp" )
 			}
 			else
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_VERTEX_SHADER( vr_distort_texture_vs50 );
+				SET_DYNAMIC_VERTEX_SHADER( vr_distort_texture_vs50 );
+#else
 				DECLARE_DYNAMIC_VERTEX_SHADER( vr_distort_texture_vs30 );
 				SET_DYNAMIC_VERTEX_SHADER( vr_distort_texture_vs30 );
+#endif
 
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( vr_distort_texture_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( vr_distort_texture_ps30 );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( CMBO_USERENDERTARGET, useRenderTarget );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( vr_distort_texture_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( vr_distort_texture_ps30 );
+#endif
 			}
 
 			DynamicCmdsOut.End();

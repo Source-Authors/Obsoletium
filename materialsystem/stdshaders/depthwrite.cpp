@@ -9,8 +9,13 @@
 #include "BaseVSShader.h"
 
 #include "depthwrite_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "depthwrite_ps50.inc"
+#include "depthwrite_vs50.inc"
+#else
 #include "depthwrite_ps20b.inc"
 #include "depthwrite_vs20.inc"
+#endif
 
 #if !defined( _X360 )
 #include "depthwrite_ps30.inc"
@@ -76,10 +81,18 @@ BEGIN_VS_SHADER_FLAGS( DepthWrite, "Help for Depth Write", SHADER_NOT_EDITABLE )
 			if ( !g_pHardwareConfig->HasFastVertexTextures() )
 #endif
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( depthwrite_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( depthwrite_vs20 );
+#endif
 				SET_STATIC_VERTEX_SHADER_COMBO( ONLY_PROJECT_POSITION, !bAlphaClip && IsX360() && !nColorDepth ); //360 needs to know if it *shouldn't* output texture coordinates to avoid shader patches
 				SET_STATIC_VERTEX_SHADER_COMBO( COLOR_DEPTH, nColorDepth );
+#ifdef STDSHADER_DX11
+				SET_STATIC_VERTEX_SHADER( depthwrite_vs50 );
+#else
 				SET_STATIC_VERTEX_SHADER( depthwrite_vs20 );
+#endif
 				
 				if ( bAlphaClip || g_pHardwareConfig->PlatformRequiresNonNullPixelShaders() || nColorDepth )
 				{
@@ -91,9 +104,17 @@ BEGIN_VS_SHADER_FLAGS( DepthWrite, "Help for Depth Write", SHADER_NOT_EDITABLE )
 
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_STATIC_PIXEL_SHADER( depthwrite_ps50 );
+#else
 						DECLARE_STATIC_PIXEL_SHADER( depthwrite_ps20b );
+#endif
 						SET_STATIC_PIXEL_SHADER_COMBO( COLOR_DEPTH, nColorDepth );
+#ifdef STDSHADER_DX11
+						SET_STATIC_PIXEL_SHADER( depthwrite_ps50 );
+#else
 						SET_STATIC_PIXEL_SHADER( depthwrite_ps20b );
+#endif
 					}
 					else
 					{
@@ -129,7 +150,11 @@ BEGIN_VS_SHADER_FLAGS( DepthWrite, "Help for Depth Write", SHADER_NOT_EDITABLE )
 			if ( !g_pHardwareConfig->HasFastVertexTextures() )
 #endif
 			{
+#ifdef STDSHADER_DX11
+				depthwrite_vs50_Dynamic_Index vshIndex;
+#else
 				depthwrite_vs20_Dynamic_Index vshIndex;
+#endif
 				vshIndex.SetSKINNING( pShaderAPI->GetCurrentNumBones() > 0 );
 				vshIndex.SetCOMPRESSED_VERTS( (int)vertexCompression );
 				pShaderAPI->SetVertexShaderIndex( vshIndex.GetIndex() );
@@ -149,9 +174,17 @@ BEGIN_VS_SHADER_FLAGS( DepthWrite, "Help for Depth Write", SHADER_NOT_EDITABLE )
 
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_PIXEL_SHADER( depthwrite_ps50 );
+#else
 					DECLARE_DYNAMIC_PIXEL_SHADER( depthwrite_ps20b );
+#endif
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( ALPHACLIP, bAlphaClip );
+#ifdef STDSHADER_DX11
+					SET_DYNAMIC_PIXEL_SHADER( depthwrite_ps50 );
+#else
 					SET_DYNAMIC_PIXEL_SHADER( depthwrite_ps20b );
+#endif
 				}
 				else
 				{

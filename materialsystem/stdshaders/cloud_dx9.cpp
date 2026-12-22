@@ -5,8 +5,13 @@
 //===============================================================================
 
 #include "BaseVSShader.h"
+#ifdef STDSHADER_DX11
+#include "cloud_vs50.inc"
+#include "cloud_ps50.inc"
+#else
 #include "cloud_vs20.inc"
 #include "cloud_ps20.inc"
+#endif
 
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -64,11 +69,21 @@ BEGIN_VS_SHADER( Cloud_dx9, "Help for Cloud" )
 
 			pShaderShadow->VertexShaderVertexFormat( VERTEX_POSITION, 2, 0, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( cloud_vs50 );
+			SET_STATIC_VERTEX_SHADER( cloud_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( cloud_vs20 );
 			SET_STATIC_VERTEX_SHADER( cloud_vs20 );
+#endif
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_PIXEL_SHADER( cloud_ps50 );
+			SET_STATIC_PIXEL_SHADER( cloud_ps50 );
+#else
 			DECLARE_STATIC_PIXEL_SHADER( cloud_ps20 );
 			SET_STATIC_PIXEL_SHADER( cloud_ps20 );
+#endif
 
 			DefaultFog();
 		}
@@ -82,11 +97,21 @@ BEGIN_VS_SHADER( Cloud_dx9, "Help for Cloud" )
 			SetVertexShaderTextureScaledTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, BASETEXTURETRANSFORM, CLOUDSCALE );
 			SetVertexShaderTextureScale( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, MASKSCALE );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( cloud_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( cloud_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( cloud_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( cloud_vs20 );
+#endif
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( cloud_ps50 );
+			SET_DYNAMIC_PIXEL_SHADER( cloud_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( cloud_ps20 );
 			SET_DYNAMIC_PIXEL_SHADER( cloud_ps20 );
+#endif
 		}
 
 		Draw();

@@ -5,9 +5,17 @@
 //===========================================================================//
 
 #include "BaseVSShader.h"
+#ifdef STDSHADER_DX11
+#include "blurfilter_vs50.inc"
+#else
 #include "BlurFilter_vs20.inc"
+#endif
 #include "BlurFilter_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "blurfilter_ps50.inc"
+#else
 #include "BlurFilter_ps20b.inc"
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -58,16 +66,29 @@ BEGIN_VS_SHADER_FLAGS( BlurFilterY, "Help for BlurFilterY", SHADER_NOT_EDITABLE 
 			pShaderShadow->EnableSRGBWrite( bForceSRGBReadAndWrite );
 
 			// Pre-cache shaders
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( blurfilter_vs50 );
+			SET_STATIC_VERTEX_SHADER( blurfilter_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( blurfilter_vs20 );
 			SET_STATIC_VERTEX_SHADER( blurfilter_vs20 );
+#endif
 			
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( blurfilter_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( blurfilter_ps20b );
+#endif
 #ifndef _X360
 				SET_STATIC_PIXEL_SHADER_COMBO( APPROX_SRGB_ADAPTER, bForceSRGBReadAndWrite );
 #endif
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( blurfilter_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( blurfilter_ps20b );
+#endif
 			}
 			else
 			{
@@ -118,13 +139,24 @@ BEGIN_VS_SHADER_FLAGS( BlurFilterY, "Help for BlurFilterY", SHADER_NOT_EDITABLE 
 			
 			pShaderAPI->SetPixelShaderConstant( 3, v, 1 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( blurfilter_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( blurfilter_vs50 );
+#else
+			// Valve original: the ps20 dynamic index is used for the VS (both are 0).
 			DECLARE_DYNAMIC_VERTEX_SHADER( blurfilter_ps20 );
 			SET_DYNAMIC_VERTEX_SHADER( blurfilter_ps20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( blurfilter_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( blurfilter_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( blurfilter_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( blurfilter_ps20b );
+#endif
 			}
 			else
 			{

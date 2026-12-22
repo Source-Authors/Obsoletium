@@ -8,9 +8,17 @@
 
 #include "shaderlib/cshader.h"
 #include "convar.h"
+#ifdef STDSHADER_DX11
+#include "debugdrawdepth_vs50.inc"
+#else
 #include "debugdrawdepth_vs20.inc"
+#endif
 #include "debugdrawdepth_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "debugdrawdepth_ps50.inc"
+#else
 #include "debugdrawdepth_ps20b.inc"
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -52,13 +60,23 @@ BEGIN_SHADER_FLAGS( DebugDepth, "Help for DebugDepth", SHADER_NOT_EDITABLE )
 			int userDataSize = 0;
 			pShaderShadow->VertexShaderVertexFormat( flags, nTexCoordCount, NULL, userDataSize );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( debugdrawdepth_vs50 );
+			SET_STATIC_VERTEX_SHADER( debugdrawdepth_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( debugdrawdepth_vs20 );
 			SET_STATIC_VERTEX_SHADER( debugdrawdepth_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( debugdrawdepth_ps50 );
+				SET_STATIC_PIXEL_SHADER( debugdrawdepth_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( debugdrawdepth_ps20b );
 				SET_STATIC_PIXEL_SHADER( debugdrawdepth_ps20b );
+#endif
 			}
 			else
 			{
@@ -68,10 +86,18 @@ BEGIN_SHADER_FLAGS( DebugDepth, "Help for DebugDepth", SHADER_NOT_EDITABLE )
 		}
 		DYNAMIC_STATE
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( debugdrawdepth_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( debugdrawdepth_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING,  s_pShaderAPI->GetCurrentNumBones() > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( debugdrawdepth_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( debugdrawdepth_vs20 );
+#endif
 
 			Vector4D vecZFilter( 0, 0, 0, 1 );
 			int nDepthMode = mat_debugdepthmode.GetInt();

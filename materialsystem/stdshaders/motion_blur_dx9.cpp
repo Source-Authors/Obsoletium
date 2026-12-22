@@ -6,9 +6,17 @@
 //===========================================================================//
 
 #include "BaseVSShader.h"
+#ifdef STDSHADER_DX11
+#include "motion_blur_vs50.inc"
+#else
 #include "motion_blur_vs20.inc"
+#endif
 #include "motion_blur_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "motion_blur_ps50.inc"
+#else
 #include "motion_blur_ps20b.inc"
+#endif
 #include "convar.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -58,13 +66,23 @@ BEGIN_VS_SHADER_FLAGS( MotionBlur_dx9, "Motion Blur", SHADER_NOT_EDITABLE )
 			pShaderShadow->EnableSRGBRead( SHADER_SAMPLER0, bForceSRGBReadsAndWrites );
 			pShaderShadow->EnableSRGBWrite( bForceSRGBReadsAndWrites );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( motion_blur_vs50 );
+			SET_STATIC_VERTEX_SHADER( motion_blur_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( motion_blur_vs20 );
 			SET_STATIC_VERTEX_SHADER( motion_blur_vs20 );
+#endif
 
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( motion_blur_ps50 );
+				SET_STATIC_PIXEL_SHADER( motion_blur_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( motion_blur_ps20b );
 				SET_STATIC_PIXEL_SHADER( motion_blur_ps20b );
+#endif
 			}
 			else
 			{
@@ -78,8 +96,13 @@ BEGIN_VS_SHADER_FLAGS( MotionBlur_dx9, "Motion Blur", SHADER_NOT_EDITABLE )
 
 		DYNAMIC_STATE
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( motion_blur_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( motion_blur_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( motion_blur_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( motion_blur_vs20 );
+#endif
 
 			// Bind textures
 			BindTexture( SHADER_SAMPLER0, BASETEXTURE );
@@ -115,9 +138,17 @@ BEGIN_VS_SHADER_FLAGS( MotionBlur_dx9, "Motion Blur", SHADER_NOT_EDITABLE )
 
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( motion_blur_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( motion_blur_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( QUALITY, nQuality );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( motion_blur_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( motion_blur_ps20b );
+#endif
 			}
 			else
 			{

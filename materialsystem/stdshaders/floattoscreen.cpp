@@ -7,9 +7,17 @@
 
 #include "BaseVSShader.h"
 
+#ifdef STDSHADER_DX11
+#include "screenspaceeffect_vs50.inc"
+#else
 #include "screenspaceeffect_vs20.inc"
+#endif
 #include "floattoscreen_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "floattoscreen_ps50.inc"
+#else
 #include "floattoscreen_ps20b.inc"
+#endif
 #include "convar.h"
 
 BEGIN_VS_SHADER_FLAGS( floattoscreen, "Help for floattoscreen", SHADER_NOT_EDITABLE )
@@ -48,8 +56,13 @@ BEGIN_VS_SHADER_FLAGS( floattoscreen, "Help for floattoscreen", SHADER_NOT_EDITA
 			pShaderShadow->EnableSRGBWrite( true );
 
 			// Pre-cache shaders
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 
 //			DECLARE_STATIC_PIXEL_SHADER( floattoscreen_ps20 );
 //			SET_STATIC_PIXEL_SHADER( floattoscreen_ps20 );
@@ -81,8 +94,13 @@ BEGIN_VS_SHADER_FLAGS( floattoscreen, "Help for floattoscreen", SHADER_NOT_EDITA
 		DYNAMIC_STATE
 		{
 			BindTexture( SHADER_SAMPLER0, FBTEXTURE, -1 );
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 
 //			DECLARE_DYNAMIC_PIXEL_SHADER( floattoscreen_ps20 );
 //			SET_DYNAMIC_PIXEL_SHADER( floattoscreen_ps20 );

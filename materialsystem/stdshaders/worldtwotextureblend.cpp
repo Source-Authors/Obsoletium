@@ -10,9 +10,17 @@
 
 #include "convar.h"
 
+#ifdef STDSHADER_DX11
+#include "lightmappedgeneric_vs50.inc"
+#else
 #include "lightmappedgeneric_vs20.inc"
+#endif
 #include "WorldTwoTextureBlend_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "worldtwotextureblend_ps50.inc"
+#else
 #include "WorldTwoTextureBlend_ps20b.inc"
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -246,7 +254,11 @@ END_SHADER_PARAMS
 
 			pShaderShadow->EnableSRGBWrite( true );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( lightmappedgeneric_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( lightmappedgeneric_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( ENVMAP_MASK,  false );
 			SET_STATIC_VERTEX_SHADER_COMBO( BUMPMASK,  false );
 			SET_STATIC_VERTEX_SHADER_COMBO( TANGENTSPACE,  hasFlashlight );
@@ -259,11 +271,19 @@ END_SHADER_PARAMS
 #ifdef _X360
 			SET_STATIC_VERTEX_SHADER_COMBO( FLASHLIGHT, hasFlashlight );
 #endif
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( lightmappedgeneric_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( lightmappedgeneric_vs20 );
+#endif
 
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( worldtwotextureblend_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( worldtwotextureblend_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( DETAILTEXTURE,  hasDetailTexture );
 				SET_STATIC_PIXEL_SHADER_COMBO( BUMPMAP,  hasBump );
 				SET_STATIC_PIXEL_SHADER_COMBO( DIFFUSEBUMPMAP,  hasDiffuseBumpmap );
@@ -273,7 +293,11 @@ END_SHADER_PARAMS
 				SET_STATIC_PIXEL_SHADER_COMBO( FLASHLIGHT,  hasFlashlight );
 				SET_STATIC_PIXEL_SHADER_COMBO( SEAMLESS,  bSeamlessMapping );
 				SET_STATIC_PIXEL_SHADER_COMBO( FLASHLIGHTDEPTHFILTERMODE, nShadowFilterMode );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( worldtwotextureblend_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( worldtwotextureblend_ps20b );
+#endif
 			}
 			else
 			{
@@ -387,12 +411,20 @@ END_SHADER_PARAMS
 			}
 
 			MaterialFogMode_t fogType = pShaderAPI->GetSceneFogMode();
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG,  fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( FASTPATH,  bVertexShaderFastPath );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO(
 				LIGHTING_PREVIEW, pShaderAPI->GetIntRenderingParameter(INT_RENDERPARM_ENABLE_FIXED_LIGHTING)!=0);
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_vs20 );
+#endif
 
 			bool bWriteDepthToAlpha;
 			bool bWriteWaterFogToAlpha;
@@ -412,14 +444,22 @@ END_SHADER_PARAMS
 
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( worldtwotextureblend_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( worldtwotextureblend_ps20b );
+#endif
 
 				// Don't write fog to alpha if we're using translucency
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITEWATERFOGTODESTALPHA, bWriteWaterFogToAlpha );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bWriteDepthToAlpha );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( FLASHLIGHTSHADOWS, bFlashlightShadows );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( worldtwotextureblend_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( worldtwotextureblend_ps20b );
+#endif
 			}
 			else
 			{

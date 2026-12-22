@@ -9,8 +9,13 @@
 #include "BaseVSShader.h"
 
 #include "debugmrttexture_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "debugmrttexture_ps50.inc"
+#include "debugmrttexture_vs50.inc"
+#else
 #include "debugmrttexture_ps20b.inc"
 #include "debugmrttexture_vs20.inc"
+#endif
 
 BEGIN_VS_SHADER_FLAGS( DebugMRTTexture, "Help for DebugMRTTexture", SHADER_NOT_EDITABLE )
 
@@ -43,14 +48,27 @@ BEGIN_VS_SHADER_FLAGS( DebugMRTTexture, "Help for DebugMRTTexture", SHADER_NOT_E
 			pShaderShadow->EnableTexture( SHADER_SAMPLER0, true );
 			pShaderShadow->EnableTexture( SHADER_SAMPLER1, true );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( debugmrttexture_vs50 );
+			SET_STATIC_VERTEX_SHADER( debugmrttexture_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( debugmrttexture_vs20 );
 			SET_STATIC_VERTEX_SHADER( debugmrttexture_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( debugmrttexture_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( debugmrttexture_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( MRTINDEX,  params[MRTINDEX]->GetIntValue() );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( debugmrttexture_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( debugmrttexture_ps20b );
+#endif
 			}
 			else
 			{
@@ -66,13 +84,23 @@ BEGIN_VS_SHADER_FLAGS( DebugMRTTexture, "Help for DebugMRTTexture", SHADER_NOT_E
 		{
 			BindTexture( SHADER_SAMPLER0, BASETEXTURE, FRAME );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( debugmrttexture_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( debugmrttexture_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( debugmrttexture_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( debugmrttexture_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( debugmrttexture_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( debugmrttexture_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( debugmrttexture_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( debugmrttexture_ps20b );
+#endif
 			}
 			else
 			{

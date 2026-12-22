@@ -6,9 +6,17 @@
 //=============================================================================//
 
 #include "BaseVSShader.h"
+#ifdef STDSHADER_DX11
+#include "portal_vs50.inc"
+#else
 #include "portal_vs20.inc"
+#endif
 #include "portal_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "portal_ps50.inc"
+#else
 #include "portal_ps20b.inc"
+#endif
 #include "convar.h"
 #include "cpp_shader_constant_register_map.h"
 
@@ -161,18 +169,34 @@ BEGIN_VS_SHADER( Portal_DX90,
 			if( bStaticBlendTexture && bAlphaMaskTexture )
 				pShaderShadow->EnableTexture( SHADER_SAMPLER2, true );
 			
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( portal_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( portal_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( HASALPHAMASK, bAlphaMaskTexture );
 			SET_STATIC_VERTEX_SHADER_COMBO( HASSTATICTEXTURE, bStaticBlendTexture );
 			SET_STATIC_VERTEX_SHADER_COMBO( USEALTERNATEVIEW, (params[USEALTERNATEVIEWMATRIX]->GetIntValue() != 0) );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( portal_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( portal_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( portal_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( portal_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( HASALPHAMASK, bAlphaMaskTexture );
 				SET_STATIC_PIXEL_SHADER_COMBO( HASSTATICTEXTURE, bStaticBlendTexture );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( portal_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( portal_ps20b );
+#endif
 			}
 			else
 			{
@@ -231,18 +255,34 @@ BEGIN_VS_SHADER( Portal_DX90,
 				pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, matFinal.Base(), 4 );
 			}
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( portal_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( portal_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( ADDSTATIC, bHasStatic );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( portal_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( portal_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( portal_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( portal_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( ADDSTATIC, bHasStatic );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( HDRENABLED, IsHDREnabled() );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( portal_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( portal_ps20b );
+#endif
 			}
 			else
 			{

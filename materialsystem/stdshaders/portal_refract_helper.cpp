@@ -5,9 +5,17 @@
 #include "convar.h"
 
 // Auto generated inc files
+#ifdef STDSHADER_DX11
+#include "portal_refract_vs50.inc"
+#else
 #include "portal_refract_vs20.inc"
+#endif
 #include "portal_refract_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "portal_refract_ps50.inc"
+#else
 #include "portal_refract_ps20b.inc"
+#endif
 
 void InitParamsPortalRefract( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, PortalRefractVars_t &info )
 {
@@ -67,9 +75,17 @@ void DrawPortalRefract( CBaseVSShader *pShader, IMaterialVar** params,
 		pShaderShadow->VertexShaderVertexFormat( VERTEX_POSITION | VERTEX_NORMAL, 1, NULL, 4 );
 
 		// Vertex Shader
+#ifdef STDSHADER_DX11
+		DECLARE_STATIC_VERTEX_SHADER( portal_refract_vs50 );
+#else
 		DECLARE_STATIC_VERTEX_SHADER( portal_refract_vs20 );
+#endif
 		SET_STATIC_VERTEX_SHADER_COMBO( STAGE, nStage );
+#ifdef STDSHADER_DX11
+		SET_STATIC_VERTEX_SHADER( portal_refract_vs50 );
+#else
 		SET_STATIC_VERTEX_SHADER( portal_refract_vs20 );
+#endif
 
 		// On Leopard / 10.5.8, we can't do an sRGB read from a render target, so we must fake it in shader code
 		bool bShaderSRGBRead = IsOSX() && !g_pHardwareConfig->CanDoSRGBReadFromRTs();
@@ -77,10 +93,18 @@ void DrawPortalRefract( CBaseVSShader *pShader, IMaterialVar** params,
 		// Pixel Shader
 		if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // Always send OpenGL / Posix down this path
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_PIXEL_SHADER( portal_refract_ps50 );
+#else
 			DECLARE_STATIC_PIXEL_SHADER( portal_refract_ps20b );
+#endif
 			SET_STATIC_PIXEL_SHADER_COMBO( STAGE, nStage );
 			SET_STATIC_PIXEL_SHADER_COMBO( SHADER_SRGB_READ, bShaderSRGBRead ? 1 : 0 );
+#ifdef STDSHADER_DX11
+			SET_STATIC_PIXEL_SHADER( portal_refract_ps50 );
+#else
 			SET_STATIC_PIXEL_SHADER( portal_refract_ps20b );
+#endif
 		}
 		else
 		{
@@ -118,8 +142,13 @@ void DrawPortalRefract( CBaseVSShader *pShader, IMaterialVar** params,
 	DYNAMIC_STATE
 	{
 		// Set Vertex Shader Combos
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_VERTEX_SHADER( portal_refract_vs50 );
+		SET_DYNAMIC_VERTEX_SHADER( portal_refract_vs50 );
+#else
 		DECLARE_DYNAMIC_VERTEX_SHADER( portal_refract_vs20 );
 		SET_DYNAMIC_VERTEX_SHADER( portal_refract_vs20 );
+#endif
 
 		// Set Vertex Shader Constants 
 		if ( IS_PARAM_DEFINED( info.m_nTextureTransform ) )
@@ -137,9 +166,17 @@ void DrawPortalRefract( CBaseVSShader *pShader, IMaterialVar** params,
 		// Set Pixel Shader Combos
 		if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // Always send OpenGL / Posix down this path
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( portal_refract_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( portal_refract_ps20b );
+#endif
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_PIXEL_SHADER( portal_refract_ps50 );
+#else
 			SET_DYNAMIC_PIXEL_SHADER( portal_refract_ps20b );
+#endif
 		}
 		else
 		{

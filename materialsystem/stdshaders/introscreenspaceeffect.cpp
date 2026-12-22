@@ -7,9 +7,17 @@
 
 #include "BaseVSShader.h"
 
+#ifdef STDSHADER_DX11
+#include "screenspaceeffect_vs50.inc"
+#else
 #include "screenspaceeffect_vs20.inc"
+#endif
 #include "IntroScreenSpaceEffect_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "introscreenspaceeffect_ps50.inc"
+#else
 #include "IntroScreenSpaceEffect_ps20b.inc"
+#endif
 
 BEGIN_VS_SHADER_FLAGS( IntroScreenSpaceEffect, "Help for IntroScreenSpaceEffect", SHADER_NOT_EDITABLE )
 	BEGIN_SHADER_PARAMS
@@ -59,14 +67,27 @@ BEGIN_VS_SHADER_FLAGS( IntroScreenSpaceEffect, "Help for IntroScreenSpaceEffect"
 
 			pShaderShadow->VertexShaderVertexFormat( VERTEX_POSITION, 1, 0, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 			
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // GL always goes the ps2b way for this shader, even on "ps20" parts
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( introscreenspaceeffect_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( introscreenspaceeffect_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( LINEAR_TO_SRGB, bNeedsSRGBAdapter );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( introscreenspaceeffect_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( introscreenspaceeffect_ps20b );
+#endif
 			}
 			else
 			{
@@ -81,14 +102,27 @@ BEGIN_VS_SHADER_FLAGS( IntroScreenSpaceEffect, "Help for IntroScreenSpaceEffect"
 		{
 			pShaderAPI->BindStandardTexture( SHADER_SAMPLER0, TEXTURE_FRAME_BUFFER_FULL_TEXTURE_0 );
 			pShaderAPI->BindStandardTexture( SHADER_SAMPLER1, TEXTURE_FRAME_BUFFER_FULL_TEXTURE_1 );
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // Posix always goes the ps2b way for this shader, even on "ps20" parts
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( introscreenspaceeffect_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( introscreenspaceeffect_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( MODE, params[MODE]->GetIntValue() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( introscreenspaceeffect_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( introscreenspaceeffect_ps20b );
+#endif
 			}
 			else
 			{

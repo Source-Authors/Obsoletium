@@ -8,9 +8,17 @@
 
 #include "BaseVSShader.h"
 #include "vertexlitgeneric_dx9_helper.h"
+#ifdef STDSHADER_DX11
+#include "vortwarp_vs50.inc"
+#else
 #include "vortwarp_vs20.inc"
+#endif
 #include "vortwarp_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "vortwarp_ps50.inc"
+#else
 #include "vortwarp_ps20b.inc"
+#endif
 #include "convar.h"
 
 #ifndef _X360
@@ -191,14 +199,26 @@ void DrawVortWarp_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 		{
 			bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( vortwarp_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( vortwarp_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( HALFLAMBERT, bHalfLambert);
 			SET_STATIC_VERTEX_SHADER_COMBO( USE_STATIC_CONTROL_FLOW, bUseStaticControlFlow );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( vortwarp_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( vortwarp_vs20 );
+#endif
 			
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( vortwarp_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( vortwarp_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE,  hasBaseTexture );
 				SET_STATIC_PIXEL_SHADER_COMBO( CUBEMAP,  hasEnvmap );
 				SET_STATIC_PIXEL_SHADER_COMBO( DIFFUSELIGHTING,  !params[info.m_nUnlit]->GetIntValue() );
@@ -206,7 +226,11 @@ void DrawVortWarp_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 				SET_STATIC_PIXEL_SHADER_COMBO( HALFLAMBERT,  bHalfLambert);
 				SET_STATIC_PIXEL_SHADER_COMBO( FLASHLIGHT,  hasFlashlight );
 				SET_STATIC_PIXEL_SHADER_COMBO( TRANSLUCENT, blendType == BT_BLEND );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( vortwarp_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( vortwarp_ps20b );
+#endif
 			}
 			else
 			{
@@ -328,16 +352,28 @@ void DrawVortWarp_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 		{
 			bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( vortwarp_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( vortwarp_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG,  fogIndex );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING,  numBones > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( NUM_LIGHTS, bUseStaticControlFlow ? 0 : lightState.m_nNumLights );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( vortwarp_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( vortwarp_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( vortwarp_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( vortwarp_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( NUM_LIGHTS, lightState.m_nNumLights );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( AMBIENT_LIGHT, lightState.m_bAmbientLight ? 1 : 0 );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITEWATERFOGTODESTALPHA,  fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z &&
@@ -347,7 +383,11 @@ void DrawVortWarp_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 		//		float selfIllumTint = params[info.m_nSelfIllumTint]->GetFloatValue();
 		//		DevMsg( 1, "warpParam: %f %f\n", warpParam, selfIllumTint );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( WARPINGIN, warpParam > 0.0f && warpParam < 1.0f );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( vortwarp_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( vortwarp_ps20b );
+#endif
 			}
 			else
 			{

@@ -11,8 +11,13 @@
 #include "commandbuilder.h"
 #include "convar.h"
 #include "lightmappedgeneric_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "lightmappedgeneric_vs50.inc"
+#include "lightmappedgeneric_ps50.inc"
+#else
 #include "lightmappedgeneric_vs20.inc"
 #include "lightmappedgeneric_ps20b.inc"
+#endif
 
 #include "tier0/memdbgon.h"
 
@@ -531,7 +536,11 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 				bool bMaskedBlending=( (info.m_nMaskedBlending != -1) &&
 									   (params[info.m_nMaskedBlending]->GetIntValue() != 0) );
 
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( lightmappedgeneric_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( lightmappedgeneric_vs20 );
+#endif
 				SET_STATIC_VERTEX_SHADER_COMBO( ENVMAP_MASK,  hasEnvmapMask );
 				SET_STATIC_VERTEX_SHADER_COMBO( TANGENTSPACE,  params[info.m_nEnvmap]->IsTexture() );
 				SET_STATIC_VERTEX_SHADER_COMBO( BUMPMAP,  hasBump );
@@ -546,11 +555,19 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 #ifdef _X360
 				SET_STATIC_VERTEX_SHADER_COMBO( FLASHLIGHT, hasFlashlight);
 #endif
+#ifdef STDSHADER_DX11
+				SET_STATIC_VERTEX_SHADER( lightmappedgeneric_vs50 );
+#else
 				SET_STATIC_VERTEX_SHADER( lightmappedgeneric_vs20 );
+#endif
 
 				if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_STATIC_PIXEL_SHADER( lightmappedgeneric_ps50 );
+#else
 					DECLARE_STATIC_PIXEL_SHADER( lightmappedgeneric_ps20b );
+#endif
 					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE2, hasBaseTexture2 );
 					SET_STATIC_PIXEL_SHADER_COMBO( DETAILTEXTURE, hasDetailTexture );
 					SET_STATIC_PIXEL_SHADER_COMBO( BUMPMAP,  bumpmap_variant );
@@ -577,7 +594,11 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 #ifdef _X360
 					SET_STATIC_PIXEL_SHADER_COMBO( FLASHLIGHT, hasFlashlight);
 #endif
+#ifdef STDSHADER_DX11
+					SET_STATIC_PIXEL_SHADER( lightmappedgeneric_ps50 );
+#else
 					SET_STATIC_PIXEL_SHADER( lightmappedgeneric_ps20b );
+#endif
 				}
 				else
 				{
@@ -888,14 +909,22 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 		}
 
 		MaterialFogMode_t fogType = pShaderAPI->GetSceneFogMode();
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_vs50 );
+#else
 		DECLARE_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_vs20 );
+#endif
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG,  fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( FASTPATH,  bVertexShaderFastPath );
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( 
 			LIGHTING_PREVIEW, 
 			(nFixedLightingMode)?1:0
 			);
+#ifdef STDSHADER_DX11
+		SET_DYNAMIC_VERTEX_SHADER_CMD( DynamicCmdsOut, lightmappedgeneric_vs50 );
+#else
 		SET_DYNAMIC_VERTEX_SHADER_CMD( DynamicCmdsOut, lightmappedgeneric_vs20 );
+#endif
 
 		bool bPixelShaderFastPath = pContextData->m_bPixelShaderFastPath;
 		if( nFixedLightingMode !=0 )
@@ -920,7 +949,11 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 		float envmapContrast = params[info.m_nEnvmapContrast]->GetFloatValue();
 		if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( lightmappedgeneric_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( lightmappedgeneric_ps20b );
+#endif
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( FASTPATH,  bPixelShaderFastPath || pContextData->m_bPixelShaderForceFastPathBecauseOutline );
  			SET_DYNAMIC_PIXEL_SHADER_COMBO( FASTPATHENVMAPCONTRAST,  bPixelShaderFastPath && envmapContrast == 1.0f );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
@@ -930,7 +963,11 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITEWATERFOGTODESTALPHA, bWriteWaterFogToAlpha );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( LIGHTING_PREVIEW, nFixedLightingMode );
 			
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_PIXEL_SHADER_CMD( DynamicCmdsOut, lightmappedgeneric_ps50 );
+#else
 			SET_DYNAMIC_PIXEL_SHADER_CMD( DynamicCmdsOut, lightmappedgeneric_ps20b );
+#endif
 		}
 		else
 		{

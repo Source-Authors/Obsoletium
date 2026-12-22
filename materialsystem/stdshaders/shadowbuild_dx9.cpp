@@ -9,9 +9,17 @@
 #include "BaseVSShader.h"
 #include "mathlib/vmatrix.h"
 
+#ifdef STDSHADER_DX11
+#include "unlitgeneric_vs50.inc"
+#else
 #include "unlitgeneric_vs20.inc"
+#endif
 #include "shadowbuildtexture_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "shadowbuildtexture_ps50.inc"
+#else
 #include "shadowbuildtexture_ps20b.inc"
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -72,14 +80,27 @@ BEGIN_VS_SHADER_FLAGS( ShadowBuild_DX9, "Help for ShadowBuild", SHADER_NOT_EDITA
 			unsigned int userDataSize = 0;
 			pShaderShadow->VertexShaderVertexFormat( flags, nTexCoordCount, NULL, userDataSize );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( unlitgeneric_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( unlitgeneric_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( VERTEXCOLOR, 0  );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( unlitgeneric_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( unlitgeneric_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( shadowbuildtexture_ps50 );
+				SET_STATIC_PIXEL_SHADER( shadowbuildtexture_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( shadowbuildtexture_ps20b );
 				SET_STATIC_PIXEL_SHADER( shadowbuildtexture_ps20b );
+#endif
 			}
 			else
 			{
@@ -127,16 +148,29 @@ BEGIN_VS_SHADER_FLAGS( ShadowBuild_DX9, "Help for ShadowBuild", SHADER_NOT_EDITA
 			pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_6, vVertexColor, 1 );
 
 			// Compute the vertex shader index.
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( unlitgeneric_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( unlitgeneric_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( unlitgeneric_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( unlitgeneric_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( shadowbuildtexture_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( shadowbuildtexture_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( shadowbuildtexture_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( shadowbuildtexture_ps20b );
+#endif
 			}
 			else
 			{

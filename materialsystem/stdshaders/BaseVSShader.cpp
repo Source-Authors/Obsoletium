@@ -25,11 +25,19 @@
 #endif
 
 #ifdef STDSHADER_DX9_DLL_EXPORT
+#ifdef STDSHADER_DX11
+#include "lightmappedgeneric_flashlight_vs50.inc"
+#else
 #include "lightmappedgeneric_flashlight_vs20.inc"
+#endif
 #endif
 #ifdef STDSHADER_DX9_DLL_EXPORT
 #include "flashlight_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "flashlight_ps50.inc"
+#else
 #include "flashlight_ps20b.inc"
+#endif
 #endif
 #include "unlitgeneric_vs11.inc"
 #include "VertexLitGeneric_EnvmappedBumpmap_NoLighting_ps14.inc"
@@ -1886,12 +1894,20 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 
 		if( vars.m_bLightmappedGeneric )
 		{
+#ifdef STDSHADER_DX11
+			lightmappedgeneric_flashlight_vs50_Static_Index	vshIndex;
+#else
 			lightmappedgeneric_flashlight_vs20_Static_Index	vshIndex;
+#endif
 			vshIndex.SetWORLDVERTEXTRANSITION( vars.m_bWorldVertexTransition );
 			vshIndex.SetNORMALMAP( vars.m_bBump );
 			vshIndex.SetSEAMLESS( bSeamless );
 			vshIndex.SetDETAIL( bDetail );
+#ifdef STDSHADER_DX11
+			pShaderShadow->SetVertexShader( "lightmappedgeneric_flashlight_vs50", vshIndex.GetIndex() );
+#else
 			pShaderShadow->SetVertexShader( "lightmappedgeneric_flashlight_vs20", vshIndex.GetIndex() );
+#endif
 
 			unsigned int flags = VERTEX_POSITION | VERTEX_NORMAL;
 			if( vars.m_bBump )
@@ -1926,7 +1942,11 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 		{
 			int nShadowFilterMode = g_pHardwareConfig->GetShadowFilterMode();
 
+#ifdef STDSHADER_DX11
+			flashlight_ps50_Static_Index	pshIndex;
+#else
 			flashlight_ps20b_Static_Index	pshIndex;
+#endif
 			pshIndex.SetNORMALMAP( nBumpMapVariant );
 			pshIndex.SetNORMALMAP2( bBump2 );
 			pshIndex.SetWORLDVERTEXTRANSITION( vars.m_bWorldVertexTransition );
@@ -1934,7 +1954,11 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 			pshIndex.SetDETAILTEXTURE( bDetail );
 			pshIndex.SetDETAIL_BLEND_MODE( nDetailBlendMode );
 			pshIndex.SetFLASHLIGHTDEPTHFILTERMODE( nShadowFilterMode );
+#ifdef STDSHADER_DX11
+			pShaderShadow->SetPixelShader( "flashlight_ps50", pshIndex.GetIndex() );
+#else
 			pShaderShadow->SetPixelShader( "flashlight_ps20b", pshIndex.GetIndex() );
+#endif
 		}
 		else
 		{
@@ -2018,9 +2042,17 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 
 		if( vars.m_bLightmappedGeneric )
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_flashlight_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_flashlight_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_flashlight_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( lightmappedgeneric_flashlight_vs20 );
+#endif
 			if ( bSeamless )
 			{
 				float const0[4]={ vars.m_fSeamlessScale,0,0,0};
@@ -2071,10 +2103,18 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 
 		if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( flashlight_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( flashlight_ps20b );
+#endif
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE,  pShaderAPI->GetPixelFogCombo() );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( FLASHLIGHTSHADOWS, flashlightState.m_bEnableShadows && ( pFlashlightDepthTexture != NULL ) );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_PIXEL_SHADER( flashlight_ps50 );
+#else
 			SET_DYNAMIC_PIXEL_SHADER( flashlight_ps20b );
+#endif
 		}
 		else
 		{
@@ -2234,8 +2274,13 @@ void CBaseVSShader::DrawEqualDepthToDestAlpha( void )
 
 			s_pShaderShadow->DepthFunc( SHADER_DEPTHFUNC_EQUAL );
 
+#ifdef STDSHADER_DX11
+			s_pShaderShadow->SetVertexShader( "depthtodestalpha_vs50", 0 );
+			s_pShaderShadow->SetPixelShader( "depthtodestalpha_ps50", 0 );
+#else
 			s_pShaderShadow->SetVertexShader( "depthtodestalpha_vs20", 0 );
 			s_pShaderShadow->SetPixelShader( "depthtodestalpha_ps20b", 0 );
+#endif
 		}
 		if( s_pShaderAPI )
 		{

@@ -10,8 +10,13 @@
 #include "BaseVSShader.h"
 
 #if !defined( _X360 )
+#ifdef STDSHADER_DX11
+#include "shadowmodel_ps50.inc"
+#include "shadowmodel_vs50.inc"
+#else
 #include "shadowmodel_ps20.inc"
 #include "shadowmodel_vs20.inc"
+#endif
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -77,11 +82,21 @@ SHADER_DRAW
 		int fmt = VERTEX_POSITION | VERTEX_NORMAL;
 		pShaderShadow->VertexShaderVertexFormat( fmt, 1, 0, 0 );
 
+#ifdef STDSHADER_DX11
+		DECLARE_STATIC_VERTEX_SHADER( shadowmodel_vs50 );
+		SET_STATIC_VERTEX_SHADER( shadowmodel_vs50 );
+#else
 		DECLARE_STATIC_VERTEX_SHADER( shadowmodel_vs20 );
 		SET_STATIC_VERTEX_SHADER( shadowmodel_vs20 );
+#endif
 
+#ifdef STDSHADER_DX11
+		DECLARE_STATIC_PIXEL_SHADER( shadowmodel_ps50 );
+		SET_STATIC_PIXEL_SHADER( shadowmodel_ps50 );
+#else
 		DECLARE_STATIC_PIXEL_SHADER( shadowmodel_ps20 );
 		SET_STATIC_PIXEL_SHADER( shadowmodel_ps20 );
+#endif
 
 		// We need to fog to *white* regardless of overbrighting...
 		FogToWhite();
@@ -105,13 +120,26 @@ SHADER_DRAW
 		// The constant color is the shadow color...
 		SetModulationVertexShaderDynamicState();
 
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_VERTEX_SHADER( shadowmodel_vs50 );
+#else
 		DECLARE_DYNAMIC_VERTEX_SHADER( shadowmodel_vs20 );
+#endif
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
+#ifdef STDSHADER_DX11
+		SET_DYNAMIC_VERTEX_SHADER( shadowmodel_vs50 );
+#else
 		SET_DYNAMIC_VERTEX_SHADER( shadowmodel_vs20 );
+#endif
 
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_PIXEL_SHADER( shadowmodel_ps50 );
+		SET_DYNAMIC_PIXEL_SHADER( shadowmodel_ps50 );
+#else
 		DECLARE_DYNAMIC_PIXEL_SHADER( shadowmodel_ps20 );
 		SET_DYNAMIC_PIXEL_SHADER( shadowmodel_ps20 );
+#endif
 	}
 	Draw( );
 }

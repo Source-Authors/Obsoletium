@@ -8,7 +8,7 @@
 //  STATIC: "SEAMLESS_DETAIL"       	"0..1"
 //  STATIC: "SEPARATE_DETAIL_UVS"   	"0..1"
 //  STATIC: "DECAL"						"0..1" [vs30]
-//  STATIC: "USE_STATIC_CONTROL_FLOW"	"0..1" [vs20]
+//  STATIC: "USE_STATIC_CONTROL_FLOW"	"0..1" [vs20] [vs50]
 //  STATIC: "DONT_GAMMA_CONVERT_VERTEX_COLOR" "0..1"
 //  DYNAMIC: "COMPRESSED_VERTS"			"0..1"
 //	DYNAMIC: "DYNAMIC_LIGHT"			"0..1"
@@ -18,10 +18,10 @@
 //  DYNAMIC: "LIGHTING_PREVIEW"			"0..1"	[PC]
 //  DYNAMIC: "LIGHTING_PREVIEW"			"0..0"	[XBOX]
 //  DYNAMIC: "MORPHING"					"0..1"  [vs30]
-//  DYNAMIC: "NUM_LIGHTS"				"0..2"	[vs20]
+//  DYNAMIC: "NUM_LIGHTS"				"0..2"	[vs20] [vs50]
 
 // If using static control flow on Direct3D, we should use the NUM_LIGHTS=0 combo
-// SKIP: $USE_STATIC_CONTROL_FLOW && ( $NUM_LIGHTS > 0 ) [vs20]
+// SKIP: $USE_STATIC_CONTROL_FLOW && ( $NUM_LIGHTS > 0 ) [vs20] [vs50]
 // SKIP: ($SEPARATE_DETAIL_UVS) && ($SEAMLESS_DETAIL)
 // SKIP: ($DONT_GAMMA_CONVERT_VERTEX_COLOR && ( ! $VERTEXCOLOR ) )
 #include "common_vs_fxc.h"

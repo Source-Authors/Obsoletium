@@ -6,9 +6,17 @@
 #include "convar.h"
 
 // Auto generated inc files
+#ifdef STDSHADER_DX11
+#include "volume_clouds_vs50.inc"
+#else
 #include "volume_clouds_vs20.inc"
+#endif
 #include "volume_clouds_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "volume_clouds_ps50.inc"
+#else
 #include "volume_clouds_ps20b.inc"
+#endif
 
 
 void InitParamsVolumeClouds( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, VolumeCloudsVars_t &info )
@@ -54,14 +62,24 @@ void DrawVolumeClouds( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 		pShaderShadow->VertexShaderVertexFormat( flags, nTexCoordCount, NULL, userDataSize );
 
 		// Vertex Shader
+#ifdef STDSHADER_DX11
+		DECLARE_STATIC_VERTEX_SHADER( volume_clouds_vs50 );
+		SET_STATIC_VERTEX_SHADER( volume_clouds_vs50 );
+#else
 		DECLARE_STATIC_VERTEX_SHADER( volume_clouds_vs20 );
 		SET_STATIC_VERTEX_SHADER( volume_clouds_vs20 );
+#endif
 	
 		// Pixel Shader
 		if( g_pHardwareConfig->SupportsPixelShaders_2_b() && !IsOpenGL() ) // Always send POSIX down the 20 path (rg - why?)
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_PIXEL_SHADER( volume_clouds_ps50 );
+			SET_STATIC_PIXEL_SHADER( volume_clouds_ps50 );
+#else
 			DECLARE_STATIC_PIXEL_SHADER( volume_clouds_ps20b );
 			SET_STATIC_PIXEL_SHADER( volume_clouds_ps20b );
+#endif
 		}
 		else
 		{
@@ -88,10 +106,18 @@ void DrawVolumeClouds( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 	DYNAMIC_STATE
 	{
 		// Set Vertex Shader Combos
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_VERTEX_SHADER( volume_clouds_vs50 );
+#else
 		DECLARE_DYNAMIC_VERTEX_SHADER( volume_clouds_vs20 );
+#endif
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+		SET_DYNAMIC_VERTEX_SHADER( volume_clouds_vs50 );
+#else
 		SET_DYNAMIC_VERTEX_SHADER( volume_clouds_vs20 );
+#endif
 
 		// Set Vertex Shader Constants 
 
@@ -111,8 +137,13 @@ void DrawVolumeClouds( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyn
 		// Set Pixel Shader Combos
 		if ( g_pHardwareConfig->SupportsPixelShaders_2_b() && !IsOpenGL() ) // Always send POSIX down the 20 path (rg - why?)
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( volume_clouds_ps50 );
+			SET_DYNAMIC_PIXEL_SHADER( volume_clouds_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( volume_clouds_ps20b );
 			SET_DYNAMIC_PIXEL_SHADER( volume_clouds_ps20b );
+#endif
 		}
 		else
 		{

@@ -8,8 +8,13 @@
 #include "BaseVSShader.h"
 
 #ifdef STDSHADER_DX9_DLL_EXPORT
+#ifdef STDSHADER_DX11
+#include "screenspaceeffect_vs50.inc"
+#include "filmdust_ps50.inc"
+#else
 #include "screenspaceeffect_vs20.inc"
 #include "filmdust_ps20.inc"
+#endif
 #else
 #include "screenspaceeffect_vs11.inc"
 #include "filmdust_ps11.inc"
@@ -74,11 +79,21 @@ BEGIN_VS_SHADER_FLAGS( FilmDust_dx8, "Help for FilmDust", SHADER_NOT_EDITABLE )
 			pShaderShadow->VertexShaderVertexFormat( fmt, 1, 0, 0 );
 
 #ifdef STDSHADER_DX9_DLL_EXPORT
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_PIXEL_SHADER( filmdust_ps50 );
+			SET_STATIC_PIXEL_SHADER( filmdust_ps50 );
+#else
 			DECLARE_STATIC_PIXEL_SHADER( filmdust_ps20 );
 			SET_STATIC_PIXEL_SHADER( filmdust_ps20 );
+#endif
 #else
 			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs11 );
 			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs11 );
@@ -93,11 +108,21 @@ BEGIN_VS_SHADER_FLAGS( FilmDust_dx8, "Help for FilmDust", SHADER_NOT_EDITABLE )
 						
 			SetPixelShaderConstant( 0, CHANNEL_SELECT );
 #ifdef STDSHADER_DX9_DLL_EXPORT
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( filmdust_ps50 );
+			SET_DYNAMIC_PIXEL_SHADER( filmdust_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( filmdust_ps20 );
 			SET_DYNAMIC_PIXEL_SHADER( filmdust_ps20 );
+#endif
 #else
 			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs11 );
 			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs11 );

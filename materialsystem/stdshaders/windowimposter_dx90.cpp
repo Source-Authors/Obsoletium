@@ -7,9 +7,17 @@
 #include "BaseVSShader.h"
 #include "cpp_shader_constant_register_map.h"
 
+#ifdef STDSHADER_DX11
+#include "windowimposter_vs50.inc"
+#else
 #include "windowimposter_vs20.inc"
+#endif
 #include "windowimposter_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "windowimposter_ps50.inc"
+#else
 #include "windowimposter_ps20b.inc"
+#endif
 
 
 
@@ -52,13 +60,23 @@ BEGIN_VS_SHADER( WindowImposter_DX90,
 
 			pShaderShadow->EnableTexture( SHADER_SAMPLER0, true );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( windowimposter_vs50 );
+			SET_STATIC_VERTEX_SHADER( windowimposter_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( windowimposter_vs20 );
 			SET_STATIC_VERTEX_SHADER( windowimposter_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( windowimposter_ps50 );
+				SET_STATIC_PIXEL_SHADER( windowimposter_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( windowimposter_ps20b );
 				SET_STATIC_PIXEL_SHADER( windowimposter_ps20b );
+#endif
 			}
 			else
 			{
@@ -74,15 +92,31 @@ BEGIN_VS_SHADER( WindowImposter_DX90,
 		}
 		DYNAMIC_STATE
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( windowimposter_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( windowimposter_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( windowimposter_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( windowimposter_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( windowimposter_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( windowimposter_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( windowimposter_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( windowimposter_ps20b );
+#endif
 			}
 			else
 			{

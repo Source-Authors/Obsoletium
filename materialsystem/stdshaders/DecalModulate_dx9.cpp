@@ -9,9 +9,17 @@
 #include "BaseVSShader.h"
 #include "cpp_shader_constant_register_map.h"
 
+#ifdef STDSHADER_DX11
+#include "vertexlit_and_unlit_generic_vs50.inc"
+#else
 #include "VertexLit_and_unlit_Generic_vs20.inc"
+#endif
 #include "decalmodulate_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "decalmodulate_ps50.inc"
+#else
 #include "decalmodulate_ps20b.inc"
+#endif
 
 #ifndef _X360
 #include "vertexlit_and_unlit_generic_vs30.inc"
@@ -85,7 +93,11 @@ BEGIN_VS_SHADER( DecalModulate_dx9,
 			{
 				bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
 
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( vertexlit_and_unlit_generic_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( vertexlit_and_unlit_generic_vs20 );
+#endif
 				SET_STATIC_VERTEX_SHADER_COMBO( VERTEXCOLOR,  false );
 				SET_STATIC_VERTEX_SHADER_COMBO( CUBEMAP,  false );
 				SET_STATIC_VERTEX_SHADER_COMBO( HALFLAMBERT,  false );
@@ -95,12 +107,21 @@ BEGIN_VS_SHADER( DecalModulate_dx9,
 				SET_STATIC_VERTEX_SHADER_COMBO( SEPARATE_DETAIL_UVS, false );
 				SET_STATIC_VERTEX_SHADER_COMBO( USE_STATIC_CONTROL_FLOW, bUseStaticControlFlow );
 				SET_STATIC_VERTEX_SHADER_COMBO( DONT_GAMMA_CONVERT_VERTEX_COLOR, 0 );
+#ifdef STDSHADER_DX11
+				SET_STATIC_VERTEX_SHADER( vertexlit_and_unlit_generic_vs50 );
+#else
 				SET_STATIC_VERTEX_SHADER( vertexlit_and_unlit_generic_vs20 );
+#endif
 
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_STATIC_PIXEL_SHADER( decalmodulate_ps50 );
+					SET_STATIC_PIXEL_SHADER( decalmodulate_ps50 );
+#else
 					DECLARE_STATIC_PIXEL_SHADER( decalmodulate_ps20b );
 					SET_STATIC_PIXEL_SHADER( decalmodulate_ps20b );
+#endif
 				}
 				else
 				{
@@ -178,7 +199,11 @@ BEGIN_VS_SHADER( DecalModulate_dx9,
 			if ( !g_pHardwareConfig->HasFastVertexTextures() )
 #endif
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_VERTEX_SHADER( vertexlit_and_unlit_generic_vs50 );
+#else
 				DECLARE_DYNAMIC_VERTEX_SHADER( vertexlit_and_unlit_generic_vs20 );
+#endif
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( DYNAMIC_LIGHT, 0 );	// Use simplest possible vertex lighting, since ps is so simple
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( STATIC_LIGHT, 0);		//
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, fogIndex );
@@ -186,13 +211,25 @@ BEGIN_VS_SHADER( DecalModulate_dx9,
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( LIGHTING_PREVIEW, 0 );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( NUM_LIGHTS, 0 );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_VERTEX_SHADER( vertexlit_and_unlit_generic_vs50 );
+#else
 				SET_DYNAMIC_VERTEX_SHADER( vertexlit_and_unlit_generic_vs20 );
+#endif
 
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_PIXEL_SHADER( decalmodulate_ps50 );
+#else
 					DECLARE_DYNAMIC_PIXEL_SHADER( decalmodulate_ps20b );
+#endif
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+					SET_DYNAMIC_PIXEL_SHADER( decalmodulate_ps50 );
+#else
 					SET_DYNAMIC_PIXEL_SHADER( decalmodulate_ps20b );
+#endif
 				}
 				else
 				{

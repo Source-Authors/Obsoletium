@@ -10,7 +10,11 @@
 
 #include "WorldVertexAlpha.inc"
 #include "worldvertexalpha_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "worldvertexalpha_ps50.inc"
+#else
 #include "worldvertexalpha_ps20b.inc"
+#endif
 
 BEGIN_VS_SHADER( WorldVertexAlpha, 
 			  "Help for WorldVertexAlpha" )
@@ -114,9 +118,17 @@ BEGIN_VS_SHADER( WorldVertexAlpha,
 
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_STATIC_PIXEL_SHADER( worldvertexalpha_ps50 );
+#else
 						DECLARE_STATIC_PIXEL_SHADER( worldvertexalpha_ps20b );
+#endif
 						SET_STATIC_PIXEL_SHADER_COMBO( PASS, 0 );
+#ifdef STDSHADER_DX11
+						SET_STATIC_PIXEL_SHADER( worldvertexalpha_ps50 );
+#else
 						SET_STATIC_PIXEL_SHADER( worldvertexalpha_ps20b );
+#endif
 					}
 					else
 					{
@@ -141,8 +153,13 @@ BEGIN_VS_SHADER( WorldVertexAlpha,
 
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_DYNAMIC_PIXEL_SHADER( worldvertexalpha_ps50 );
+						SET_DYNAMIC_PIXEL_SHADER( worldvertexalpha_ps50 );
+#else
 						DECLARE_DYNAMIC_PIXEL_SHADER( worldvertexalpha_ps20b );
 						SET_DYNAMIC_PIXEL_SHADER( worldvertexalpha_ps20b );
+#endif
 					}
 					else
 					{
@@ -181,9 +198,17 @@ BEGIN_VS_SHADER( WorldVertexAlpha,
 
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_STATIC_PIXEL_SHADER( worldvertexalpha_ps50 );
+#else
 						DECLARE_STATIC_PIXEL_SHADER( worldvertexalpha_ps20b );
+#endif
 						SET_STATIC_PIXEL_SHADER_COMBO( PASS, 1 );
+#ifdef STDSHADER_DX11
+						SET_STATIC_PIXEL_SHADER( worldvertexalpha_ps50 );
+#else
 						SET_STATIC_PIXEL_SHADER( worldvertexalpha_ps20b );
+#endif
 					}
 					else
 					{
@@ -207,8 +232,13 @@ BEGIN_VS_SHADER( WorldVertexAlpha,
 
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_DYNAMIC_PIXEL_SHADER( worldvertexalpha_ps50 );
+						SET_DYNAMIC_PIXEL_SHADER( worldvertexalpha_ps50 );
+#else
 						DECLARE_DYNAMIC_PIXEL_SHADER( worldvertexalpha_ps20b );
 						SET_DYNAMIC_PIXEL_SHADER( worldvertexalpha_ps20b );
+#endif
 					}
 					else
 					{

@@ -7,9 +7,17 @@
 
 #include "BaseVSShader.h"
 #include "convar.h"
+#ifdef STDSHADER_DX11
+#include "filmgrain_vs50.inc"
+#else
 #include "filmgrain_vs20.inc"
+#endif
 #include "hsl_filmgrain_pass1_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "hsl_filmgrain_pass1_ps50.inc"
+#else
 #include "hsl_filmgrain_pass1_ps20b.inc"
+#endif
 
 //
 // First pass converts from RGB to HSL and tweaks with noise similar to After Effects
@@ -60,13 +68,23 @@ BEGIN_VS_SHADER( hsl_filmgrain_pass1, "Help for Film Grain" )
 			int fmt = VERTEX_POSITION;
 			pShaderShadow->VertexShaderVertexFormat( fmt, 1, 0, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( filmgrain_vs50 );
+			SET_STATIC_VERTEX_SHADER( filmgrain_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( filmgrain_vs20 );
 			SET_STATIC_VERTEX_SHADER( filmgrain_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( hsl_filmgrain_pass1_ps50 );
+				SET_STATIC_PIXEL_SHADER( hsl_filmgrain_pass1_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( hsl_filmgrain_pass1_ps20b );
 				SET_STATIC_PIXEL_SHADER( hsl_filmgrain_pass1_ps20b );
+#endif
 			}
 			else
 			{
@@ -84,13 +102,23 @@ BEGIN_VS_SHADER( hsl_filmgrain_pass1, "Help for Film Grain" )
 
 			SetPixelShaderConstant( 0, HSLNOISESCALE );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( filmgrain_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( filmgrain_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( filmgrain_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( filmgrain_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( hsl_filmgrain_pass1_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( hsl_filmgrain_pass1_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( hsl_filmgrain_pass1_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( hsl_filmgrain_pass1_ps20b );
+#endif
 			}
 			else
 			{

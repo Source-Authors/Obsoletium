@@ -6,9 +6,17 @@
 
 #include "BaseVSShader.h"
 
+#ifdef STDSHADER_DX11
+#include "bufferclearobeystencil_vs50.inc"
+#else
 #include "bufferclearobeystencil_vs20.inc"
+#endif
 #include "bufferclearobeystencil_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "bufferclearobeystencil_ps50.inc"
+#else
 #include "bufferclearobeystencil_ps20b.inc"
+#endif
 
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -60,17 +68,30 @@ BEGIN_VS_SHADER_FLAGS( BufferClearObeyStencil_DX9, "", SHADER_NOT_EDITABLE )
 
 			pShaderShadow->VertexShaderVertexFormat( VERTEX_POSITION | VERTEX_COLOR, 1, NULL, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( bufferclearobeystencil_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( bufferclearobeystencil_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( USESCOLOR, bUsesColor || g_pHardwareConfig->PlatformRequiresNonNullPixelShaders() );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( bufferclearobeystencil_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( bufferclearobeystencil_vs20 );
+#endif
 
 			//avoid setting a pixel shader when only doing depth/stencil operations, as recommended by PIX
 			if( bUsesColor || g_pHardwareConfig->PlatformRequiresNonNullPixelShaders() )
 			{
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_STATIC_PIXEL_SHADER( bufferclearobeystencil_ps50 );
+					SET_STATIC_PIXEL_SHADER( bufferclearobeystencil_ps50 );
+#else
 					DECLARE_STATIC_PIXEL_SHADER( bufferclearobeystencil_ps20b );
 					SET_STATIC_PIXEL_SHADER( bufferclearobeystencil_ps20b );
+#endif
 				}
 				else
 				{
@@ -87,16 +108,26 @@ BEGIN_VS_SHADER_FLAGS( BufferClearObeyStencil_DX9, "", SHADER_NOT_EDITABLE )
 
 		DYNAMIC_STATE
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( bufferclearobeystencil_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( bufferclearobeystencil_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( bufferclearobeystencil_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( bufferclearobeystencil_vs20 );
+#endif
 
 			//avoid setting a pixel shader when only doing depth/stencil operations, as recommended by PIX
 			if( bUsesColor || g_pHardwareConfig->PlatformRequiresNonNullPixelShaders() )
 			{
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_PIXEL_SHADER( bufferclearobeystencil_ps50 );
+					SET_DYNAMIC_PIXEL_SHADER( bufferclearobeystencil_ps50 );
+#else
 					DECLARE_DYNAMIC_PIXEL_SHADER( bufferclearobeystencil_ps20b );
 					SET_DYNAMIC_PIXEL_SHADER( bufferclearobeystencil_ps20b );
+#endif
 				}
 				else
 				{

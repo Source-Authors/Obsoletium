@@ -6,9 +6,17 @@
 //=============================================================================//
 
 #include "BaseVSShader.h"
+#ifdef STDSHADER_DX11
+#include "core_vs50.inc"
+#else
 #include "core_vs20.inc"
+#endif
 #include "core_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "core_ps50.inc"
+#else
 #include "core_ps20b.inc"
+#endif
 
 #define MAXBLUR 1
 
@@ -177,18 +185,34 @@ BEGIN_VS_SHADER( Core_DX90,
 
 			pShaderShadow->VertexShaderVertexFormat( flags, nTexCoordCount, NULL, userDataSize );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( core_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( core_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( MODEL,  bIsModel );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( core_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( core_vs20 );
+#endif
 
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( core_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( core_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( CUBEMAP,  bHasEnvmap && ( nPass == 1 ) );
 				SET_STATIC_PIXEL_SHADER_COMBO( FLOWMAP, bHasFlowmap );
 				SET_STATIC_PIXEL_SHADER_COMBO( CORECOLORTEXTURE, bHasCoreColorTexture && ( nPass == 0 ) );
 				SET_STATIC_PIXEL_SHADER_COMBO( REFRACT, nPass == 0 );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( core_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( core_ps20b );
+#endif
 			}
 			else
 			{
@@ -232,16 +256,32 @@ BEGIN_VS_SHADER( Core_DX90,
 				BindTexture( SHADER_SAMPLER7, CORECOLORTEXTURE, CORECOLORTEXTUREFRAME );
 			}
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( core_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( core_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING,  pShaderAPI->GetCurrentNumBones() > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( core_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( core_vs20 );
+#endif
 
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( core_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( core_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( core_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( core_ps20b );
+#endif
 			}
 			else
 			{

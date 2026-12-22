@@ -9,7 +9,11 @@
 #include "convar.h"
 
 #include "Downsample_nohdr_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "downsample_nohdr_ps50.inc"
+#else
 #include "Downsample_nohdr_ps20b.inc"
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -64,16 +68,28 @@ BEGIN_VS_SHADER_FLAGS( Downsample_nohdr, "Help for Downsample_nohdr", SHADER_NOT
 
 			pShaderShadow->VertexShaderVertexFormat( VERTEX_POSITION, 1, 0, 0 );
 
+#ifdef STDSHADER_DX11
+			pShaderShadow->SetVertexShader( "downsample_vs50", 0 );
+#else
 			pShaderShadow->SetVertexShader( "Downsample_vs20", 0 );
+#endif
 			
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( downsample_nohdr_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( downsample_nohdr_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( CSTRIKE, params[CSTRIKE]->GetIntValue() ? 1 : 0 );
 #ifndef _X360
 				SET_STATIC_PIXEL_SHADER_COMBO( SRGB_ADAPTER, bForceSRGBReadAndWrite );
 #endif
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( downsample_nohdr_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( downsample_nohdr_ps20b );
+#endif
 			}
 			else
 			{
@@ -121,8 +137,13 @@ BEGIN_VS_SHADER_FLAGS( Downsample_nohdr, "Help for Downsample_nohdr", SHADER_NOT
 						
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( downsample_nohdr_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( downsample_nohdr_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( downsample_nohdr_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( downsample_nohdr_ps20b );
+#endif
 			}
 			else
 			{

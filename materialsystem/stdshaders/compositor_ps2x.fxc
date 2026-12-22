@@ -1,11 +1,11 @@
 //======= Copyright © 1996-2015, Valve Corporation, All rights reserved. ======
 // STATIC: "COMBINE_MODE"			"0..6"  // See below for meanings of combine modes.
 // DYNAMIC: "DEBUG_MODE"					"0..0"	[ps20]
-// DYNAMIC: "DEBUG_MODE"					"0..1"	[ps20b] [ps30]
+// DYNAMIC: "DEBUG_MODE"					"0..1"	[ps20b] [ps50] [ps30]
 
 // Lerps are implemented by a multiply / blend / multiply inverse on ps20
 // SKIP: ( $COMBINE_MODE == 2 )		[ps20]
-// SKIP: ( $COMBINE_MODE == 4 || $COMBINE_MODE == 5 )		[ps20b]
+// SKIP: ( $COMBINE_MODE == 4 || $COMBINE_MODE == 5 )		[ps20b] [ps50]
 // SKIP: ( $COMBINE_MODE == 4 || $COMBINE_MODE == 5 )		[ps30]
 // SKIP: ( $COMBINE_MODE != 6 && $DEBUG_MODE == 1 )
 
@@ -34,7 +34,13 @@ struct PS_INPUT
 #endif
 
 const float4	cAdjustInLevel[4]	: register( c2 );
+#if defined( SHADER_MODEL_SM5 )
+// dimhotepus: Float register holds float in Shader Model 4+.
+const float		cNumTexturesFloat	: register( c6 );
+#define cNumTextures ( (int)cNumTexturesFloat )
+#else
 const int		cNumTextures		: register( c6 );
+#endif
 const float4	cSelectValues[4]	: register( c7 );
 
 sampler InSampler0					: register( s0 );

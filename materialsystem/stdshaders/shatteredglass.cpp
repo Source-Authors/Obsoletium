@@ -9,8 +9,13 @@
 #include "BaseVSShader.h"
 
 #include "ShatteredGlass_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "shatteredglass_ps50.inc"
+#include "shatteredglass_vs50.inc"
+#else
 #include "ShatteredGlass_ps20b.inc"
 #include "ShatteredGlass_vs20.inc"
+#endif
 
 BEGIN_VS_SHADER( ShatteredGlass,
 			  "Help for ShatteredGlass" )
@@ -196,19 +201,35 @@ BEGIN_VS_SHADER( ShatteredGlass,
 
 			pShaderShadow->VertexShaderVertexFormat( flags, 3, 0, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( shatteredglass_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( shatteredglass_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( ENVMAP_MASK,  bHasEnvmapMask );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( shatteredglass_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( shatteredglass_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( shatteredglass_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( shatteredglass_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( CUBEMAP,  bHasEnvmap );
 				SET_STATIC_PIXEL_SHADER_COMBO( VERTEXCOLOR,  bHasVertexColor );
 				SET_STATIC_PIXEL_SHADER_COMBO( ENVMAPMASK,  bHasEnvmapMask );
 				SET_STATIC_PIXEL_SHADER_COMBO( BASEALPHAENVMAPMASK,  bHasBaseAlphaEnvmapMask );
 				SET_STATIC_PIXEL_SHADER_COMBO( HDRTYPE,  g_pHardwareConfig->GetHDRType() );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( shatteredglass_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( shatteredglass_ps20b );
+#endif
 			}
 			else
 			{
@@ -250,16 +271,32 @@ BEGIN_VS_SHADER( ShatteredGlass,
 			MaterialFogMode_t fogType = pShaderAPI->GetSceneFogMode();
 			int fogIndex = ( fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) ? 1 : 0;
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( shatteredglass_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( shatteredglass_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG,  fogIndex );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( shatteredglass_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( shatteredglass_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( shatteredglass_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( shatteredglass_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( HDRENABLED,  IsHDREnabled() );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( shatteredglass_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( shatteredglass_ps20b );
+#endif
 			}
 			else
 			{

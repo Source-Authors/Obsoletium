@@ -9,7 +9,11 @@
 #include "common_hlsl_cpp_consts.h"
 
 #include "Downsample_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "downsample_ps50.inc"
+#else
 #include "Downsample_ps20b.inc"
+#endif
 
 
 BEGIN_VS_SHADER_FLAGS( Downsample, "Help for Downsample", SHADER_NOT_EDITABLE )
@@ -49,12 +53,21 @@ BEGIN_VS_SHADER_FLAGS( Downsample, "Help for Downsample", SHADER_NOT_EDITABLE )
 			int fmt = VERTEX_POSITION;
 			pShaderShadow->VertexShaderVertexFormat( fmt, 1, 0, 0 );
 
+#ifdef STDSHADER_DX11
+			pShaderShadow->SetVertexShader( "downsample_vs50", 0 );
+#else
 			pShaderShadow->SetVertexShader( "Downsample_vs20", 0 );
+#endif
 			
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( downsample_ps50 );
+				SET_STATIC_PIXEL_SHADER( downsample_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( downsample_ps20b );
 				SET_STATIC_PIXEL_SHADER( downsample_ps20b );
+#endif
 			}
 			else
 			{
@@ -96,8 +109,13 @@ BEGIN_VS_SHADER_FLAGS( Downsample, "Help for Downsample", SHADER_NOT_EDITABLE )
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( downsample_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( downsample_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( downsample_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( downsample_ps20b );
+#endif
 			}
 			else
 			{

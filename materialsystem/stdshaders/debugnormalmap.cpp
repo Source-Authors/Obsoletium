@@ -14,9 +14,17 @@
 
 #ifdef USE_NEW_SHADER
 
+#ifdef STDSHADER_DX11
+#include "unlitgeneric_vs50.inc"
+#else
 #include "unlitgeneric_vs20.inc"
+#endif
 #include "unlitgeneric_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "unlitgeneric_ps50.inc"
+#else
 #include "unlitgeneric_ps20b.inc"
+#endif
 
 #endif
 
@@ -69,14 +77,27 @@ BEGIN_VS_SHADER_FLAGS( DebugNormalMap, "Help for DebugNormalMap", SHADER_NOT_EDI
 #ifdef USE_NEW_SHADER
 			if( g_pHardwareConfig->GetDXSupportLevel() >= 90 )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( unlitgeneric_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( unlitgeneric_vs20 );
+#endif
 				SET_STATIC_VERTEX_SHADER_COMBO( VERTEXCOLOR, 0  );
+#ifdef STDSHADER_DX11
+				SET_STATIC_VERTEX_SHADER( unlitgeneric_vs50 );
+#else
 				SET_STATIC_VERTEX_SHADER( unlitgeneric_vs20 );
+#endif
 
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_STATIC_PIXEL_SHADER( unlitgeneric_ps50 );
+					SET_STATIC_PIXEL_SHADER( unlitgeneric_ps50 );
+#else
 					DECLARE_STATIC_PIXEL_SHADER( unlitgeneric_ps20b );
 					SET_STATIC_PIXEL_SHADER( unlitgeneric_ps20b );
+#endif
 				}
 				else
 				{
@@ -116,16 +137,29 @@ BEGIN_VS_SHADER_FLAGS( DebugNormalMap, "Help for DebugNormalMap", SHADER_NOT_EDI
 				float vVertexColor[4] = { 0, 0, 0, 0 };
 				pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_6, vVertexColor, 1 );
 
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_VERTEX_SHADER( unlitgeneric_vs50 );
+#else
 				DECLARE_DYNAMIC_VERTEX_SHADER( unlitgeneric_vs20 );
+#endif
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_VERTEX_SHADER( unlitgeneric_vs50 );
+#else
 				SET_DYNAMIC_VERTEX_SHADER( unlitgeneric_vs20 );
+#endif
 
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_PIXEL_SHADER( unlitgeneric_ps50 );
+					SET_DYNAMIC_PIXEL_SHADER( unlitgeneric_ps50 );
+#else
 					DECLARE_DYNAMIC_PIXEL_SHADER( unlitgeneric_ps20b );
 					SET_DYNAMIC_PIXEL_SHADER( unlitgeneric_ps20b );
+#endif
 				}
 				else
 				{

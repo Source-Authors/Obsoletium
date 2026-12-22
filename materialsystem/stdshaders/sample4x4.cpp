@@ -12,7 +12,11 @@
 BEGIN_VS_SHADER_FLAGS( Sample4x4, "Help for Sample4x4", SHADER_NOT_EDITABLE )
 	BEGIN_SHADER_PARAMS
 		SHADER_PARAM( BASETEXTURE, SHADER_PARAM_TYPE_TEXTURE, "", "" )
+#ifdef STDSHADER_DX11
+		SHADER_PARAM( PIXSHADER, SHADER_PARAM_TYPE_STRING, "sample4x4_ps50", "Name of the pixel shader to use" )
+#else
 		SHADER_PARAM( PIXSHADER, SHADER_PARAM_TYPE_STRING, "sample4x4_ps20", "Name of the pixel shader to use" )
+#endif
 	END_SHADER_PARAMS
 
 	SHADER_INIT
@@ -42,7 +46,11 @@ BEGIN_VS_SHADER_FLAGS( Sample4x4, "Help for Sample4x4", SHADER_NOT_EDITABLE )
 			int fmt = VERTEX_POSITION;
 			pShaderShadow->VertexShaderVertexFormat( fmt, 1, 0, 0 );
 			
+#ifdef STDSHADER_DX11
+			pShaderShadow->SetVertexShader( "downsample_vs50", 0 );
+#else
 			pShaderShadow->SetVertexShader( "Downsample_vs20", 0 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{

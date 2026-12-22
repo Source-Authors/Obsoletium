@@ -53,7 +53,10 @@
 // CONSTANTS
 // -------------------------
 
+#if !defined( SHADER_MODEL_SM5 )
+// SM2/3 only, tells compiler c0 holds these literals.
 #pragma def ( vs, c0, 0.0f, 1.0f, 2.0f, 0.5f )
+#endif
 
 const float4 cConstants1				: register(c1);
 #define cOOGamma			cConstants1.x
@@ -65,13 +68,26 @@ const float4 cConstants1				: register(c1);
 // The g_bLightEnabled registers and g_nLightCountRegister hold the same information regarding
 // enabling lights, but callers internal to this file tend to use the loops, while external
 // callers will end up using the booleans
+#if defined( SHADER_MODEL_SM5 )
+
+// dimhotepus: Shader Model 4+ has no integer / boolean registers.  shaderapidx11
+// keeps them in a constant buffer, see common_fxc_sm5_compat.h.
+D3D9_INT_BOOL_CONSTANTS
+
+#define IS_LIGHT_ENABLED( lightNum )	( g_D3D9BoolRegisters[lightNum].x != 0 )
+#define g_nLightCount					g_D3D9IntRegisters[0].x
+
+#else
+
 const bool g_bLightEnabled[4]			: register(b0);
 										// through b3
 
 const int g_nLightCountRegister			: register(i0);
 
-
+#define IS_LIGHT_ENABLED( lightNum )	g_bLightEnabled[lightNum]
 #define g_nLightCount					g_nLightCountRegister.x
+
+#endif
 
 const float4 cEyePosWaterZ				: register(c2);
 #define cEyePos			cEyePosWaterZ.xyz
@@ -811,7 +827,7 @@ float GetVertexAttenForLight( const float3 worldPos, int lightNum, bool bUseStat
 	// Direct3D uses static control flow but OpenGL currently does not
 	if ( bUseStaticControlFlow )
 	{
-		if ( g_bLightEnabled[lightNum] )
+		if ( IS_LIGHT_ENABLED( lightNum ) )
 		{
 			result = VertexAttenInternal( worldPos, lightNum );
 		}

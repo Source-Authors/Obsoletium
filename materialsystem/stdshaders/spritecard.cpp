@@ -11,9 +11,15 @@
 
 // STDSHADER_DX9_DLL_EXPORT
 #include "spritecard_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "spritecard_ps50.inc"
+#include "spritecard_vs50.inc"
+#include "splinecard_vs50.inc"
+#else
 #include "spritecard_ps20b.inc"
 #include "spritecard_vs20.inc"
 #include "splinecard_vs20.inc"
+#endif
 
 #if SUPPORT_DX8
 // STDSHADER_DX8_DLL_EXPORT
@@ -332,22 +338,39 @@ SHADER_DRAW
 		{
 			if ( nSplineType )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( splinecard_vs50 );
+				SET_STATIC_VERTEX_SHADER( splinecard_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( splinecard_vs20 );
 				SET_STATIC_VERTEX_SHADER( splinecard_vs20 );
+#endif
 			}
 			else
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( spritecard_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( spritecard_vs20 );
+#endif
 				SET_STATIC_VERTEX_SHADER_COMBO( DUALSEQUENCE, bSecondSequence );
 				SET_STATIC_VERTEX_SHADER_COMBO( ZOOM_ANIMATE_SEQ2, bZoomSeq2 );
 				SET_STATIC_VERTEX_SHADER_COMBO( EXTRACTGREENALPHA, bExtractGreenAlpha );
 				SET_STATIC_VERTEX_SHADER_COMBO( USE_INSTANCING, bUseInstancing );
+#ifdef STDSHADER_DX11
+				SET_STATIC_VERTEX_SHADER( spritecard_vs50 );
+#else
 				SET_STATIC_VERTEX_SHADER( spritecard_vs20 );
+#endif
 			}
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( spritecard_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( spritecard_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( ADDBASETEXTURE2, bAdditive2ndTexture );
 				SET_STATIC_PIXEL_SHADER_COMBO( ADDSELF, bAddSelf );
 				SET_STATIC_PIXEL_SHADER_COMBO( ANIMBLEND, bBlendFrames );
@@ -358,7 +381,11 @@ SHADER_DRAW
 				SET_STATIC_PIXEL_SHADER_COMBO( COLORRAMP, bUseRampTexture );
 				SET_STATIC_PIXEL_SHADER_COMBO( EXTRACTGREENALPHA, bExtractGreenAlpha );
 				SET_STATIC_PIXEL_SHADER_COMBO( DEPTHBLEND, bDepthBlend );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( spritecard_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( spritecard_ps20b );
+#endif
 			}
 			else
 			{
@@ -468,14 +495,27 @@ SHADER_DRAW
 		{
 			if ( nSplineType )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_VERTEX_SHADER( splinecard_vs50 );
+				SET_DYNAMIC_VERTEX_SHADER( splinecard_vs50 );
+#else
 				DECLARE_DYNAMIC_VERTEX_SHADER( splinecard_vs20 );
 				SET_DYNAMIC_VERTEX_SHADER( splinecard_vs20 );
+#endif
 			}
 			else
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_VERTEX_SHADER( spritecard_vs50 );
+#else
 				DECLARE_DYNAMIC_VERTEX_SHADER( spritecard_vs20 );
+#endif
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( ORIENTATION, nOrientation );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_VERTEX_SHADER( spritecard_vs50 );
+#else
 				SET_DYNAMIC_VERTEX_SHADER( spritecard_vs20 );
+#endif
 			}
 		}
 	}

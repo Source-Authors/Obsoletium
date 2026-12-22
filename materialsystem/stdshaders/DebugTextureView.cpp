@@ -3,9 +3,17 @@
 #include "BaseVSShader.h"
 #include "shaderlib/cshader.h"
 
+#ifdef STDSHADER_DX11
+#include "debugtextureview_vs50.inc"
+#else
 #include "debugtextureview_vs20.inc"
+#endif
 #include "debugtextureview_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "debugtextureview_ps50.inc"
+#else
 #include "debugtextureview_ps20b.inc"
+#endif
 
 DEFINE_FALLBACK_SHADER( DebugTextureView, DebugTextureView_dx9 )
 BEGIN_VS_SHADER( DebugTextureView_dx9, "Help for DebugTextureView" )
@@ -45,14 +53,27 @@ BEGIN_VS_SHADER( DebugTextureView_dx9, "Help for DebugTextureView" )
 			int userDataSize = 0;
 			pShaderShadow->VertexShaderVertexFormat( flags, nTexCoordCount, NULL, userDataSize );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( debugtextureview_vs50 );
+			SET_STATIC_VERTEX_SHADER( debugtextureview_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( debugtextureview_vs20 );
 			SET_STATIC_VERTEX_SHADER( debugtextureview_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( debugtextureview_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( debugtextureview_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( SHOWALPHA, params[SHOWALPHA]->GetIntValue() != 0 );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( debugtextureview_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( debugtextureview_ps20b );
+#endif
 			}
 			else
 			{
@@ -82,15 +103,31 @@ BEGIN_VS_SHADER( DebugTextureView_dx9, "Help for DebugTextureView" )
 			}
 			pShaderAPI->SetPixelShaderConstant( 0, cPsConst0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( debugtextureview_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( debugtextureview_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( debugtextureview_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( debugtextureview_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( debugtextureview_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( debugtextureview_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( ISCUBEMAP, pTexture->IsCubeMap() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( debugtextureview_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( debugtextureview_ps20b );
+#endif
 			}
 			else
 			{

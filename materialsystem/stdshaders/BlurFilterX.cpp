@@ -6,9 +6,17 @@
 //===========================================================================//
 
 #include "BaseVSShader.h"
+#ifdef STDSHADER_DX11
+#include "blurfilter_vs50.inc"
+#else
 #include "BlurFilter_vs20.inc"
+#endif
 #include "BlurFilter_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "blurfilter_ps50.inc"
+#else
 #include "BlurFilter_ps20b.inc"
+#endif
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -49,16 +57,32 @@ BEGIN_VS_SHADER_FLAGS( BlurFilterX, "Help for BlurFilterX", SHADER_NOT_EDITABLE 
 			pShaderShadow->EnableSRGBWrite( bForceSRGBReadAndWrite );
 
 			// Pre-cache shaders
+#ifdef STDSHADER_DX11
+			blurfilter_vs50_Static_Index vshIndex;
+#else
 			blurfilter_vs20_Static_Index vshIndex;
+#endif
+#ifdef STDSHADER_DX11
+			pShaderShadow->SetVertexShader( "blurfilter_vs50", vshIndex.GetIndex() );
+#else
 			pShaderShadow->SetVertexShader( "BlurFilter_vs20", vshIndex.GetIndex() );
+#endif
 			
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( blurfilter_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( blurfilter_ps20b );
+#endif
 #ifndef _X360
 				SET_STATIC_PIXEL_SHADER_COMBO( APPROX_SRGB_ADAPTER, bForceSRGBReadAndWrite );
 #endif
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( blurfilter_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( blurfilter_ps20b );
+#endif
 			}
 			else
 			{
@@ -108,8 +132,13 @@ BEGIN_VS_SHADER_FLAGS( BlurFilterX, "Help for BlurFilterX", SHADER_NOT_EDITABLE 
 			
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( blurfilter_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( blurfilter_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( blurfilter_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( blurfilter_ps20b );
+#endif
 			}
 			else
 			{

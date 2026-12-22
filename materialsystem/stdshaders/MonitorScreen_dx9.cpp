@@ -5,9 +5,17 @@
 //=============================================================================//
 
 #include "BaseVSShader.h"
+#ifdef STDSHADER_DX11
+#include "unlittwotexture_vs50.inc"
+#else
 #include "unlittwotexture_vs20.inc"
+#endif
 #include "monitorscreen_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "monitorscreen_ps50.inc"
+#else
 #include "monitorscreen_ps20b.inc"
+#endif
 #include "cpp_shader_constant_register_map.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -130,14 +138,27 @@ BEGIN_VS_SHADER( MonitorScreen_DX9,
 			int userDataSize = 0;
 			pShaderShadow->VertexShaderVertexFormat( flags, nTexCoordCount, NULL, userDataSize );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( unlittwotexture_vs50 );
+			SET_STATIC_VERTEX_SHADER( unlittwotexture_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( unlittwotexture_vs20 );
 			SET_STATIC_VERTEX_SHADER( unlittwotexture_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( monitorscreen_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( monitorscreen_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( TEXTURE2, (bHasTexture2)?(1):(0) );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( monitorscreen_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( monitorscreen_ps20b );
+#endif
 			}
 			else
 			{
@@ -172,18 +193,34 @@ BEGIN_VS_SHADER( MonitorScreen_DX9,
 			pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
 
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( unlittwotexture_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( unlittwotexture_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( unlittwotexture_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( unlittwotexture_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( monitorscreen_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( monitorscreen_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bFullyOpaque && pShaderAPI->ShouldWriteDepthToDestAlpha() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( monitorscreen_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( monitorscreen_ps20b );
+#endif
 			}
 			else
 			{

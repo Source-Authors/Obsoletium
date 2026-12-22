@@ -9,8 +9,13 @@
 #include "BaseVSShader.h"
 
 #include "shadow_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "shadow_ps50.inc"
+#include "shadow_vs50.inc"
+#else
 #include "shadow_ps20b.inc"
 #include "shadow_vs20.inc"
+#endif
 
 BEGIN_VS_SHADER_FLAGS( Shadow, "Help for Shadow", SHADER_NOT_EDITABLE )
 
@@ -66,13 +71,23 @@ BEGIN_VS_SHADER_FLAGS( Shadow, "Help for Shadow", SHADER_NOT_EDITABLE )
 			int numTexCoords = 1;
 			pShaderShadow->VertexShaderVertexFormat( flags, numTexCoords, 0, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( shadow_vs50 );
+			SET_STATIC_VERTEX_SHADER( shadow_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( shadow_vs20 );
 			SET_STATIC_VERTEX_SHADER( shadow_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( shadow_ps50 );
+				SET_STATIC_PIXEL_SHADER( shadow_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( shadow_ps20b );
 				SET_STATIC_PIXEL_SHADER( shadow_ps20b );
+#endif
 			}
 			else
 			{
@@ -111,15 +126,31 @@ BEGIN_VS_SHADER_FLAGS( Shadow, "Help for Shadow", SHADER_NOT_EDITABLE )
 			MaterialFogMode_t fogType = pShaderAPI->GetSceneFogMode();
 			int fogIndex = ( fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) ? 1 : 0;
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( shadow_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( shadow_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG,  fogIndex );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( shadow_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( shadow_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( shadow_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( shadow_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( shadow_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( shadow_ps20b );
+#endif
 			}
 			else
 			{

@@ -9,9 +9,17 @@
 #include "cloak_dx9_helper.h"
 #include "convar.h"
 #include "cpp_shader_constant_register_map.h"
+#ifdef STDSHADER_DX11
+#include "cloak_vs50.inc"
+#else
 #include "cloak_vs20.inc"
+#endif
 #include "cloak_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "cloak_ps50.inc"
+#else
 #include "cloak_ps20b.inc"
+#endif
 
 #ifndef _X360
 #include "cloak_vs30.inc"
@@ -110,17 +118,33 @@ void DrawCloak_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynami
 		{
 			bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( cloak_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( cloak_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( MODEL,  bIsModel );
 			SET_STATIC_VERTEX_SHADER_COMBO( USE_STATIC_CONTROL_FLOW, bUseStaticControlFlow );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( cloak_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( cloak_vs20 );
+#endif
 
 			// Bind ps_2_b shader so we can get Phong terms
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( cloak_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( cloak_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( LIGHTWARPTEXTURE, hasDiffuseWarp );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( cloak_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( cloak_ps20b );
+#endif
 			}
 			else
 			{
@@ -187,21 +211,37 @@ void DrawCloak_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynami
 		{
 			bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( cloak_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( cloak_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG,    fogIndex );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING,      pShaderAPI->GetCurrentNumBones() > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( NUM_LIGHTS, bUseStaticControlFlow ? 0 : lightState.m_nNumLights );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( cloak_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( cloak_vs20 );
+#endif
 
 			// Bind ps_2_b shader so we can get Phong, rim and a cloudier refraction
 			if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( cloak_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( cloak_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( NUM_LIGHTS, lightState.m_nNumLights );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITEWATERFOGTODESTALPHA,  fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( cloak_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( cloak_ps20b );
+#endif
 			}
 			else
 			{

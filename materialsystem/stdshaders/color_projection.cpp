@@ -7,8 +7,13 @@
 
 #include "BaseVSShader.h"
 
+#ifdef STDSHADER_DX11
+#include "color_projection_ps50.inc"
+#include "color_projection_vs50.inc"
+#else
 #include "color_projection_ps20.inc"
 #include "color_projection_vs20.inc"
+#endif
 
 #include "../materialsystem_global.h"
 
@@ -249,11 +254,21 @@ BEGIN_VS_SHADER( color_projection, "Help for deferred color correction" )
 			int nTexCoordDims[ 2 ] = { 2, 3 };
 			pShaderShadow->VertexShaderVertexFormat( fmt, 2, nTexCoordDims, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( color_projection_vs50 );
+			SET_STATIC_VERTEX_SHADER( color_projection_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( color_projection_vs20 );
 			SET_STATIC_VERTEX_SHADER( color_projection_vs20 );
+#endif
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_PIXEL_SHADER( color_projection_ps50 );
+			SET_STATIC_PIXEL_SHADER( color_projection_ps50 );
+#else
 			DECLARE_STATIC_PIXEL_SHADER( color_projection_ps20 );
 			SET_STATIC_PIXEL_SHADER( color_projection_ps20 );
+#endif
 		}
 
 		DYNAMIC_STATE
@@ -276,14 +291,27 @@ BEGIN_VS_SHADER( color_projection, "Help for deferred color correction" )
 			vCorrectionParms.w = ProjectionInfo[ nIndex ].m_flAYI;
 			pShaderAPI->SetPixelShaderConstant( 1, vCorrectionParms.Base() );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( color_projection_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( color_projection_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( color_projection_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( color_projection_vs20 );
+#endif
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( color_projection_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( color_projection_ps20 );
+#endif
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( NEED_BLINDMK, ProjectionInfo[ nIndex ].m_bNeedBlindMK );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( NEED_MONOCHROME, ProjectionInfo[ nIndex ].m_bNeedMonochrome );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( NEED_ANOMYLIZE, ProjectionInfo[ nIndex ].m_bNeedAnomylize );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_PIXEL_SHADER( color_projection_ps50 );
+#else
 			SET_DYNAMIC_PIXEL_SHADER( color_projection_ps20 );
+#endif
 		}
 		Draw();
 	}

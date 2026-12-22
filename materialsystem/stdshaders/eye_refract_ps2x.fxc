@@ -3,32 +3,32 @@
 // STATIC: "FLASHLIGHT"					"0..1"
 // STATIC: "LIGHTWARPTEXTURE"			"0..1"
 
-// STATIC: "SPHERETEXKILLCOMBO"			"0..1"					[ps20b]
+// STATIC: "SPHERETEXKILLCOMBO"			"0..1"					[ps20b] [ps50]
 // STATIC: "SPHERETEXKILLCOMBO"			"0..1"					[ps30]
 
-// STATIC: "RAYTRACESPHERE"				"0..1"					[ps20b]
+// STATIC: "RAYTRACESPHERE"				"0..1"					[ps20b] [ps50]
 // STATIC: "RAYTRACESPHERE"				"0..1"					[ps30]
 
-// STATIC: "FLASHLIGHTDEPTHFILTERMODE"	"0..2"					[ps20b] [PC]
+// STATIC: "FLASHLIGHTDEPTHFILTERMODE"	"0..2"					[ps20b] [ps50] [PC]
 // STATIC: "FLASHLIGHTDEPTHFILTERMODE"	"0..2"					[ps30]  [PC]
-// STATIC: "FLASHLIGHTDEPTHFILTERMODE"	"0..0"					[ps20b] [XBOX]
+// STATIC: "FLASHLIGHTDEPTHFILTERMODE"	"0..0"					[ps20b] [ps50] [XBOX]
 
 // DYNAMIC: "NUM_LIGHTS"				"0..2"					[ps20]
-// DYNAMIC: "NUM_LIGHTS"				"0..4"					[ps20b]
+// DYNAMIC: "NUM_LIGHTS"				"0..4"					[ps20b] [ps50]
 // DYNAMIC: "NUM_LIGHTS"				"0..4"					[ps30]
 
-// DYNAMIC: "FLASHLIGHTSHADOWS"			"0..1"					[ps20b]
+// DYNAMIC: "FLASHLIGHTSHADOWS"			"0..1"					[ps20b] [ps50]
 // DYNAMIC: "FLASHLIGHTSHADOWS"			"0..1"					[ps30]
 
 // We don't use other lights when doing the flashlight
 // SKIP: ( $FLASHLIGHT != 0 ) && ( $NUM_LIGHTS > 0 )
 
 // We don't care about flashlight depth unless the flashlight is on
-// SKIP: ( $FLASHLIGHT == 0 ) && ( $FLASHLIGHTSHADOWS == 1 )	[ps20b]
+// SKIP: ( $FLASHLIGHT == 0 ) && ( $FLASHLIGHTSHADOWS == 1 )	[ps20b] [ps50]
 // SKIP: ( $FLASHLIGHT == 0 ) && ( $FLASHLIGHTSHADOWS == 1 )	[ps30]
 
 // SKIP: ( $RAYTRACESPHERE == 0 ) && ( $SPHERETEXKILLCOMBO == 1 )	[ps30]
-// SKIP: ( $RAYTRACESPHERE == 0 ) && ( $SPHERETEXKILLCOMBO == 1 )	[ps20b]
+// SKIP: ( $RAYTRACESPHERE == 0 ) && ( $SPHERETEXKILLCOMBO == 1 )	[ps20b] [ps50]
 
 // Debug 2.0 shader locally
 //#ifdef SHADER_MODEL_PS_2_B

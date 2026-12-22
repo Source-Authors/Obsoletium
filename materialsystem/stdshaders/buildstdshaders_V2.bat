@@ -11,3 +11,4 @@ set GAME_DIR="..\..\..\game\hl2"
 %BUILD_SHADER% stdshader_dx9_20b       -game %GAME_DIR% -source %SOURCE_DIR%
 %BUILD_SHADER% stdshader_dx9_20b_new   -game %GAME_DIR% -source %SOURCE_DIR%
 %BUILD_SHADER% stdshader_dx9_30        -game %GAME_DIR% -source %SOURCE_DIR% -force30
+%BUILD_SHADER% stdshader_dx11          -game %GAME_DIR% -source %SOURCE_DIR% -force50

@@ -9,8 +9,13 @@
 #include "commandbuilder.h"
 
 #include "pyro_vision_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "pyro_vision_ps50.inc"
+#include "pyro_vision_vs50.inc"
+#else
 #include "pyro_vision_ps20b.inc"
 #include "pyro_vision_vs20.inc"
+#endif
 #include "pyro_vision_ps30.inc"
 #include "pyro_vision_vs30.inc"
 
@@ -544,7 +549,11 @@ BEGIN_VS_SHADER( pyro_vision, "Help for pyro vision" )
 
 			if ( !g_pHardwareConfig->HasFastVertexTextures() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( pyro_vision_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( pyro_vision_vs20 );
+#endif
 				SET_STATIC_VERTEX_SHADER_COMBO( EFFECT, params[ EFFECT ]->GetIntValue() );
 				SET_STATIC_VERTEX_SHADER_COMBO( VERTEXCOLOR, IS_FLAG_SET( MATERIAL_VAR_VERTEXCOLOR ) );
 				SET_STATIC_VERTEX_SHADER_COMBO( VERTEX_LIT, bVertexLit );
@@ -554,11 +563,19 @@ BEGIN_VS_SHADER( pyro_vision, "Help for pyro vision" )
 				SET_STATIC_VERTEX_SHADER_COMBO( STRIPES, bHasStripes );
 				SET_STATIC_VERTEX_SHADER_COMBO( STRIPES_USE_NORMAL2, bHasStripesNormal2 );
 				SET_STATIC_VERTEX_SHADER_COMBO( USE_STATIC_CONTROL_FLOW, bUseStaticControlFlow );
+#ifdef STDSHADER_DX11
+				SET_STATIC_VERTEX_SHADER( pyro_vision_vs50 );
+#else
 				SET_STATIC_VERTEX_SHADER( pyro_vision_vs20 );
+#endif
 
 				if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_STATIC_PIXEL_SHADER( pyro_vision_ps50 );
+#else
 					DECLARE_STATIC_PIXEL_SHADER( pyro_vision_ps20b );
+#endif
 					SET_STATIC_PIXEL_SHADER_COMBO( EFFECT, params[ EFFECT ]->GetIntValue() );
 					SET_STATIC_PIXEL_SHADER_COMBO( VERTEX_LIT, bVertexLit );
 					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE2, bHasBaseTexture2 );
@@ -567,7 +584,11 @@ BEGIN_VS_SHADER( pyro_vision, "Help for pyro vision" )
 					SET_STATIC_PIXEL_SHADER_COMBO( COLOR_BAR, bHasColorbar );
 					SET_STATIC_PIXEL_SHADER_COMBO( STRIPES, bHasStripes );
 					SET_STATIC_PIXEL_SHADER_COMBO( STRIPES_USE_NORMAL2, bHasStripesNormal2 );
+#ifdef STDSHADER_DX11
+					SET_STATIC_PIXEL_SHADER( pyro_vision_ps50 );
+#else
 					SET_STATIC_PIXEL_SHADER( pyro_vision_ps20b );
+#endif
 				}
 				else
 				{
@@ -646,21 +667,37 @@ BEGIN_VS_SHADER( pyro_vision, "Help for pyro vision" )
 
 			if ( !g_pHardwareConfig->HasFastVertexTextures() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_VERTEX_SHADER( pyro_vision_vs50 );
+#else
 				DECLARE_DYNAMIC_VERTEX_SHADER( pyro_vision_vs20 );
+#endif
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING,  numBones > 0 );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( DYNAMIC_LIGHT, lightState.HasDynamicLight() );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( STATIC_LIGHT,  lightState.m_bStaticLightVertex ? 1 : 0 );
 				SET_DYNAMIC_VERTEX_SHADER_COMBO( NUM_LIGHTS, bUseStaticControlFlow ? 0 : lightState.m_nNumLights );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_VERTEX_SHADER( pyro_vision_vs50 );
+#else
 				SET_DYNAMIC_VERTEX_SHADER( pyro_vision_vs20 );
+#endif
 
 				if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_PIXEL_SHADER( pyro_vision_ps50 );
+#else
 					DECLARE_DYNAMIC_PIXEL_SHADER( pyro_vision_ps20b );
+#endif
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( VISUALIZE_DOF, bVisualizeDoF );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( HEATHAZE, bHasHeatHaze );
+#ifdef STDSHADER_DX11
+					SET_DYNAMIC_PIXEL_SHADER( pyro_vision_ps50 );
+#else
 					SET_DYNAMIC_PIXEL_SHADER( pyro_vision_ps20b );
+#endif
 				}
 				else
 				{

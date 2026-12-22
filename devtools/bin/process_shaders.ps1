@@ -10,6 +10,12 @@ if ($Version -notin @("20b", "30", "40", "41", "50", "51")) {
 	return
 }
 
+# dimhotepus: For now Shader Model 4+ targets compile the legacy (SM2/3) HLSL of stdshaders in fxc backwards compatibility mode (/Gec).
+$extraArgs = @()
+if ($Version -in @("40", "41", "50", "51")) {
+	$extraArgs += "/Gec"
+}
+
 $fileList = $File.OpenText()
 while ($null -ne ($line = $fileList.ReadLine())) {
 	if ($line -match '^\s*$' -or $line -match '^\s*//') {
@@ -23,15 +29,15 @@ while ($null -ne ($line = $fileList.ReadLine())) {
 	}
 
 	if ($Dynamic) {
-		& "$PSScriptRoot\ShaderCompile2" "-dynamic" "-ver" $Version "-shaderpath" $File.DirectoryName $line
+		& "$PSScriptRoot\ShaderCompile2" @extraArgs "-dynamic" "-ver" $Version "-shaderpath" $File.DirectoryName $line
 		continue
 	}
 
 	if ($Threads -ne 0) {
-		& "$PSScriptRoot\ShaderCompile2" "-threads" $Threads "-ver" $Version "-shaderpath" $File.DirectoryName $line
+		& "$PSScriptRoot\ShaderCompile2" @extraArgs "-threads" $Threads "-ver" $Version "-shaderpath" $File.DirectoryName $line
 		continue
 	}
 
-	& "$PSScriptRoot\ShaderCompile2" "-ver" $Version "-shaderpath" $File.DirectoryName $line
+	& "$PSScriptRoot\ShaderCompile2" @extraArgs "-ver" $Version "-shaderpath" $File.DirectoryName $line
 }
 $fileList.Close()

@@ -6,9 +6,17 @@
 #include "convar.h"
 
 // Auto generated inc files
+#ifdef STDSHADER_DX11
+#include "aftershock_vs50.inc"
+#else
 #include "aftershock_vs20.inc"
+#endif
 #include "aftershock_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "aftershock_ps50.inc"
+#else
 #include "aftershock_ps20b.inc"
+#endif
 
 
 void InitParamsAftershock( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, AftershockVars_t &info )
@@ -87,14 +95,24 @@ void DrawAftershock( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynam
 		pShaderShadow->VertexShaderVertexFormat( flags, nTexCoordCount, NULL, userDataSize );
 
 		// Vertex Shader
+#ifdef STDSHADER_DX11
+		DECLARE_STATIC_VERTEX_SHADER( aftershock_vs50 );
+		SET_STATIC_VERTEX_SHADER( aftershock_vs50 );
+#else
 		DECLARE_STATIC_VERTEX_SHADER( aftershock_vs20 );
 		SET_STATIC_VERTEX_SHADER( aftershock_vs20 );
+#endif
 	
 		// Pixel Shader
 		if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_PIXEL_SHADER( aftershock_ps50 );
+			SET_STATIC_PIXEL_SHADER( aftershock_ps50 );
+#else
 			DECLARE_STATIC_PIXEL_SHADER( aftershock_ps20b );
 			SET_STATIC_PIXEL_SHADER( aftershock_ps20b );
+#endif
 		}
 		else
 		{
@@ -119,10 +137,18 @@ void DrawAftershock( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynam
 	DYNAMIC_STATE
 	{
 		// Set Vertex Shader Combos
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_VERTEX_SHADER( aftershock_vs50 );
+#else
 		DECLARE_DYNAMIC_VERTEX_SHADER( aftershock_vs20 );
+#endif
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+		SET_DYNAMIC_VERTEX_SHADER( aftershock_vs50 );
+#else
 		SET_DYNAMIC_VERTEX_SHADER( aftershock_vs20 );
+#endif
 
 		// Set Vertex Shader Constants 
 		if ( info.m_nBumpTransform != -1 )
@@ -140,8 +166,13 @@ void DrawAftershock( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynam
 		// Set Pixel Shader Combos
 		if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( aftershock_ps50 );
+			SET_DYNAMIC_PIXEL_SHADER( aftershock_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( aftershock_ps20b );
 			SET_DYNAMIC_PIXEL_SHADER( aftershock_ps20b );
+#endif
 		}
 		else
 		{

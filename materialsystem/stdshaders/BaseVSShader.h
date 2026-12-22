@@ -39,6 +39,20 @@
 			params[(parm)]->SetFloatValue( (value) );	\
 		}
 
+#ifdef STDSHADER_DX11
+// stdshader_dx11: one SM5 flavor (compiled from the ps2x source with ps20b combos).
+#define SET_STATIC_PS2X_PIXEL_SHADER_NO_COMBOS( basename )		\
+		{														\
+			DECLARE_STATIC_PIXEL_SHADER( basename##_ps50 );		\
+			SET_STATIC_PIXEL_SHADER( basename##_ps50 );			\
+		}
+
+#define SET_DYNAMIC_PS2X_PIXEL_SHADER_NO_COMBOS( basename )		\
+		{														\
+			DECLARE_DYNAMIC_PIXEL_SHADER( basename##_ps50 );	\
+			SET_DYNAMIC_PIXEL_SHADER( basename##_ps50 );		\
+		}
+#else
 // useful pixel shader declaration macro for ps20/20b c++ code
 #define SET_STATIC_PS2X_PIXEL_SHADER_NO_COMBOS( basename )		\
 		if( g_pHardwareConfig->SupportsPixelShaders_2_b() )		\
@@ -63,6 +77,7 @@
 			DECLARE_DYNAMIC_PIXEL_SHADER( basename##_ps20 );		\
 			SET_DYNAMIC_PIXEL_SHADER( basename##_ps20 );			\
 		}
+#endif // STDSHADER_DX11
 
 
 //-----------------------------------------------------------------------------

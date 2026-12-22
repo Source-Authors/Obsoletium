@@ -6,13 +6,29 @@
 // $NoKeywords: $
 //=============================================================================//
 #include "BaseVSShader.h"
+#ifdef STDSHADER_DX11
+#include "sky_vs50.inc"
+#else
 #include "sky_vs20.inc"
+#endif
 #include "sky_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "sky_ps50.inc"
+#else
 #include "sky_ps20b.inc"
+#endif
 #include "sky_hdr_compressed_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "sky_hdr_compressed_ps50.inc"
+#else
 #include "sky_hdr_compressed_ps20b.inc"
+#endif
 #include "sky_hdr_compressed_rgbs_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "sky_hdr_compressed_rgbs_ps50.inc"
+#else
 #include "sky_hdr_compressed_rgbs_ps20b.inc"
+#endif
 
 #include "convar.h"
 
@@ -131,8 +147,13 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 			pShaderShadow->EnableTexture( SHADER_SAMPLER0, true );
 			pShaderShadow->VertexShaderVertexFormat( VERTEX_POSITION, 1, NULL, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( sky_vs50 );
+			SET_STATIC_VERTEX_SHADER( sky_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( sky_vs20 );
 			SET_STATIC_VERTEX_SHADER( sky_vs20 );
+#endif
 
 			if ( (params[HDRCOMPRESSEDTEXTURE]->IsDefined()) &&
 				 mat_use_compressed_hdr_textures.GetBool() )
@@ -140,8 +161,13 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 				pShaderShadow->EnableSRGBRead(SHADER_SAMPLER0,false);
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_STATIC_PIXEL_SHADER( sky_hdr_compressed_rgbs_ps50 );
+					SET_STATIC_PIXEL_SHADER( sky_hdr_compressed_rgbs_ps50 );
+#else
 					DECLARE_STATIC_PIXEL_SHADER( sky_hdr_compressed_rgbs_ps20b );
 					SET_STATIC_PIXEL_SHADER( sky_hdr_compressed_rgbs_ps20b );
+#endif
 				}
 				else
 				{
@@ -161,8 +187,13 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 					pShaderShadow->EnableSRGBRead(SHADER_SAMPLER2,false);
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_STATIC_PIXEL_SHADER( sky_hdr_compressed_ps50 );
+						SET_STATIC_PIXEL_SHADER( sky_hdr_compressed_ps50 );
+#else
 						DECLARE_STATIC_PIXEL_SHADER( sky_hdr_compressed_ps20b );
 						SET_STATIC_PIXEL_SHADER( sky_hdr_compressed_ps20b );
+#endif
 					}
 					else
 					{
@@ -181,8 +212,13 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 					
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_STATIC_PIXEL_SHADER( sky_ps50 );
+						SET_STATIC_PIXEL_SHADER( sky_ps50 );
+#else
 						DECLARE_STATIC_PIXEL_SHADER( sky_ps20b );
 						SET_STATIC_PIXEL_SHADER( sky_ps20b );
+#endif
 					}
 					else
 					{
@@ -199,8 +235,13 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 
 		DYNAMIC_STATE
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( sky_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( sky_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( sky_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( sky_vs20 );
+#endif
 
 			// Texture coord transform
 			SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_1, BASETEXTURETRANSFORM );
@@ -229,9 +270,17 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 				c0[2]*=8.0;
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_PIXEL_SHADER( sky_hdr_compressed_rgbs_ps50 );
+#else
 					DECLARE_DYNAMIC_PIXEL_SHADER( sky_hdr_compressed_rgbs_ps20b );
+#endif
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, pShaderAPI->ShouldWriteDepthToDestAlpha() );
+#ifdef STDSHADER_DX11
+					SET_DYNAMIC_PIXEL_SHADER( sky_hdr_compressed_rgbs_ps50 );
+#else
 					SET_DYNAMIC_PIXEL_SHADER( sky_hdr_compressed_rgbs_ps20b );
+#endif
 				}
 				else
 				{
@@ -251,9 +300,17 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 					BindTexture( SHADER_SAMPLER2, HDRCOMPRESSEDTEXTURE2, FRAME );
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_DYNAMIC_PIXEL_SHADER( sky_hdr_compressed_ps50 );
+#else
 						DECLARE_DYNAMIC_PIXEL_SHADER( sky_hdr_compressed_ps20b );
+#endif
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, pShaderAPI->ShouldWriteDepthToDestAlpha() );
+#ifdef STDSHADER_DX11
+						SET_DYNAMIC_PIXEL_SHADER( sky_hdr_compressed_ps50 );
+#else
 						SET_DYNAMIC_PIXEL_SHADER( sky_hdr_compressed_ps20b );
+#endif
 					}
 					else
 					{
@@ -279,9 +336,17 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 					}
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_DYNAMIC_PIXEL_SHADER( sky_ps50 );
+#else
 						DECLARE_DYNAMIC_PIXEL_SHADER( sky_ps20b );
+#endif
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, pShaderAPI->ShouldWriteDepthToDestAlpha() );
+#ifdef STDSHADER_DX11
+						SET_DYNAMIC_PIXEL_SHADER( sky_ps50 );
+#else
 						SET_DYNAMIC_PIXEL_SHADER( sky_ps20b );
+#endif
 					}
 					else
 					{

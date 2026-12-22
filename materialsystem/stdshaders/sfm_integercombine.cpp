@@ -6,9 +6,17 @@
 //===========================================================================//
 
 #include "BaseVSShader.h"
+#ifdef STDSHADER_DX11
+#include "sfm_combine_vs50.inc"
+#else
 #include "sfm_combine_vs20.inc"
+#endif
 #include "sfm_integercombine_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "sfm_integercombine_ps50.inc"
+#else
 #include "sfm_integercombine_ps20b.inc"
+#endif
 
 BEGIN_VS_SHADER_FLAGS( sfm_integercombine_shader, "Help for SFM integer HDR combine pass", SHADER_NOT_EDITABLE )
 	BEGIN_SHADER_PARAMS
@@ -56,13 +64,23 @@ BEGIN_VS_SHADER_FLAGS( sfm_integercombine_shader, "Help for SFM integer HDR comb
 			int fmt = VERTEX_POSITION;
 			pShaderShadow->VertexShaderVertexFormat( fmt, 2, 0, 0 ); // Two texture coordinates (first for high res, second for low res)
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( sfm_combine_vs50 );
+			SET_STATIC_VERTEX_SHADER( sfm_combine_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( sfm_combine_vs20 );
 			SET_STATIC_VERTEX_SHADER( sfm_combine_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( sfm_integercombine_ps50 );
+				SET_STATIC_PIXEL_SHADER( sfm_integercombine_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( sfm_integercombine_ps20b );
 				SET_STATIC_PIXEL_SHADER( sfm_integercombine_ps20b );
+#endif
 			}
 			else
 			{
@@ -78,13 +96,23 @@ BEGIN_VS_SHADER_FLAGS( sfm_integercombine_shader, "Help for SFM integer HDR comb
 
 			SetPixelShaderConstant( 0, BLOOMAMOUNT );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( sfm_combine_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( sfm_combine_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( sfm_combine_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( sfm_combine_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( sfm_integercombine_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( sfm_integercombine_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( sfm_integercombine_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( sfm_integercombine_ps20b );
+#endif
 			}
 			else
 			{

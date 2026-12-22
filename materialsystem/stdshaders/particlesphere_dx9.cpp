@@ -8,9 +8,17 @@
 
 #include "BaseVSShader.h"
 
+#ifdef STDSHADER_DX11
+#include "particlesphere_vs50.inc"
+#else
 #include "particlesphere_vs20.inc"
+#endif
 #include "particlesphere_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "particlesphere_ps50.inc"
+#else
 #include "particlesphere_ps20b.inc"
+#endif
 
 #include "cpp_shader_constant_register_map.h"
 
@@ -97,14 +105,27 @@ BEGIN_VS_SHADER_FLAGS( ParticleSphere_DX9, "Help for BumpmappedEnvMap", SHADER_N
 			pShaderShadow->BlendFunc( SHADER_BLEND_SRC_ALPHA, SHADER_BLEND_ONE_MINUS_SRC_ALPHA );
 			pShaderShadow->EnableDepthWrites( false );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( particlesphere_vs50 );
+			SET_STATIC_VERTEX_SHADER( particlesphere_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( particlesphere_vs20 );
 			SET_STATIC_VERTEX_SHADER( particlesphere_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( particlesphere_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( particlesphere_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( DEPTHBLEND, params[DEPTHBLEND]->GetIntValue() );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( particlesphere_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( particlesphere_ps20b );
+#endif
 			}
 			else
 			{
@@ -154,15 +175,31 @@ BEGIN_VS_SHADER_FLAGS( ParticleSphere_DX9, "Help for BumpmappedEnvMap", SHADER_N
 
 
 			// Compute the vertex shader index.
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( particlesphere_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( particlesphere_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( FOGTYPE, s_pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( particlesphere_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( particlesphere_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( particlesphere_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( particlesphere_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( particlesphere_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( particlesphere_ps20b );
+#endif
 			}
 			else
 			{

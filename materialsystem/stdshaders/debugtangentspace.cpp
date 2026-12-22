@@ -12,10 +12,18 @@
 
 #ifdef USE_NEW_SHADER
 #include "debugtangentspace_vs11.inc"
+#ifdef STDSHADER_DX11
+#include "debugtangentspace_vs50.inc"
+#else
 #include "debugtangentspace_vs20.inc"
+#endif
 #include "unlitgeneric_notexture_ps11.inc"
 #include "unlitgeneric_notexture_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "unlitgeneric_notexture_ps50.inc"
+#else
 #include "unlitgeneric_notexture_ps20b.inc"
+#endif
 
 #else
 #include "debugtangentspace.inc"
@@ -57,13 +65,23 @@ BEGIN_SHADER( DebugTangentSpace, "Help for DebugTangentSpace" )
 #ifdef USE_NEW_SHADER
 				if( g_pHardwareConfig->GetDXSupportLevel() >= 90 )
 				{
+#ifdef STDSHADER_DX11
+					DECLARE_STATIC_VERTEX_SHADER( debugtangentspace_vs50 );
+					SET_STATIC_VERTEX_SHADER( debugtangentspace_vs50 );
+#else
 					DECLARE_STATIC_VERTEX_SHADER( debugtangentspace_vs20 );
 					SET_STATIC_VERTEX_SHADER( debugtangentspace_vs20 );
+#endif
 
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_STATIC_PIXEL_SHADER( unlitgeneric_notexture_ps50 );
+						SET_STATIC_PIXEL_SHADER( unlitgeneric_notexture_ps50 );
+#else
 						DECLARE_STATIC_PIXEL_SHADER( unlitgeneric_notexture_ps20b );
 						SET_STATIC_PIXEL_SHADER( unlitgeneric_notexture_ps20b );
+#endif
 					}
 					else
 					{
@@ -92,16 +110,29 @@ BEGIN_SHADER( DebugTangentSpace, "Help for DebugTangentSpace" )
 #ifdef USE_NEW_SHADER
 				if( g_pHardwareConfig->GetDXSupportLevel() >= 90 )
 				{					
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_VERTEX_SHADER( debugtangentspace_vs50 );
+#else
 					DECLARE_DYNAMIC_VERTEX_SHADER( debugtangentspace_vs20 );
+#endif
 					SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
 					SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 					SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+					SET_DYNAMIC_VERTEX_SHADER( debugtangentspace_vs50 );
+#else
 					SET_DYNAMIC_VERTEX_SHADER( debugtangentspace_vs20 );
+#endif
 
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_DYNAMIC_PIXEL_SHADER( unlitgeneric_notexture_ps50 );
+						SET_DYNAMIC_PIXEL_SHADER( unlitgeneric_notexture_ps50 );
+#else
 						DECLARE_DYNAMIC_PIXEL_SHADER( unlitgeneric_notexture_ps20b );
 						SET_DYNAMIC_PIXEL_SHADER( unlitgeneric_notexture_ps20b );
+#endif
 					}
 					else
 					{

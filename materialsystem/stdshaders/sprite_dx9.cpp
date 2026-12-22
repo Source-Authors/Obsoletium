@@ -15,9 +15,17 @@
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
+#ifdef STDSHADER_DX11
+#include "sprite_vs50.inc"
+#else
 #include "sprite_vs20.inc"
+#endif
 #include "sprite_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "sprite_ps50.inc"
+#else
 #include "sprite_ps20b.inc"
+#endif
 
 // WARNING!  Change these in engine/SpriteGn.h if you change them here!
 #define SPR_VP_PARALLEL_UPRIGHT		0
@@ -134,20 +142,36 @@ BEGIN_VS_SHADER( Sprite_DX9,
 		int numTexCoords = 1;
 		s_pShaderShadow->VertexShaderVertexFormat( flags, numTexCoords, 0, 0 );
 
+#ifdef STDSHADER_DX11
+		DECLARE_STATIC_VERTEX_SHADER( sprite_vs50 );
+#else
 		DECLARE_STATIC_VERTEX_SHADER( sprite_vs20 );
+#endif
 		SET_STATIC_VERTEX_SHADER_COMBO( VERTEXCOLOR,  ( shaderFlags & SHADER_USE_VERTEX_COLOR ) ? true : false );
 		SET_STATIC_VERTEX_SHADER_COMBO( SRGB,  bSRGB );
+#ifdef STDSHADER_DX11
+		SET_STATIC_VERTEX_SHADER( sprite_vs50 );
+#else
 		SET_STATIC_VERTEX_SHADER( sprite_vs20 );
+#endif
 
 		if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // Always send GL down this path
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_PIXEL_SHADER( sprite_ps50 );
+#else
 			DECLARE_STATIC_PIXEL_SHADER( sprite_ps20b );
+#endif
 			SET_STATIC_PIXEL_SHADER_COMBO( VERTEXCOLOR,  ( shaderFlags &  SHADER_USE_VERTEX_COLOR ) ? true : false );
 			SET_STATIC_PIXEL_SHADER_COMBO( CONSTANTCOLOR,  ( shaderFlags & SHADER_USE_CONSTANT_COLOR ) ? true : false );
 			SET_STATIC_PIXEL_SHADER_COMBO( HDRTYPE,  g_pHardwareConfig->GetHDRType() );
 			SET_STATIC_PIXEL_SHADER_COMBO( SRGB, bSRGB );
 			SET_STATIC_PIXEL_SHADER_COMBO( SRGB_OUTPUT_ADAPTER, bSRGBOutputAdapter );
+#ifdef STDSHADER_DX11
+			SET_STATIC_PIXEL_SHADER( sprite_ps50 );
+#else
 			SET_STATIC_PIXEL_SHADER( sprite_ps20b );
+#endif
 		}
 		else
 		{
@@ -172,16 +196,32 @@ BEGIN_VS_SHADER( Sprite_DX9,
 
 		MaterialFogMode_t fogType = s_pShaderAPI->GetSceneFogMode();
 		int fogIndex = ( fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) ? 1 : 0;
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_VERTEX_SHADER( sprite_vs50 );
+#else
 		DECLARE_DYNAMIC_VERTEX_SHADER( sprite_vs20 );
+#endif
 		SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG,  fogIndex );
+#ifdef STDSHADER_DX11
+		SET_DYNAMIC_VERTEX_SHADER( sprite_vs50 );
+#else
 		SET_DYNAMIC_VERTEX_SHADER( sprite_vs20 );
+#endif
 
 		if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // Always send GL down this path
 		{
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_PIXEL_SHADER( sprite_ps50 );
+#else
 			DECLARE_DYNAMIC_PIXEL_SHADER( sprite_ps20b );
+#endif
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( HDRENABLED, IsHDREnabled() );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_PIXEL_SHADER( sprite_ps50 );
+#else
 			SET_DYNAMIC_PIXEL_SHADER( sprite_ps20b );
+#endif
 		}
 		else
 		{
@@ -380,16 +420,32 @@ BEGIN_VS_SHADER( Sprite_DX9,
 
 					MaterialFogMode_t fogType = s_pShaderAPI->GetSceneFogMode();
 					int fogIndex = ( fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) ? 1 : 0;
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_VERTEX_SHADER( sprite_vs50 );
+#else
 					DECLARE_DYNAMIC_VERTEX_SHADER( sprite_vs20 );
+#endif
 					SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG,  fogIndex );
+#ifdef STDSHADER_DX11
+					SET_DYNAMIC_VERTEX_SHADER( sprite_vs50 );
+#else
 					SET_DYNAMIC_VERTEX_SHADER( sprite_vs20 );
+#endif
 
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // Always send GL down this path
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_DYNAMIC_PIXEL_SHADER( sprite_ps50 );
+#else
 						DECLARE_DYNAMIC_PIXEL_SHADER( sprite_ps20b );
+#endif
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( HDRENABLED,  IsHDREnabled() );
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+						SET_DYNAMIC_PIXEL_SHADER( sprite_ps50 );
+#else
 						SET_DYNAMIC_PIXEL_SHADER( sprite_ps20b );
+#endif
 					}
 					else
 					{
@@ -437,16 +493,32 @@ BEGIN_VS_SHADER( Sprite_DX9,
 
 					MaterialFogMode_t fogType = s_pShaderAPI->GetSceneFogMode();
 					int fogIndex = ( fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) ? 1 : 0;
+#ifdef STDSHADER_DX11
+					DECLARE_DYNAMIC_VERTEX_SHADER( sprite_vs50 );
+#else
 					DECLARE_DYNAMIC_VERTEX_SHADER( sprite_vs20 );
+#endif
 					SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG,  fogIndex );
+#ifdef STDSHADER_DX11
+					SET_DYNAMIC_VERTEX_SHADER( sprite_vs50 );
+#else
 					SET_DYNAMIC_VERTEX_SHADER( sprite_vs20 );
+#endif
 
 					if( g_pHardwareConfig->SupportsPixelShaders_2_b() || g_pHardwareConfig->ShouldAlwaysUseShaderModel2bShaders() ) // Always send GL down this path
 					{
+#ifdef STDSHADER_DX11
+						DECLARE_DYNAMIC_PIXEL_SHADER( sprite_ps50 );
+#else
 						DECLARE_DYNAMIC_PIXEL_SHADER( sprite_ps20b );
+#endif
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( HDRENABLED,  IsHDREnabled() );
 						SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+#ifdef STDSHADER_DX11
+						SET_DYNAMIC_PIXEL_SHADER( sprite_ps50 );
+#else
 						SET_DYNAMIC_PIXEL_SHADER( sprite_ps20b );
+#endif
 					}
 					else
 					{

@@ -34,9 +34,14 @@ REM ignore -dx9_30
 if /i "%6" == "-dx9_30" shift /6
 
 if /i "%6" == "-force30" goto set_force30_arg
+if /i "%6" == "-force50" goto set_force50_arg
 goto set_force_end
 :set_force30_arg
 			set IS30=1
+			goto set_force_end
+:set_force50_arg
+			REM Shader Model 5.0 (stdshader_dx11)
+			set IS50=1
 			goto set_force_end
 :set_force_end
 
@@ -114,6 +119,9 @@ REM Nuke some files that we will add to later.
 set SHVER=20b
 if defined IS30 (
 	set SHVER=30
+)
+if defined IS50 (
+	set SHVER=50
 )
 
 title %1 %SHVER%

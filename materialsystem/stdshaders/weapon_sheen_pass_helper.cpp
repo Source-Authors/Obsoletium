@@ -10,9 +10,17 @@
 #include "convar.h"
 
 // Auto generated inc files
+#ifdef STDSHADER_DX11
+#include "weapon_sheen_pass_vs50.inc"
+#else
 #include "weapon_sheen_pass_vs20.inc"
+#endif
 #include "weapon_sheen_pass_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "weapon_sheen_pass_ps50.inc"
+#else
 #include "weapon_sheen_pass_ps20b.inc"
+#endif
 
 #ifndef _X360
 #include "weapon_sheen_pass_vs30.inc"
@@ -115,16 +123,32 @@ void DrawWeaponSheenPass( CBaseVSShader *pShader, IMaterialVar** params, IShader
 #endif
 		{
 			// Vertex Shader
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( weapon_sheen_pass_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( weapon_sheen_pass_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( BUMPMAP, bBumpMapping ? 1 : 0 );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( weapon_sheen_pass_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( weapon_sheen_pass_vs20 );
+#endif
 
 			// Pixel Shader
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( weapon_sheen_pass_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( weapon_sheen_pass_ps20b );
+#endif
 				SET_STATIC_PIXEL_SHADER_COMBO( BUMPMAP, bBumpMapping ? 1 : 0 );
+#ifdef STDSHADER_DX11
+				SET_STATIC_PIXEL_SHADER( weapon_sheen_pass_ps50 );
+#else
 				SET_STATIC_PIXEL_SHADER( weapon_sheen_pass_ps20b );
+#endif
 			}
 			else
 			{
@@ -196,16 +220,29 @@ void DrawWeaponSheenPass( CBaseVSShader *pShader, IMaterialVar** params, IShader
 #endif
 		{
 			// Set Vertex Shader Combos
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( weapon_sheen_pass_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( weapon_sheen_pass_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( SKINNING, pShaderAPI->GetCurrentNumBones() > 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( weapon_sheen_pass_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( weapon_sheen_pass_vs20 );
+#endif
 
 			// Set Pixel Shader Combos
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( weapon_sheen_pass_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( weapon_sheen_pass_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( weapon_sheen_pass_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( weapon_sheen_pass_ps20b );
+#endif
 			}
 			else
 			{

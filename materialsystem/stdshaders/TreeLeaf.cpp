@@ -9,8 +9,13 @@
 #include "BaseVSShader.h"
 
 #include "treeleaf_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "treeleaf_ps50.inc"
+#include "treeleaf_vs50.inc"
+#else
 #include "treeleaf_ps20b.inc"
 #include "treeleaf_vs20.inc"
+#endif
 
 BEGIN_VS_SHADER_FLAGS( TreeLeaf, "Help for TreeLeaf", SHADER_NOT_EDITABLE )
 
@@ -56,15 +61,28 @@ BEGIN_VS_SHADER_FLAGS( TreeLeaf, "Help for TreeLeaf", SHADER_NOT_EDITABLE )
 
 			bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( treeleaf_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( treeleaf_vs20 );
+#endif
 			SET_STATIC_VERTEX_SHADER_COMBO( HALFLAMBERT, true );
 			SET_STATIC_VERTEX_SHADER_COMBO( USE_STATIC_CONTROL_FLOW, bUseStaticControlFlow );
+#ifdef STDSHADER_DX11
+			SET_STATIC_VERTEX_SHADER( treeleaf_vs50 );
+#else
 			SET_STATIC_VERTEX_SHADER( treeleaf_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( treeleaf_ps50 );
+				SET_STATIC_PIXEL_SHADER( treeleaf_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( treeleaf_ps20b );
 				SET_STATIC_PIXEL_SHADER( treeleaf_ps20b );
+#endif
 			}
 			else
 			{
@@ -91,11 +109,19 @@ BEGIN_VS_SHADER_FLAGS( TreeLeaf, "Help for TreeLeaf", SHADER_NOT_EDITABLE )
 
 			bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( treeleaf_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( treeleaf_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DYNAMIC_LIGHT, lightState.HasDynamicLight() );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( STATIC_LIGHT, lightState.m_bStaticLightVertex ? 1 : 0 );
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( NUM_LIGHTS, bUseStaticControlFlow ? 0 : lightState.m_nNumLights );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( treeleaf_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( treeleaf_vs20 );
+#endif
 		}
 		Draw( );
 	}

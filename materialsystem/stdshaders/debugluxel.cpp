@@ -8,9 +8,17 @@
 
 #include "shaderlib/CShader.h"
 
+#ifdef STDSHADER_DX11
+#include "debugluxel_ps50.inc"
+#else
 #include "debugluxel_ps20b.inc"
+#endif
 #include "debugluxel_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "debugluxel_vs50.inc"
+#else
 #include "debugluxel_vs20.inc"
+#endif
 
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -44,13 +52,23 @@ BEGIN_SHADER_FLAGS( DebugLuxels, "Help for DebugLuxels", SHADER_NOT_EDITABLE )
 		{
 			pShaderShadow->EnableTexture( SHADER_SAMPLER0, true );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( debugluxel_vs50 );
+			SET_STATIC_VERTEX_SHADER( debugluxel_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( debugluxel_vs20 );
 			SET_STATIC_VERTEX_SHADER( debugluxel_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( debugluxel_ps50 );
+				SET_STATIC_PIXEL_SHADER( debugluxel_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( debugluxel_ps20b );
 				SET_STATIC_PIXEL_SHADER( debugluxel_ps20b );
+#endif
 			}
 			else
 			{
@@ -72,13 +90,23 @@ BEGIN_SHADER_FLAGS( DebugLuxels, "Help for DebugLuxels", SHADER_NOT_EDITABLE )
 				pShaderAPI->GetLightmapDimensions( &texCoordScaleX, &texCoordScaleY );
 			}
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( debugluxel_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( debugluxel_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( debugluxel_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( debugluxel_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( debugluxel_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( debugluxel_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( debugluxel_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( debugluxel_ps20b );
+#endif
 			}
 			else
 			{

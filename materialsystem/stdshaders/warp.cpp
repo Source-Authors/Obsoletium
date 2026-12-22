@@ -11,8 +11,13 @@
 #include "warp_ps20.inc"
 #include "warp_ps20b.inc"
 #include "warp_vs20.inc"
+#ifdef STDSHADER_DX11
+#include "warp_ps50.inc"
+#include "warp_vs50.inc"
+#else
 #include "warp_ps30.inc"
 #include "warp_vs30.inc"
+#endif
 
 #include "../materialsystem_global.h"
 
@@ -149,11 +154,21 @@ BEGIN_VS_SHADER( warp, "Help for warp" )
 			}
 			else
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_VERTEX_SHADER( warp_vs50 );
+				SET_STATIC_VERTEX_SHADER( warp_vs50 );
+#else
 				DECLARE_STATIC_VERTEX_SHADER( warp_vs30 );
 				SET_STATIC_VERTEX_SHADER( warp_vs30 );
+#endif
 
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( warp_ps50 );
+				SET_STATIC_PIXEL_SHADER( warp_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( warp_ps30 );
 				SET_STATIC_PIXEL_SHADER( warp_ps30 );
+#endif
 			}
 		}
 
@@ -232,12 +247,25 @@ BEGIN_VS_SHADER( warp, "Help for warp" )
 			}
 			else
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_VERTEX_SHADER( warp_vs50 );
+				SET_DYNAMIC_VERTEX_SHADER( warp_vs50 );
+#else
 				DECLARE_DYNAMIC_VERTEX_SHADER( warp_vs30 );
 				SET_DYNAMIC_VERTEX_SHADER( warp_vs30 );
+#endif
 
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( warp_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( warp_ps30 );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( DISTORT_TYPE, nDistortType );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( warp_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( warp_ps30 );
+#endif
 			}
 
 			DynamicCmdsOut.End();

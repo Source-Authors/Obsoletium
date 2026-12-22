@@ -8,7 +8,11 @@
 #include "BaseVSShader.h"
 
 #include "compositor_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "compositor_ps50.inc"
+#else
 #include "compositor_ps20b.inc"
+#endif
 #include "materialsystem/combineoperations.h"
 
 #include "tier0/memdbgon.h"
@@ -180,7 +184,11 @@ static void DrawCompositorStage_common( CBaseVSShader *pShader, IMaterialVar **p
 		int fmt = VERTEX_POSITION;
 		pShaderShadow->VertexShaderVertexFormat( fmt, 1, 0, 0 );
 
+#ifdef STDSHADER_DX11
+		pShaderShadow->SetVertexShader( "compositor_vs50", 0 );
+#else
 		pShaderShadow->SetVertexShader( "compositor_vs20", 0 );
+#endif
 	}
 
 	DYNAMIC_STATE
@@ -409,9 +417,17 @@ static void DrawCompositorStage_ps20b( CBaseVSShader *pShader, IMaterialVar **pa
 		pShaderShadow->EnableSRGBRead( SHADER_SAMPLER2, true );
 		pShaderShadow->EnableSRGBRead( SHADER_SAMPLER3, true );
 
+#ifdef STDSHADER_DX11
+		DECLARE_STATIC_PIXEL_SHADER( compositor_ps50 );
+#else
 		DECLARE_STATIC_PIXEL_SHADER( compositor_ps20b );
+#endif
 		SET_STATIC_PIXEL_SHADER_COMBO( COMBINE_MODE, nCombineMode );
+#ifdef STDSHADER_DX11
+		SET_STATIC_PIXEL_SHADER( compositor_ps50 );
+#else
 		SET_STATIC_PIXEL_SHADER( compositor_ps20b );
+#endif
 
 		pShader->Draw();
 	}
@@ -438,9 +454,17 @@ static void DrawCompositorStage_ps20b( CBaseVSShader *pShader, IMaterialVar **pa
 		if ( textureCountThisPass > 3 ) pShader->SetVertexShaderMatrix2x4( 8,  info.m_nTexTransform[ 3 ] );
 		if ( textureCountThisPass > 3 ) pShader->SetPixelShaderConstant( 5, info.m_nTexAdjustLevels[ 3 ] );
 			
+#ifdef STDSHADER_DX11
+		DECLARE_DYNAMIC_PIXEL_SHADER( compositor_ps50 );
+#else
 		DECLARE_DYNAMIC_PIXEL_SHADER( compositor_ps20b );
+#endif
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( DEBUG_MODE, 0 );
+#ifdef STDSHADER_DX11
+		SET_DYNAMIC_PIXEL_SHADER( compositor_ps50 );
+#else
 		SET_DYNAMIC_PIXEL_SHADER( compositor_ps20b );
+#endif
 
 		pShader->Draw();
 	}

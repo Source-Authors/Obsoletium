@@ -9,7 +9,11 @@
 #include "common_hlsl_cpp_consts.h"
 
 #include "HDRSelectRange_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "hdrselectrange_ps50.inc"
+#else
 #include "HDRSelectRange_ps20b.inc"
+#endif
 
 
 BEGIN_VS_SHADER_FLAGS( HDRSelectRange, "Help for HDRSelectRange", SHADER_NOT_EDITABLE )
@@ -46,12 +50,21 @@ BEGIN_VS_SHADER_FLAGS( HDRSelectRange, "Help for HDRSelectRange", SHADER_NOT_EDI
 			int fmt = VERTEX_POSITION;
 			pShaderShadow->VertexShaderVertexFormat( fmt, 1, 0, 0 );
 
+#ifdef STDSHADER_DX11
+			pShaderShadow->SetVertexShader( "hdrselectrange_vs50", 0 );
+#else
 			pShaderShadow->SetVertexShader( "HDRSelectRange_vs20", 0 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( hdrselectrange_ps50 );
+				SET_STATIC_PIXEL_SHADER( hdrselectrange_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( hdrselectrange_ps20b );
 				SET_STATIC_PIXEL_SHADER( hdrselectrange_ps20b );
+#endif
 			}
 			else
 			{
@@ -68,8 +81,13 @@ BEGIN_VS_SHADER_FLAGS( HDRSelectRange, "Help for HDRSelectRange", SHADER_NOT_EDI
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( hdrselectrange_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( hdrselectrange_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( hdrselectrange_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( hdrselectrange_ps20b );
+#endif
 			}
 			else
 			{

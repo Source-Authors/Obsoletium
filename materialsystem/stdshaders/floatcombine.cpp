@@ -7,9 +7,17 @@
 
 #include "BaseVSShader.h"
 
+#ifdef STDSHADER_DX11
+#include "screenspaceeffect_vs50.inc"
+#else
 #include "screenspaceeffect_vs20.inc"
+#endif
 #include "floatcombine_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "floatcombine_ps50.inc"
+#else
 #include "floatcombine_ps20b.inc"
+#endif
 
 BEGIN_VS_SHADER_FLAGS( floatcombine, "Help for floatcombine", SHADER_NOT_EDITABLE )
 	BEGIN_SHADER_PARAMS
@@ -62,13 +70,23 @@ BEGIN_VS_SHADER_FLAGS( floatcombine, "Help for floatcombine", SHADER_NOT_EDITABL
 			pShaderShadow->EnableSRGBWrite( true );
 
 			// Pre-cache shaders
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_STATIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( floatcombine_ps50 );
+				SET_STATIC_PIXEL_SHADER( floatcombine_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( floatcombine_ps20b );
 				SET_STATIC_PIXEL_SHADER( floatcombine_ps20b );
+#endif
 			}
 			else
 			{
@@ -99,13 +117,23 @@ BEGIN_VS_SHADER_FLAGS( floatcombine, "Help for floatcombine", SHADER_NOT_EDITABL
 				      (float)(1.0/bloom_texture->GetActualWidth()), (float)(1.0/bloom_texture->GetActualHeight()) };
 			pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, v0, 1 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( screenspaceeffect_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( floatcombine_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( floatcombine_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( floatcombine_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( floatcombine_ps20b );
+#endif
 			}
 			else
 			{

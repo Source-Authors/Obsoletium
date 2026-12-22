@@ -8,8 +8,13 @@
 #include "BaseVSShader.h"
 #include "common_hlsl_cpp_consts.h"
 #include "HDRCombineTo16Bit_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "hdrcombineto16bit_ps50.inc"
+#include "hdrcombineto16bit_vs50.inc"
+#else
 #include "HDRCombineTo16Bit_ps20b.inc"
 #include "HDRCombineTo16Bit_vs20.inc"
+#endif
 #include "convar.h"
 
 BEGIN_VS_SHADER_FLAGS( HDRCombineTo16Bit, "Help for HDRCombineTo16Bit", SHADER_NOT_EDITABLE )
@@ -46,13 +51,23 @@ BEGIN_VS_SHADER_FLAGS( HDRCombineTo16Bit, "Help for HDRCombineTo16Bit", SHADER_N
 			int fmt = VERTEX_POSITION;
 			pShaderShadow->VertexShaderVertexFormat( fmt, 1, 0, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( hdrcombineto16bit_vs50 );
+			SET_STATIC_VERTEX_SHADER( hdrcombineto16bit_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( hdrcombineto16bit_vs20 );
 			SET_STATIC_VERTEX_SHADER( hdrcombineto16bit_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( hdrcombineto16bit_ps50 );
+				SET_STATIC_PIXEL_SHADER( hdrcombineto16bit_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( hdrcombineto16bit_ps20b );
 				SET_STATIC_PIXEL_SHADER( hdrcombineto16bit_ps20b );
+#endif
 			}
 			else
 			{
@@ -64,13 +79,23 @@ BEGIN_VS_SHADER_FLAGS( HDRCombineTo16Bit, "Help for HDRCombineTo16Bit", SHADER_N
 		DYNAMIC_STATE
 		{
 			BindTexture( SHADER_SAMPLER0, SOURCEMRTRENDERTARGET, -1 );
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( hdrcombineto16bit_vs50 );
+			SET_DYNAMIC_VERTEX_SHADER( hdrcombineto16bit_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( hdrcombineto16bit_vs20 );
 			SET_DYNAMIC_VERTEX_SHADER( hdrcombineto16bit_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( hdrcombineto16bit_ps50 );
+				SET_DYNAMIC_PIXEL_SHADER( hdrcombineto16bit_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( hdrcombineto16bit_ps20b );
 				SET_DYNAMIC_PIXEL_SHADER( hdrcombineto16bit_ps20b );
+#endif
 			}
 			else
 			{

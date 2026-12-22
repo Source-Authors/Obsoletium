@@ -8,9 +8,17 @@
 
 #include "BaseVSShader.h"
 
+#ifdef STDSHADER_DX11
+#include "cable_vs50.inc"
+#else
 #include "cable_vs20.inc"
+#endif
 #include "cable_ps20.inc"
+#ifdef STDSHADER_DX11
+#include "cable_ps50.inc"
+#else
 #include "cable_ps20b.inc"
+#endif
 #include "cpp_shader_constant_register_map.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -73,13 +81,23 @@ BEGIN_VS_SHADER( Cable_DX9,
 				VERTEX_POSITION | VERTEX_COLOR | VERTEX_TANGENT_S | VERTEX_TANGENT_T, 
 				2, tCoordDimensions, 0 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_STATIC_VERTEX_SHADER( cable_vs50 );
+			SET_STATIC_VERTEX_SHADER( cable_vs50 );
+#else
 			DECLARE_STATIC_VERTEX_SHADER( cable_vs20 );
 			SET_STATIC_VERTEX_SHADER( cable_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_STATIC_PIXEL_SHADER( cable_ps50 );
+				SET_STATIC_PIXEL_SHADER( cable_ps50 );
+#else
 				DECLARE_STATIC_PIXEL_SHADER( cable_ps20b );
 				SET_STATIC_PIXEL_SHADER( cable_ps20b );
+#endif
 			}
 			else
 			{
@@ -118,16 +136,32 @@ BEGIN_VS_SHADER( Cable_DX9,
 			vEyePos_SpecExponent[3] = 0.0f;
 			pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
 
+#ifdef STDSHADER_DX11
+			DECLARE_DYNAMIC_VERTEX_SHADER( cable_vs50 );
+#else
 			DECLARE_DYNAMIC_VERTEX_SHADER( cable_vs20 );
+#endif
 			SET_DYNAMIC_VERTEX_SHADER_COMBO( DOWATERFOG, pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z );
+#ifdef STDSHADER_DX11
+			SET_DYNAMIC_VERTEX_SHADER( cable_vs50 );
+#else
 			SET_DYNAMIC_VERTEX_SHADER( cable_vs20 );
+#endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 			{
+#ifdef STDSHADER_DX11
+				DECLARE_DYNAMIC_PIXEL_SHADER( cable_ps50 );
+#else
 				DECLARE_DYNAMIC_PIXEL_SHADER( cable_ps20b );
+#endif
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bFullyOpaque && pShaderAPI->ShouldWriteDepthToDestAlpha() );
+#ifdef STDSHADER_DX11
+				SET_DYNAMIC_PIXEL_SHADER( cable_ps50 );
+#else
 				SET_DYNAMIC_PIXEL_SHADER( cable_ps20b );
+#endif
 			}
 			else
 			{
