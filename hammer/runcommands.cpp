@@ -93,7 +93,7 @@ CString CCommandExecuter::EncodeCommand( const char *pCommand ) const
 	// 'a' - 'p'
 	intp  len = V_strlen( pCommand );
 	char *pTempStr = new char[len * 2 + 1];
-	RunCodeAtScopeExit( pTempStr );
+	RunCodeAtScopeExit( delete[] pTempStr );
 	for ( int i = 0; i < len; i++ )
 	{
 		pTempStr[i * 2 + 0] = 'a' + ( ( (unsigned char)pCommand[i] >> 0 ) & 0xF );
