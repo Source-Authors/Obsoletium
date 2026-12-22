@@ -1503,7 +1503,7 @@ void COP_Output::UpdateColumnHeaderText(int nColumn, bool bIsSortColumn, SortDir
 
 	if (szHeaderText[0] != '\0')
 	{
-		nMarker = V_strlen(szHeaderText) - 3;
+		nMarker = V_strlen(szHeaderText) - 1;
 		char chMarker = szHeaderText[nMarker];
 
 		if ((chMarker == '>') || (chMarker == '<'))
