@@ -1,362 +1,226 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// ( $FLASHLIGHT != 0 ) && ( $NUM_LIGHTS > 0 )
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+
+#pragma once
 #include "shaderlib/cshader.h"
 class vortwarp_ps30_Static_Index
 {
-private:
-	int m_nCONVERT_TO_SRGB;
-#ifndef NDEBUG
-	bool m_bCONVERT_TO_SRGB;
-#endif
+	unsigned int m_nCONVERT_TO_SRGB : 2;
+	unsigned int m_nBASETEXTURE : 2;
+	unsigned int m_nCUBEMAP : 2;
+	unsigned int m_nDIFFUSELIGHTING : 2;
+	unsigned int m_nNORMALMAPALPHAENVMAPMASK : 2;
+	unsigned int m_nHALFLAMBERT : 2;
+	unsigned int m_nFLASHLIGHT : 2;
+	unsigned int m_nTRANSLUCENT : 2;
+#ifdef _DEBUG
+	bool m_bBASETEXTURE : 1;
+	bool m_bCUBEMAP : 1;
+	bool m_bDIFFUSELIGHTING : 1;
+	bool m_bNORMALMAPALPHAENVMAPMASK : 1;
+	bool m_bHALFLAMBERT : 1;
+	bool m_bFLASHLIGHT : 1;
+	bool m_bTRANSLUCENT : 1;
+#endif	// _DEBUG
 public:
 	void SetCONVERT_TO_SRGB( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCONVERT_TO_SRGB = i;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
 	}
-	void SetCONVERT_TO_SRGB( bool i )
-	{
-		m_nCONVERT_TO_SRGB = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
-	}
-private:
-	int m_nBASETEXTURE;
-#ifndef NDEBUG
-	bool m_bBASETEXTURE;
-#endif
-public:
+
 	void SetBASETEXTURE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nBASETEXTURE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bBASETEXTURE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetBASETEXTURE( bool i )
-	{
-		m_nBASETEXTURE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bBASETEXTURE = true;
-#endif
-	}
-private:
-	int m_nCUBEMAP;
-#ifndef NDEBUG
-	bool m_bCUBEMAP;
-#endif
-public:
+
 	void SetCUBEMAP( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCUBEMAP = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bCUBEMAP = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetCUBEMAP( bool i )
-	{
-		m_nCUBEMAP = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCUBEMAP = true;
-#endif
-	}
-private:
-	int m_nDIFFUSELIGHTING;
-#ifndef NDEBUG
-	bool m_bDIFFUSELIGHTING;
-#endif
-public:
+
 	void SetDIFFUSELIGHTING( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nDIFFUSELIGHTING = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bDIFFUSELIGHTING = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetDIFFUSELIGHTING( bool i )
-	{
-		m_nDIFFUSELIGHTING = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bDIFFUSELIGHTING = true;
-#endif
-	}
-private:
-	int m_nNORMALMAPALPHAENVMAPMASK;
-#ifndef NDEBUG
-	bool m_bNORMALMAPALPHAENVMAPMASK;
-#endif
-public:
+
 	void SetNORMALMAPALPHAENVMAPMASK( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nNORMALMAPALPHAENVMAPMASK = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bNORMALMAPALPHAENVMAPMASK = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetNORMALMAPALPHAENVMAPMASK( bool i )
-	{
-		m_nNORMALMAPALPHAENVMAPMASK = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bNORMALMAPALPHAENVMAPMASK = true;
-#endif
-	}
-private:
-	int m_nHALFLAMBERT;
-#ifndef NDEBUG
-	bool m_bHALFLAMBERT;
-#endif
-public:
+
 	void SetHALFLAMBERT( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nHALFLAMBERT = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bHALFLAMBERT = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetHALFLAMBERT( bool i )
-	{
-		m_nHALFLAMBERT = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bHALFLAMBERT = true;
-#endif
-	}
-private:
-	int m_nFLASHLIGHT;
-#ifndef NDEBUG
-	bool m_bFLASHLIGHT;
-#endif
-public:
+
 	void SetFLASHLIGHT( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nFLASHLIGHT = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bFLASHLIGHT = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetFLASHLIGHT( bool i )
-	{
-		m_nFLASHLIGHT = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bFLASHLIGHT = true;
-#endif
-	}
-private:
-	int m_nTRANSLUCENT;
-#ifndef NDEBUG
-	bool m_bTRANSLUCENT;
-#endif
-public:
+
 	void SetTRANSLUCENT( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nTRANSLUCENT = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bTRANSLUCENT = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetTRANSLUCENT( bool i )
+
+	vortwarp_ps30_Static_Index(  )
 	{
-		m_nTRANSLUCENT = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bTRANSLUCENT = true;
-#endif
-	}
-public:
-	vortwarp_ps30_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif  // !NDEBUG
-		m_nCONVERT_TO_SRGB =  g_pHardwareConfig->NeedsShaderSRGBConversion();
-#ifndef NDEBUG
-		m_bBASETEXTURE = false;
-#endif  // !NDEBUG
+		m_nCONVERT_TO_SRGB = g_pHardwareConfig->NeedsShaderSRGBConversion();
 		m_nBASETEXTURE = 0;
-#ifndef NDEBUG
-		m_bCUBEMAP = false;
-#endif  // !NDEBUG
 		m_nCUBEMAP = 0;
-#ifndef NDEBUG
-		m_bDIFFUSELIGHTING = false;
-#endif  // !NDEBUG
 		m_nDIFFUSELIGHTING = 0;
-#ifndef NDEBUG
-		m_bNORMALMAPALPHAENVMAPMASK = false;
-#endif  // !NDEBUG
 		m_nNORMALMAPALPHAENVMAPMASK = 0;
-#ifndef NDEBUG
-		m_bHALFLAMBERT = false;
-#endif  // !NDEBUG
 		m_nHALFLAMBERT = 0;
-#ifndef NDEBUG
-		m_bFLASHLIGHT = false;
-#endif  // !NDEBUG
 		m_nFLASHLIGHT = 0;
-#ifndef NDEBUG
-		m_bTRANSLUCENT = false;
-#endif  // !NDEBUG
 		m_nTRANSLUCENT = 0;
+#ifdef _DEBUG
+		m_bBASETEXTURE = false;
+		m_bCUBEMAP = false;
+		m_bDIFFUSELIGHTING = false;
+		m_bNORMALMAPALPHAENVMAPMASK = false;
+		m_bHALFLAMBERT = false;
+		m_bFLASHLIGHT = false;
+		m_bTRANSLUCENT = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bCONVERT_TO_SRGB && m_bBASETEXTURE && m_bCUBEMAP && m_bDIFFUSELIGHTING && m_bNORMALMAPALPHAENVMAPMASK && m_bHALFLAMBERT && m_bFLASHLIGHT && m_bTRANSLUCENT;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bBASETEXTURE && m_bCUBEMAP && m_bDIFFUSELIGHTING && m_bNORMALMAPALPHAENVMAPMASK && m_bHALFLAMBERT && m_bFLASHLIGHT && m_bTRANSLUCENT );
 		return ( 80 * m_nCONVERT_TO_SRGB ) + ( 160 * m_nBASETEXTURE ) + ( 320 * m_nCUBEMAP ) + ( 640 * m_nDIFFUSELIGHTING ) + ( 1280 * m_nNORMALMAPALPHAENVMAPMASK ) + ( 2560 * m_nHALFLAMBERT ) + ( 5120 * m_nFLASHLIGHT ) + ( 10240 * m_nTRANSLUCENT ) + 0;
 	}
 };
-#define shaderStaticTest_vortwarp_ps30 psh_forgot_to_set_static_BASETEXTURE + psh_forgot_to_set_static_CUBEMAP + psh_forgot_to_set_static_DIFFUSELIGHTING + psh_forgot_to_set_static_NORMALMAPALPHAENVMAPMASK + psh_forgot_to_set_static_HALFLAMBERT + psh_forgot_to_set_static_FLASHLIGHT + psh_forgot_to_set_static_TRANSLUCENT + 0
+
+#define shaderStaticTest_vortwarp_ps30 psh_forgot_to_set_static_BASETEXTURE + psh_forgot_to_set_static_CUBEMAP + psh_forgot_to_set_static_DIFFUSELIGHTING + psh_forgot_to_set_static_NORMALMAPALPHAENVMAPMASK + psh_forgot_to_set_static_HALFLAMBERT + psh_forgot_to_set_static_FLASHLIGHT + psh_forgot_to_set_static_TRANSLUCENT
+
+
 class vortwarp_ps30_Dynamic_Index
 {
-private:
-	int m_nWRITEWATERFOGTODESTALPHA;
-#ifndef NDEBUG
-	bool m_bWRITEWATERFOGTODESTALPHA;
-#endif
+	unsigned int m_nWRITEWATERFOGTODESTALPHA : 2;
+	unsigned int m_nPIXELFOGTYPE : 2;
+	unsigned int m_nWARPINGIN : 2;
+	unsigned int m_nAMBIENT_LIGHT : 2;
+	unsigned int m_nNUM_LIGHTS : 3;
+#ifdef _DEBUG
+	bool m_bWRITEWATERFOGTODESTALPHA : 1;
+	bool m_bPIXELFOGTYPE : 1;
+	bool m_bWARPINGIN : 1;
+	bool m_bAMBIENT_LIGHT : 1;
+	bool m_bNUM_LIGHTS : 1;
+#endif	// _DEBUG
 public:
 	void SetWRITEWATERFOGTODESTALPHA( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nWRITEWATERFOGTODESTALPHA = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bWRITEWATERFOGTODESTALPHA = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetWRITEWATERFOGTODESTALPHA( bool i )
-	{
-		m_nWRITEWATERFOGTODESTALPHA = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bWRITEWATERFOGTODESTALPHA = true;
-#endif
-	}
-private:
-	int m_nPIXELFOGTYPE;
-#ifndef NDEBUG
-	bool m_bPIXELFOGTYPE;
-#endif
-public:
+
 	void SetPIXELFOGTYPE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nPIXELFOGTYPE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bPIXELFOGTYPE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetPIXELFOGTYPE( bool i )
-	{
-		m_nPIXELFOGTYPE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = true;
-#endif
-	}
-private:
-	int m_nWARPINGIN;
-#ifndef NDEBUG
-	bool m_bWARPINGIN;
-#endif
-public:
+
 	void SetWARPINGIN( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nWARPINGIN = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bWARPINGIN = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetWARPINGIN( bool i )
-	{
-		m_nWARPINGIN = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bWARPINGIN = true;
-#endif
-	}
-private:
-	int m_nAMBIENT_LIGHT;
-#ifndef NDEBUG
-	bool m_bAMBIENT_LIGHT;
-#endif
-public:
+
 	void SetAMBIENT_LIGHT( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nAMBIENT_LIGHT = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bAMBIENT_LIGHT = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetAMBIENT_LIGHT( bool i )
-	{
-		m_nAMBIENT_LIGHT = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bAMBIENT_LIGHT = true;
-#endif
-	}
-private:
-	int m_nNUM_LIGHTS;
-#ifndef NDEBUG
-	bool m_bNUM_LIGHTS;
-#endif
-public:
+
 	void SetNUM_LIGHTS( int i )
 	{
 		Assert( i >= 0 && i <= 4 );
 		m_nNUM_LIGHTS = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bNUM_LIGHTS = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetNUM_LIGHTS( bool i )
+
+	vortwarp_ps30_Dynamic_Index(  )
 	{
-		m_nNUM_LIGHTS = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bNUM_LIGHTS = true;
-#endif
-	}
-public:
-	vortwarp_ps30_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bWRITEWATERFOGTODESTALPHA = false;
-#endif  // !NDEBUG
 		m_nWRITEWATERFOGTODESTALPHA = 0;
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = false;
-#endif  // !NDEBUG
 		m_nPIXELFOGTYPE = 0;
-#ifndef NDEBUG
-		m_bWARPINGIN = false;
-#endif  // !NDEBUG
 		m_nWARPINGIN = 0;
-#ifndef NDEBUG
-		m_bAMBIENT_LIGHT = false;
-#endif  // !NDEBUG
 		m_nAMBIENT_LIGHT = 0;
-#ifndef NDEBUG
-		m_bNUM_LIGHTS = false;
-#endif  // !NDEBUG
 		m_nNUM_LIGHTS = 0;
+#ifdef _DEBUG
+		m_bWRITEWATERFOGTODESTALPHA = false;
+		m_bPIXELFOGTYPE = false;
+		m_bWARPINGIN = false;
+		m_bAMBIENT_LIGHT = false;
+		m_bNUM_LIGHTS = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bWRITEWATERFOGTODESTALPHA && m_bPIXELFOGTYPE && m_bWARPINGIN && m_bAMBIENT_LIGHT && m_bNUM_LIGHTS;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bWRITEWATERFOGTODESTALPHA && m_bPIXELFOGTYPE && m_bWARPINGIN && m_bAMBIENT_LIGHT && m_bNUM_LIGHTS );
+		AssertMsg( !( 1 && ( 1 && ( ( m_nPIXELFOGTYPE != 1 ) && m_nWRITEWATERFOGTODESTALPHA ) ) ), "Invalid combo combination ( 1 && ( 1 && ( ( PIXELFOGTYPE != 1 ) && WRITEWATERFOGTODESTALPHA ) ) )" );
+		AssertMsg( !( 1 && ( 1 && ( ( m_nPIXELFOGTYPE != 1 ) && m_nWRITEWATERFOGTODESTALPHA ) ) ), "Invalid combo combination ( 1 && ( 1 && ( ( PIXELFOGTYPE != 1 ) && WRITEWATERFOGTODESTALPHA ) ) )" );
 		return ( 1 * m_nWRITEWATERFOGTODESTALPHA ) + ( 2 * m_nPIXELFOGTYPE ) + ( 4 * m_nWARPINGIN ) + ( 8 * m_nAMBIENT_LIGHT ) + ( 16 * m_nNUM_LIGHTS ) + 0;
 	}
 };
-#define shaderDynamicTest_vortwarp_ps30 psh_forgot_to_set_dynamic_WRITEWATERFOGTODESTALPHA + psh_forgot_to_set_dynamic_PIXELFOGTYPE + psh_forgot_to_set_dynamic_WARPINGIN + psh_forgot_to_set_dynamic_AMBIENT_LIGHT + psh_forgot_to_set_dynamic_NUM_LIGHTS + 0
+
+#define shaderDynamicTest_vortwarp_ps30 psh_forgot_to_set_dynamic_WRITEWATERFOGTODESTALPHA + psh_forgot_to_set_dynamic_PIXELFOGTYPE + psh_forgot_to_set_dynamic_WARPINGIN + psh_forgot_to_set_dynamic_AMBIENT_LIGHT + psh_forgot_to_set_dynamic_NUM_LIGHTS
+

@@ -1,87 +1,68 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+
+#pragma once
 #include "shaderlib/cshader.h"
 class sky_ps20b_Static_Index
 {
-private:
-	int m_nCONVERT_TO_SRGB;
-#ifndef NDEBUG
-	bool m_bCONVERT_TO_SRGB;
-#endif
+	unsigned int m_nCONVERT_TO_SRGB : 2;
 public:
 	void SetCONVERT_TO_SRGB( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCONVERT_TO_SRGB = i;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
 	}
-	void SetCONVERT_TO_SRGB( bool i )
+
+	sky_ps20b_Static_Index(  )
 	{
-		m_nCONVERT_TO_SRGB = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
+		m_nCONVERT_TO_SRGB = g_pHardwareConfig->NeedsShaderSRGBConversion();
 	}
-public:
-	sky_ps20b_Static_Index( )
+
+	int GetIndex() const
 	{
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif  // !NDEBUG
-		m_nCONVERT_TO_SRGB =  g_pHardwareConfig->NeedsShaderSRGBConversion();
-	}
-	int GetIndex()
-	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bCONVERT_TO_SRGB;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
 		return ( 2 * m_nCONVERT_TO_SRGB ) + 0;
 	}
 };
-#define shaderStaticTest_sky_ps20b 0
+
+#define shaderStaticTest_sky_ps20b 1
+
+
 class sky_ps20b_Dynamic_Index
 {
-private:
-	int m_nWRITE_DEPTH_TO_DESTALPHA;
-#ifndef NDEBUG
-	bool m_bWRITE_DEPTH_TO_DESTALPHA;
-#endif
+	unsigned int m_nWRITE_DEPTH_TO_DESTALPHA : 2;
+#ifdef _DEBUG
+	bool m_bWRITE_DEPTH_TO_DESTALPHA : 1;
+#endif	// _DEBUG
 public:
 	void SetWRITE_DEPTH_TO_DESTALPHA( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nWRITE_DEPTH_TO_DESTALPHA = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bWRITE_DEPTH_TO_DESTALPHA = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetWRITE_DEPTH_TO_DESTALPHA( bool i )
+
+	sky_ps20b_Dynamic_Index(  )
 	{
-		m_nWRITE_DEPTH_TO_DESTALPHA = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bWRITE_DEPTH_TO_DESTALPHA = true;
-#endif
-	}
-public:
-	sky_ps20b_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bWRITE_DEPTH_TO_DESTALPHA = false;
-#endif  // !NDEBUG
 		m_nWRITE_DEPTH_TO_DESTALPHA = 0;
+#ifdef _DEBUG
+		m_bWRITE_DEPTH_TO_DESTALPHA = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bWRITE_DEPTH_TO_DESTALPHA;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bWRITE_DEPTH_TO_DESTALPHA );
 		return ( 1 * m_nWRITE_DEPTH_TO_DESTALPHA ) + 0;
 	}
 };
-#define shaderDynamicTest_sky_ps20b psh_forgot_to_set_dynamic_WRITE_DEPTH_TO_DESTALPHA + 0
+
+#define shaderDynamicTest_sky_ps20b psh_forgot_to_set_dynamic_WRITE_DEPTH_TO_DESTALPHA
+

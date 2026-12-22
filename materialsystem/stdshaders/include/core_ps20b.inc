@@ -1,187 +1,127 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// ( $REFRACT || $CORECOLORTEXTURE ) && $CUBEMAP
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+
+#pragma once
 #include "shaderlib/cshader.h"
 class core_ps20b_Static_Index
 {
-private:
-	int m_nCONVERT_TO_SRGB;
-#ifndef NDEBUG
-	bool m_bCONVERT_TO_SRGB;
-#endif
+	unsigned int m_nCONVERT_TO_SRGB : 2;
+	unsigned int m_nCUBEMAP : 2;
+	unsigned int m_nFLOWMAP : 2;
+	unsigned int m_nCORECOLORTEXTURE : 2;
+	unsigned int m_nREFRACT : 2;
+#ifdef _DEBUG
+	bool m_bCUBEMAP : 1;
+	bool m_bFLOWMAP : 1;
+	bool m_bCORECOLORTEXTURE : 1;
+	bool m_bREFRACT : 1;
+#endif	// _DEBUG
 public:
 	void SetCONVERT_TO_SRGB( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCONVERT_TO_SRGB = i;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
 	}
-	void SetCONVERT_TO_SRGB( bool i )
-	{
-		m_nCONVERT_TO_SRGB = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
-	}
-private:
-	int m_nCUBEMAP;
-#ifndef NDEBUG
-	bool m_bCUBEMAP;
-#endif
-public:
+
 	void SetCUBEMAP( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCUBEMAP = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bCUBEMAP = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetCUBEMAP( bool i )
-	{
-		m_nCUBEMAP = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCUBEMAP = true;
-#endif
-	}
-private:
-	int m_nFLOWMAP;
-#ifndef NDEBUG
-	bool m_bFLOWMAP;
-#endif
-public:
+
 	void SetFLOWMAP( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nFLOWMAP = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bFLOWMAP = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetFLOWMAP( bool i )
-	{
-		m_nFLOWMAP = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bFLOWMAP = true;
-#endif
-	}
-private:
-	int m_nCORECOLORTEXTURE;
-#ifndef NDEBUG
-	bool m_bCORECOLORTEXTURE;
-#endif
-public:
+
 	void SetCORECOLORTEXTURE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCORECOLORTEXTURE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bCORECOLORTEXTURE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetCORECOLORTEXTURE( bool i )
-	{
-		m_nCORECOLORTEXTURE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCORECOLORTEXTURE = true;
-#endif
-	}
-private:
-	int m_nREFRACT;
-#ifndef NDEBUG
-	bool m_bREFRACT;
-#endif
-public:
+
 	void SetREFRACT( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nREFRACT = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bREFRACT = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetREFRACT( bool i )
+
+	core_ps20b_Static_Index(  )
 	{
-		m_nREFRACT = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bREFRACT = true;
-#endif
-	}
-public:
-	core_ps20b_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif  // !NDEBUG
-		m_nCONVERT_TO_SRGB =  g_pHardwareConfig->NeedsShaderSRGBConversion();
-#ifndef NDEBUG
-		m_bCUBEMAP = false;
-#endif  // !NDEBUG
+		m_nCONVERT_TO_SRGB = g_pHardwareConfig->NeedsShaderSRGBConversion();
 		m_nCUBEMAP = 0;
-#ifndef NDEBUG
-		m_bFLOWMAP = false;
-#endif  // !NDEBUG
 		m_nFLOWMAP = 0;
-#ifndef NDEBUG
-		m_bCORECOLORTEXTURE = false;
-#endif  // !NDEBUG
 		m_nCORECOLORTEXTURE = 0;
-#ifndef NDEBUG
-		m_bREFRACT = false;
-#endif  // !NDEBUG
 		m_nREFRACT = 0;
+#ifdef _DEBUG
+		m_bCUBEMAP = false;
+		m_bFLOWMAP = false;
+		m_bCORECOLORTEXTURE = false;
+		m_bREFRACT = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bCONVERT_TO_SRGB && m_bCUBEMAP && m_bFLOWMAP && m_bCORECOLORTEXTURE && m_bREFRACT;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bCUBEMAP && m_bFLOWMAP && m_bCORECOLORTEXTURE && m_bREFRACT );
+		AssertMsg( !( ( m_nREFRACT || m_nCORECOLORTEXTURE ) && m_nCUBEMAP ), "Invalid combo combination ( ( REFRACT || CORECOLORTEXTURE ) && CUBEMAP )" );
 		return ( 2 * m_nCONVERT_TO_SRGB ) + ( 4 * m_nCUBEMAP ) + ( 8 * m_nFLOWMAP ) + ( 16 * m_nCORECOLORTEXTURE ) + ( 32 * m_nREFRACT ) + 0;
 	}
 };
-#define shaderStaticTest_core_ps20b psh_forgot_to_set_static_CUBEMAP + psh_forgot_to_set_static_FLOWMAP + psh_forgot_to_set_static_CORECOLORTEXTURE + psh_forgot_to_set_static_REFRACT + 0
+
+#define shaderStaticTest_core_ps20b psh_forgot_to_set_static_CUBEMAP + psh_forgot_to_set_static_FLOWMAP + psh_forgot_to_set_static_CORECOLORTEXTURE + psh_forgot_to_set_static_REFRACT
+
+
 class core_ps20b_Dynamic_Index
 {
-private:
-	int m_nPIXELFOGTYPE;
-#ifndef NDEBUG
-	bool m_bPIXELFOGTYPE;
-#endif
+	unsigned int m_nPIXELFOGTYPE : 2;
+#ifdef _DEBUG
+	bool m_bPIXELFOGTYPE : 1;
+#endif	// _DEBUG
 public:
 	void SetPIXELFOGTYPE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nPIXELFOGTYPE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bPIXELFOGTYPE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetPIXELFOGTYPE( bool i )
+
+	core_ps20b_Dynamic_Index(  )
 	{
-		m_nPIXELFOGTYPE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = true;
-#endif
-	}
-public:
-	core_ps20b_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = false;
-#endif  // !NDEBUG
 		m_nPIXELFOGTYPE = 0;
+#ifdef _DEBUG
+		m_bPIXELFOGTYPE = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bPIXELFOGTYPE;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bPIXELFOGTYPE );
 		return ( 1 * m_nPIXELFOGTYPE ) + 0;
 	}
 };
-#define shaderDynamicTest_core_ps20b psh_forgot_to_set_dynamic_PIXELFOGTYPE + 0
+
+#define shaderDynamicTest_core_ps20b psh_forgot_to_set_dynamic_PIXELFOGTYPE
+

@@ -1,212 +1,137 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+
+#pragma once
 #include "shaderlib/cshader.h"
 class vertexlit_and_unlit_generic_bump_vs30_Static_Index
 {
-private:
-	int m_nHALFLAMBERT;
-#ifndef NDEBUG
-	bool m_bHALFLAMBERT;
-#endif
+	unsigned int m_nHALFLAMBERT : 2;
+	unsigned int m_nUSE_WITH_2B : 2;
+	unsigned int m_nDECAL : 2;
+#ifdef _DEBUG
+	bool m_bHALFLAMBERT : 1;
+	bool m_bUSE_WITH_2B : 1;
+	bool m_bDECAL : 1;
+#endif	// _DEBUG
 public:
 	void SetHALFLAMBERT( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nHALFLAMBERT = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bHALFLAMBERT = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetHALFLAMBERT( bool i )
-	{
-		m_nHALFLAMBERT = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bHALFLAMBERT = true;
-#endif
-	}
-private:
-	int m_nUSE_WITH_2B;
-#ifndef NDEBUG
-	bool m_bUSE_WITH_2B;
-#endif
-public:
+
 	void SetUSE_WITH_2B( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nUSE_WITH_2B = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bUSE_WITH_2B = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetUSE_WITH_2B( bool i )
-	{
-		m_nUSE_WITH_2B = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bUSE_WITH_2B = true;
-#endif
-	}
-private:
-	int m_nDECAL;
-#ifndef NDEBUG
-	bool m_bDECAL;
-#endif
-public:
+
 	void SetDECAL( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nDECAL = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bDECAL = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetDECAL( bool i )
+
+	vertexlit_and_unlit_generic_bump_vs30_Static_Index(  )
 	{
-		m_nDECAL = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bDECAL = true;
-#endif
-	}
-public:
-	vertexlit_and_unlit_generic_bump_vs30_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bHALFLAMBERT = false;
-#endif  // !NDEBUG
 		m_nHALFLAMBERT = 0;
-#ifndef NDEBUG
-		m_bUSE_WITH_2B = false;
-#endif  // !NDEBUG
 		m_nUSE_WITH_2B = 0;
-#ifndef NDEBUG
-		m_bDECAL = false;
-#endif  // !NDEBUG
 		m_nDECAL = 0;
+#ifdef _DEBUG
+		m_bHALFLAMBERT = false;
+		m_bUSE_WITH_2B = false;
+		m_bDECAL = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bHALFLAMBERT && m_bUSE_WITH_2B && m_bDECAL;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bHALFLAMBERT && m_bUSE_WITH_2B && m_bDECAL );
 		return ( 16 * m_nHALFLAMBERT ) + ( 32 * m_nUSE_WITH_2B ) + ( 64 * m_nDECAL ) + 0;
 	}
 };
-#define shaderStaticTest_vertexlit_and_unlit_generic_bump_vs30 vsh_forgot_to_set_static_HALFLAMBERT + vsh_forgot_to_set_static_USE_WITH_2B + vsh_forgot_to_set_static_DECAL + 0
+
+#define shaderStaticTest_vertexlit_and_unlit_generic_bump_vs30 vsh_forgot_to_set_static_HALFLAMBERT + vsh_forgot_to_set_static_USE_WITH_2B + vsh_forgot_to_set_static_DECAL
+
+
 class vertexlit_and_unlit_generic_bump_vs30_Dynamic_Index
 {
-private:
-	int m_nCOMPRESSED_VERTS;
-#ifndef NDEBUG
-	bool m_bCOMPRESSED_VERTS;
-#endif
+	unsigned int m_nCOMPRESSED_VERTS : 2;
+	unsigned int m_nDOWATERFOG : 2;
+	unsigned int m_nSKINNING : 2;
+	unsigned int m_nMORPHING : 2;
+#ifdef _DEBUG
+	bool m_bCOMPRESSED_VERTS : 1;
+	bool m_bDOWATERFOG : 1;
+	bool m_bSKINNING : 1;
+	bool m_bMORPHING : 1;
+#endif	// _DEBUG
 public:
 	void SetCOMPRESSED_VERTS( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCOMPRESSED_VERTS = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bCOMPRESSED_VERTS = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetCOMPRESSED_VERTS( bool i )
-	{
-		m_nCOMPRESSED_VERTS = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCOMPRESSED_VERTS = true;
-#endif
-	}
-private:
-	int m_nDOWATERFOG;
-#ifndef NDEBUG
-	bool m_bDOWATERFOG;
-#endif
-public:
+
 	void SetDOWATERFOG( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nDOWATERFOG = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bDOWATERFOG = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetDOWATERFOG( bool i )
-	{
-		m_nDOWATERFOG = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bDOWATERFOG = true;
-#endif
-	}
-private:
-	int m_nSKINNING;
-#ifndef NDEBUG
-	bool m_bSKINNING;
-#endif
-public:
+
 	void SetSKINNING( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nSKINNING = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bSKINNING = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetSKINNING( bool i )
-	{
-		m_nSKINNING = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bSKINNING = true;
-#endif
-	}
-private:
-	int m_nMORPHING;
-#ifndef NDEBUG
-	bool m_bMORPHING;
-#endif
-public:
+
 	void SetMORPHING( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nMORPHING = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bMORPHING = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetMORPHING( bool i )
+
+	vertexlit_and_unlit_generic_bump_vs30_Dynamic_Index(  )
 	{
-		m_nMORPHING = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bMORPHING = true;
-#endif
-	}
-public:
-	vertexlit_and_unlit_generic_bump_vs30_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bCOMPRESSED_VERTS = false;
-#endif  // !NDEBUG
 		m_nCOMPRESSED_VERTS = 0;
-#ifndef NDEBUG
-		m_bDOWATERFOG = false;
-#endif  // !NDEBUG
 		m_nDOWATERFOG = 0;
-#ifndef NDEBUG
-		m_bSKINNING = false;
-#endif  // !NDEBUG
 		m_nSKINNING = 0;
-#ifndef NDEBUG
-		m_bMORPHING = false;
-#endif  // !NDEBUG
 		m_nMORPHING = 0;
+#ifdef _DEBUG
+		m_bCOMPRESSED_VERTS = false;
+		m_bDOWATERFOG = false;
+		m_bSKINNING = false;
+		m_bMORPHING = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bCOMPRESSED_VERTS && m_bDOWATERFOG && m_bSKINNING && m_bMORPHING;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bCOMPRESSED_VERTS && m_bDOWATERFOG && m_bSKINNING && m_bMORPHING );
 		return ( 1 * m_nCOMPRESSED_VERTS ) + ( 2 * m_nDOWATERFOG ) + ( 4 * m_nSKINNING ) + ( 8 * m_nMORPHING ) + 0;
 	}
 };
-#define shaderDynamicTest_vertexlit_and_unlit_generic_bump_vs30 vsh_forgot_to_set_dynamic_COMPRESSED_VERTS + vsh_forgot_to_set_dynamic_DOWATERFOG + vsh_forgot_to_set_dynamic_SKINNING + vsh_forgot_to_set_dynamic_MORPHING + 0
+
+#define shaderDynamicTest_vertexlit_and_unlit_generic_bump_vs30 vsh_forgot_to_set_dynamic_COMPRESSED_VERTS + vsh_forgot_to_set_dynamic_DOWATERFOG + vsh_forgot_to_set_dynamic_SKINNING + vsh_forgot_to_set_dynamic_MORPHING
+

@@ -1,87 +1,69 @@
+#pragma once
 #include "shaderlib/cshader.h"
 class depthwrite_ps20b_Static_Index
 {
-private:
-	int m_nCOLOR_DEPTH;
-#ifndef NDEBUG
-	bool m_bCOLOR_DEPTH;
-#endif
+	unsigned int m_nCOLOR_DEPTH : 2;
+#ifdef _DEBUG
+	bool m_bCOLOR_DEPTH : 1;
+#endif	// _DEBUG
 public:
 	void SetCOLOR_DEPTH( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCOLOR_DEPTH = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bCOLOR_DEPTH = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetCOLOR_DEPTH( bool i )
+
+	depthwrite_ps20b_Static_Index(  )
 	{
-		m_nCOLOR_DEPTH = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCOLOR_DEPTH = true;
-#endif
-	}
-public:
-	depthwrite_ps20b_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bCOLOR_DEPTH = false;
-#endif  // !NDEBUG
 		m_nCOLOR_DEPTH = 0;
+#ifdef _DEBUG
+		m_bCOLOR_DEPTH = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bCOLOR_DEPTH;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bCOLOR_DEPTH );
 		return ( 2 * m_nCOLOR_DEPTH ) + 0;
 	}
 };
-#define shaderStaticTest_depthwrite_ps20b psh_forgot_to_set_static_COLOR_DEPTH + 0
+
+#define shaderStaticTest_depthwrite_ps20b psh_forgot_to_set_static_COLOR_DEPTH
+
+
 class depthwrite_ps20b_Dynamic_Index
 {
-private:
-	int m_nALPHACLIP;
-#ifndef NDEBUG
-	bool m_bALPHACLIP;
-#endif
+	unsigned int m_nALPHACLIP : 2;
+#ifdef _DEBUG
+	bool m_bALPHACLIP : 1;
+#endif	// _DEBUG
 public:
 	void SetALPHACLIP( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nALPHACLIP = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bALPHACLIP = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetALPHACLIP( bool i )
+
+	depthwrite_ps20b_Dynamic_Index(  )
 	{
-		m_nALPHACLIP = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bALPHACLIP = true;
-#endif
-	}
-public:
-	depthwrite_ps20b_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bALPHACLIP = false;
-#endif  // !NDEBUG
 		m_nALPHACLIP = 0;
+#ifdef _DEBUG
+		m_bALPHACLIP = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bALPHACLIP;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bALPHACLIP );
 		return ( 1 * m_nALPHACLIP ) + 0;
 	}
 };
-#define shaderDynamicTest_depthwrite_ps20b psh_forgot_to_set_dynamic_ALPHACLIP + 0
+
+#define shaderDynamicTest_depthwrite_ps20b psh_forgot_to_set_dynamic_ALPHACLIP
+

@@ -1,162 +1,111 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+
+#pragma once
 #include "shaderlib/cshader.h"
 class portal_vs20_Static_Index
 {
-private:
-	int m_nHASALPHAMASK;
-#ifndef NDEBUG
-	bool m_bHASALPHAMASK;
-#endif
+	unsigned int m_nHASALPHAMASK : 2;
+	unsigned int m_nHASSTATICTEXTURE : 2;
+	unsigned int m_nUSEALTERNATEVIEW : 2;
+#ifdef _DEBUG
+	bool m_bHASALPHAMASK : 1;
+	bool m_bHASSTATICTEXTURE : 1;
+	bool m_bUSEALTERNATEVIEW : 1;
+#endif	// _DEBUG
 public:
 	void SetHASALPHAMASK( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nHASALPHAMASK = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bHASALPHAMASK = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetHASALPHAMASK( bool i )
-	{
-		m_nHASALPHAMASK = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bHASALPHAMASK = true;
-#endif
-	}
-private:
-	int m_nHASSTATICTEXTURE;
-#ifndef NDEBUG
-	bool m_bHASSTATICTEXTURE;
-#endif
-public:
+
 	void SetHASSTATICTEXTURE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nHASSTATICTEXTURE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bHASSTATICTEXTURE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetHASSTATICTEXTURE( bool i )
-	{
-		m_nHASSTATICTEXTURE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bHASSTATICTEXTURE = true;
-#endif
-	}
-private:
-	int m_nUSEALTERNATEVIEW;
-#ifndef NDEBUG
-	bool m_bUSEALTERNATEVIEW;
-#endif
-public:
+
 	void SetUSEALTERNATEVIEW( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nUSEALTERNATEVIEW = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bUSEALTERNATEVIEW = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetUSEALTERNATEVIEW( bool i )
+
+	portal_vs20_Static_Index(  )
 	{
-		m_nUSEALTERNATEVIEW = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bUSEALTERNATEVIEW = true;
-#endif
-	}
-public:
-	portal_vs20_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bHASALPHAMASK = false;
-#endif  // !NDEBUG
 		m_nHASALPHAMASK = 0;
-#ifndef NDEBUG
-		m_bHASSTATICTEXTURE = false;
-#endif  // !NDEBUG
 		m_nHASSTATICTEXTURE = 0;
-#ifndef NDEBUG
-		m_bUSEALTERNATEVIEW = false;
-#endif  // !NDEBUG
 		m_nUSEALTERNATEVIEW = 0;
+#ifdef _DEBUG
+		m_bHASALPHAMASK = false;
+		m_bHASSTATICTEXTURE = false;
+		m_bUSEALTERNATEVIEW = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bHASALPHAMASK && m_bHASSTATICTEXTURE && m_bUSEALTERNATEVIEW;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bHASALPHAMASK && m_bHASSTATICTEXTURE && m_bUSEALTERNATEVIEW );
 		return ( 4 * m_nHASALPHAMASK ) + ( 8 * m_nHASSTATICTEXTURE ) + ( 16 * m_nUSEALTERNATEVIEW ) + 0;
 	}
 };
-#define shaderStaticTest_portal_vs20 vsh_forgot_to_set_static_HASALPHAMASK + vsh_forgot_to_set_static_HASSTATICTEXTURE + vsh_forgot_to_set_static_USEALTERNATEVIEW + 0
+
+#define shaderStaticTest_portal_vs20 vsh_forgot_to_set_static_HASALPHAMASK + vsh_forgot_to_set_static_HASSTATICTEXTURE + vsh_forgot_to_set_static_USEALTERNATEVIEW
+
+
 class portal_vs20_Dynamic_Index
 {
-private:
-	int m_nSKINNING;
-#ifndef NDEBUG
-	bool m_bSKINNING;
-#endif
+	unsigned int m_nSKINNING : 2;
+	unsigned int m_nADDSTATIC : 2;
+#ifdef _DEBUG
+	bool m_bSKINNING : 1;
+	bool m_bADDSTATIC : 1;
+#endif	// _DEBUG
 public:
 	void SetSKINNING( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nSKINNING = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bSKINNING = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetSKINNING( bool i )
-	{
-		m_nSKINNING = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bSKINNING = true;
-#endif
-	}
-private:
-	int m_nADDSTATIC;
-#ifndef NDEBUG
-	bool m_bADDSTATIC;
-#endif
-public:
+
 	void SetADDSTATIC( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nADDSTATIC = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bADDSTATIC = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetADDSTATIC( bool i )
+
+	portal_vs20_Dynamic_Index(  )
 	{
-		m_nADDSTATIC = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bADDSTATIC = true;
-#endif
-	}
-public:
-	portal_vs20_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bSKINNING = false;
-#endif  // !NDEBUG
 		m_nSKINNING = 0;
-#ifndef NDEBUG
-		m_bADDSTATIC = false;
-#endif  // !NDEBUG
 		m_nADDSTATIC = 0;
+#ifdef _DEBUG
+		m_bSKINNING = false;
+		m_bADDSTATIC = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bSKINNING && m_bADDSTATIC;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bSKINNING && m_bADDSTATIC );
 		return ( 1 * m_nSKINNING ) + ( 2 * m_nADDSTATIC ) + 0;
 	}
 };
-#define shaderDynamicTest_portal_vs20 vsh_forgot_to_set_dynamic_SKINNING + vsh_forgot_to_set_dynamic_ADDSTATIC + 0
+
+#define shaderDynamicTest_portal_vs20 vsh_forgot_to_set_dynamic_SKINNING + vsh_forgot_to_set_dynamic_ADDSTATIC
+

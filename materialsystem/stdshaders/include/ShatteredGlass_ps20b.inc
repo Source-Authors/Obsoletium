@@ -1,237 +1,151 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+
+#pragma once
 #include "shaderlib/cshader.h"
 class shatteredglass_ps20b_Static_Index
 {
-private:
-	int m_nCONVERT_TO_SRGB;
-#ifndef NDEBUG
-	bool m_bCONVERT_TO_SRGB;
-#endif
+	unsigned int m_nCONVERT_TO_SRGB : 2;
+	unsigned int m_nCUBEMAP : 2;
+	unsigned int m_nVERTEXCOLOR : 2;
+	unsigned int m_nENVMAPMASK : 2;
+	unsigned int m_nBASEALPHAENVMAPMASK : 2;
+	unsigned int m_nHDRTYPE : 2;
+#ifdef _DEBUG
+	bool m_bCUBEMAP : 1;
+	bool m_bVERTEXCOLOR : 1;
+	bool m_bENVMAPMASK : 1;
+	bool m_bBASEALPHAENVMAPMASK : 1;
+	bool m_bHDRTYPE : 1;
+#endif	// _DEBUG
 public:
 	void SetCONVERT_TO_SRGB( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCONVERT_TO_SRGB = i;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
 	}
-	void SetCONVERT_TO_SRGB( bool i )
-	{
-		m_nCONVERT_TO_SRGB = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
-	}
-private:
-	int m_nCUBEMAP;
-#ifndef NDEBUG
-	bool m_bCUBEMAP;
-#endif
-public:
+
 	void SetCUBEMAP( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCUBEMAP = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bCUBEMAP = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetCUBEMAP( bool i )
-	{
-		m_nCUBEMAP = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCUBEMAP = true;
-#endif
-	}
-private:
-	int m_nVERTEXCOLOR;
-#ifndef NDEBUG
-	bool m_bVERTEXCOLOR;
-#endif
-public:
+
 	void SetVERTEXCOLOR( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nVERTEXCOLOR = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bVERTEXCOLOR = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetVERTEXCOLOR( bool i )
-	{
-		m_nVERTEXCOLOR = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bVERTEXCOLOR = true;
-#endif
-	}
-private:
-	int m_nENVMAPMASK;
-#ifndef NDEBUG
-	bool m_bENVMAPMASK;
-#endif
-public:
+
 	void SetENVMAPMASK( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nENVMAPMASK = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bENVMAPMASK = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetENVMAPMASK( bool i )
-	{
-		m_nENVMAPMASK = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bENVMAPMASK = true;
-#endif
-	}
-private:
-	int m_nBASEALPHAENVMAPMASK;
-#ifndef NDEBUG
-	bool m_bBASEALPHAENVMAPMASK;
-#endif
-public:
+
 	void SetBASEALPHAENVMAPMASK( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nBASEALPHAENVMAPMASK = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bBASEALPHAENVMAPMASK = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetBASEALPHAENVMAPMASK( bool i )
-	{
-		m_nBASEALPHAENVMAPMASK = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bBASEALPHAENVMAPMASK = true;
-#endif
-	}
-private:
-	int m_nHDRTYPE;
-#ifndef NDEBUG
-	bool m_bHDRTYPE;
-#endif
-public:
+
 	void SetHDRTYPE( int i )
 	{
 		Assert( i >= 0 && i <= 2 );
 		m_nHDRTYPE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bHDRTYPE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetHDRTYPE( bool i )
+
+	shatteredglass_ps20b_Static_Index(  )
 	{
-		m_nHDRTYPE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bHDRTYPE = true;
-#endif
-	}
-public:
-	shatteredglass_ps20b_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif  // !NDEBUG
-		m_nCONVERT_TO_SRGB =  g_pHardwareConfig->NeedsShaderSRGBConversion();
-#ifndef NDEBUG
-		m_bCUBEMAP = false;
-#endif  // !NDEBUG
+		m_nCONVERT_TO_SRGB = g_pHardwareConfig->NeedsShaderSRGBConversion();
 		m_nCUBEMAP = 0;
-#ifndef NDEBUG
-		m_bVERTEXCOLOR = false;
-#endif  // !NDEBUG
 		m_nVERTEXCOLOR = 0;
-#ifndef NDEBUG
-		m_bENVMAPMASK = false;
-#endif  // !NDEBUG
 		m_nENVMAPMASK = 0;
-#ifndef NDEBUG
-		m_bBASEALPHAENVMAPMASK = false;
-#endif  // !NDEBUG
 		m_nBASEALPHAENVMAPMASK = 0;
-#ifndef NDEBUG
-		m_bHDRTYPE = false;
-#endif  // !NDEBUG
 		m_nHDRTYPE = 0;
+#ifdef _DEBUG
+		m_bCUBEMAP = false;
+		m_bVERTEXCOLOR = false;
+		m_bENVMAPMASK = false;
+		m_bBASEALPHAENVMAPMASK = false;
+		m_bHDRTYPE = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bCONVERT_TO_SRGB && m_bCUBEMAP && m_bVERTEXCOLOR && m_bENVMAPMASK && m_bBASEALPHAENVMAPMASK && m_bHDRTYPE;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bCUBEMAP && m_bVERTEXCOLOR && m_bENVMAPMASK && m_bBASEALPHAENVMAPMASK && m_bHDRTYPE );
 		return ( 4 * m_nCONVERT_TO_SRGB ) + ( 8 * m_nCUBEMAP ) + ( 16 * m_nVERTEXCOLOR ) + ( 32 * m_nENVMAPMASK ) + ( 64 * m_nBASEALPHAENVMAPMASK ) + ( 128 * m_nHDRTYPE ) + 0;
 	}
 };
-#define shaderStaticTest_shatteredglass_ps20b psh_forgot_to_set_static_CUBEMAP + psh_forgot_to_set_static_VERTEXCOLOR + psh_forgot_to_set_static_ENVMAPMASK + psh_forgot_to_set_static_BASEALPHAENVMAPMASK + psh_forgot_to_set_static_HDRTYPE + 0
+
+#define shaderStaticTest_shatteredglass_ps20b psh_forgot_to_set_static_CUBEMAP + psh_forgot_to_set_static_VERTEXCOLOR + psh_forgot_to_set_static_ENVMAPMASK + psh_forgot_to_set_static_BASEALPHAENVMAPMASK + psh_forgot_to_set_static_HDRTYPE
+
+
 class shatteredglass_ps20b_Dynamic_Index
 {
-private:
-	int m_nHDRENABLED;
-#ifndef NDEBUG
-	bool m_bHDRENABLED;
-#endif
+	unsigned int m_nHDRENABLED : 2;
+	unsigned int m_nPIXELFOGTYPE : 2;
+#ifdef _DEBUG
+	bool m_bHDRENABLED : 1;
+	bool m_bPIXELFOGTYPE : 1;
+#endif	// _DEBUG
 public:
 	void SetHDRENABLED( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nHDRENABLED = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bHDRENABLED = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetHDRENABLED( bool i )
-	{
-		m_nHDRENABLED = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bHDRENABLED = true;
-#endif
-	}
-private:
-	int m_nPIXELFOGTYPE;
-#ifndef NDEBUG
-	bool m_bPIXELFOGTYPE;
-#endif
-public:
+
 	void SetPIXELFOGTYPE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nPIXELFOGTYPE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bPIXELFOGTYPE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetPIXELFOGTYPE( bool i )
+
+	shatteredglass_ps20b_Dynamic_Index(  )
 	{
-		m_nPIXELFOGTYPE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = true;
-#endif
-	}
-public:
-	shatteredglass_ps20b_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bHDRENABLED = false;
-#endif  // !NDEBUG
 		m_nHDRENABLED = 0;
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = false;
-#endif  // !NDEBUG
 		m_nPIXELFOGTYPE = 0;
+#ifdef _DEBUG
+		m_bHDRENABLED = false;
+		m_bPIXELFOGTYPE = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bHDRENABLED && m_bPIXELFOGTYPE;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bHDRENABLED && m_bPIXELFOGTYPE );
 		return ( 1 * m_nHDRENABLED ) + ( 2 * m_nPIXELFOGTYPE ) + 0;
 	}
 };
-#define shaderDynamicTest_shatteredglass_ps20b psh_forgot_to_set_dynamic_HDRENABLED + psh_forgot_to_set_dynamic_PIXELFOGTYPE + 0
+
+#define shaderDynamicTest_shatteredglass_ps20b psh_forgot_to_set_dynamic_HDRENABLED + psh_forgot_to_set_dynamic_PIXELFOGTYPE
+

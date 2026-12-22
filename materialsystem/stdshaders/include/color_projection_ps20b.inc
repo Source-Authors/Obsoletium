@@ -1,110 +1,93 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+
+#pragma once
 #include "shaderlib/cshader.h"
 class color_projection_ps20b_Static_Index
 {
 public:
-	color_projection_ps20b_Static_Index( )
+	color_projection_ps20b_Static_Index(  )
 	{
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-#endif  // !NDEBUG
 		return 0;
 	}
 };
-#define shaderStaticTest_color_projection_ps20b 0
+
+#define shaderStaticTest_color_projection_ps20b 1
+
+
 class color_projection_ps20b_Dynamic_Index
 {
-private:
-	int m_nNEED_BLINDMK;
-#ifndef NDEBUG
-	bool m_bNEED_BLINDMK;
-#endif
+	unsigned int m_nNEED_BLINDMK : 2;
+	unsigned int m_nNEED_ANOMYLIZE : 2;
+	unsigned int m_nNEED_MONOCHROME : 2;
+#ifdef _DEBUG
+	bool m_bNEED_BLINDMK : 1;
+	bool m_bNEED_ANOMYLIZE : 1;
+	bool m_bNEED_MONOCHROME : 1;
+#endif	// _DEBUG
 public:
 	void SetNEED_BLINDMK( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nNEED_BLINDMK = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bNEED_BLINDMK = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetNEED_BLINDMK( bool i )
-	{
-		m_nNEED_BLINDMK = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bNEED_BLINDMK = true;
-#endif
-	}
-private:
-	int m_nNEED_ANOMYLIZE;
-#ifndef NDEBUG
-	bool m_bNEED_ANOMYLIZE;
-#endif
-public:
+
 	void SetNEED_ANOMYLIZE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nNEED_ANOMYLIZE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bNEED_ANOMYLIZE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetNEED_ANOMYLIZE( bool i )
-	{
-		m_nNEED_ANOMYLIZE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bNEED_ANOMYLIZE = true;
-#endif
-	}
-private:
-	int m_nNEED_MONOCHROME;
-#ifndef NDEBUG
-	bool m_bNEED_MONOCHROME;
-#endif
-public:
+
 	void SetNEED_MONOCHROME( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nNEED_MONOCHROME = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bNEED_MONOCHROME = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetNEED_MONOCHROME( bool i )
+
+	color_projection_ps20b_Dynamic_Index(  )
 	{
-		m_nNEED_MONOCHROME = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bNEED_MONOCHROME = true;
-#endif
-	}
-public:
-	color_projection_ps20b_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bNEED_BLINDMK = false;
-#endif  // !NDEBUG
 		m_nNEED_BLINDMK = 0;
-#ifndef NDEBUG
-		m_bNEED_ANOMYLIZE = false;
-#endif  // !NDEBUG
 		m_nNEED_ANOMYLIZE = 0;
-#ifndef NDEBUG
-		m_bNEED_MONOCHROME = false;
-#endif  // !NDEBUG
 		m_nNEED_MONOCHROME = 0;
+#ifdef _DEBUG
+		m_bNEED_BLINDMK = false;
+		m_bNEED_ANOMYLIZE = false;
+		m_bNEED_MONOCHROME = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bNEED_BLINDMK && m_bNEED_ANOMYLIZE && m_bNEED_MONOCHROME;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bNEED_BLINDMK && m_bNEED_ANOMYLIZE && m_bNEED_MONOCHROME );
 		return ( 1 * m_nNEED_BLINDMK ) + ( 2 * m_nNEED_ANOMYLIZE ) + ( 4 * m_nNEED_MONOCHROME ) + 0;
 	}
 };
-#define shaderDynamicTest_color_projection_ps20b psh_forgot_to_set_dynamic_NEED_BLINDMK + psh_forgot_to_set_dynamic_NEED_ANOMYLIZE + psh_forgot_to_set_dynamic_NEED_MONOCHROME + 0
+
+#define shaderDynamicTest_color_projection_ps20b psh_forgot_to_set_dynamic_NEED_BLINDMK + psh_forgot_to_set_dynamic_NEED_ANOMYLIZE + psh_forgot_to_set_dynamic_NEED_MONOCHROME
+

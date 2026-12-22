@@ -1,162 +1,113 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+
+#pragma once
 #include "shaderlib/cshader.h"
 class cloak_ps30_Static_Index
 {
-private:
-	int m_nCONVERT_TO_SRGB;
-#ifndef NDEBUG
-	bool m_bCONVERT_TO_SRGB;
-#endif
+	unsigned int m_nCONVERT_TO_SRGB : 2;
+	unsigned int m_nLIGHTWARPTEXTURE : 2;
+#ifdef _DEBUG
+	bool m_bLIGHTWARPTEXTURE : 1;
+#endif	// _DEBUG
 public:
 	void SetCONVERT_TO_SRGB( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCONVERT_TO_SRGB = i;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
 	}
-	void SetCONVERT_TO_SRGB( bool i )
-	{
-		m_nCONVERT_TO_SRGB = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
-	}
-private:
-	int m_nLIGHTWARPTEXTURE;
-#ifndef NDEBUG
-	bool m_bLIGHTWARPTEXTURE;
-#endif
-public:
+
 	void SetLIGHTWARPTEXTURE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nLIGHTWARPTEXTURE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bLIGHTWARPTEXTURE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetLIGHTWARPTEXTURE( bool i )
+
+	cloak_ps30_Static_Index(  )
 	{
-		m_nLIGHTWARPTEXTURE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bLIGHTWARPTEXTURE = true;
-#endif
-	}
-public:
-	cloak_ps30_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif  // !NDEBUG
-		m_nCONVERT_TO_SRGB =  g_pHardwareConfig->NeedsShaderSRGBConversion();
-#ifndef NDEBUG
-		m_bLIGHTWARPTEXTURE = false;
-#endif  // !NDEBUG
+		m_nCONVERT_TO_SRGB = g_pHardwareConfig->NeedsShaderSRGBConversion();
 		m_nLIGHTWARPTEXTURE = 0;
+#ifdef _DEBUG
+		m_bLIGHTWARPTEXTURE = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bCONVERT_TO_SRGB && m_bLIGHTWARPTEXTURE;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bLIGHTWARPTEXTURE );
 		return ( 20 * m_nCONVERT_TO_SRGB ) + ( 40 * m_nLIGHTWARPTEXTURE ) + 0;
 	}
 };
-#define shaderStaticTest_cloak_ps30 psh_forgot_to_set_static_LIGHTWARPTEXTURE + 0
+
+#define shaderStaticTest_cloak_ps30 psh_forgot_to_set_static_LIGHTWARPTEXTURE
+
+
 class cloak_ps30_Dynamic_Index
 {
-private:
-	int m_nPIXELFOGTYPE;
-#ifndef NDEBUG
-	bool m_bPIXELFOGTYPE;
-#endif
+	unsigned int m_nPIXELFOGTYPE : 2;
+	unsigned int m_nWRITEWATERFOGTODESTALPHA : 2;
+	unsigned int m_nNUM_LIGHTS : 3;
+#ifdef _DEBUG
+	bool m_bPIXELFOGTYPE : 1;
+	bool m_bWRITEWATERFOGTODESTALPHA : 1;
+	bool m_bNUM_LIGHTS : 1;
+#endif	// _DEBUG
 public:
 	void SetPIXELFOGTYPE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nPIXELFOGTYPE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bPIXELFOGTYPE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetPIXELFOGTYPE( bool i )
-	{
-		m_nPIXELFOGTYPE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = true;
-#endif
-	}
-private:
-	int m_nWRITEWATERFOGTODESTALPHA;
-#ifndef NDEBUG
-	bool m_bWRITEWATERFOGTODESTALPHA;
-#endif
-public:
+
 	void SetWRITEWATERFOGTODESTALPHA( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nWRITEWATERFOGTODESTALPHA = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bWRITEWATERFOGTODESTALPHA = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetWRITEWATERFOGTODESTALPHA( bool i )
-	{
-		m_nWRITEWATERFOGTODESTALPHA = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bWRITEWATERFOGTODESTALPHA = true;
-#endif
-	}
-private:
-	int m_nNUM_LIGHTS;
-#ifndef NDEBUG
-	bool m_bNUM_LIGHTS;
-#endif
-public:
+
 	void SetNUM_LIGHTS( int i )
 	{
 		Assert( i >= 0 && i <= 4 );
 		m_nNUM_LIGHTS = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bNUM_LIGHTS = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetNUM_LIGHTS( bool i )
+
+	cloak_ps30_Dynamic_Index(  )
 	{
-		m_nNUM_LIGHTS = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bNUM_LIGHTS = true;
-#endif
-	}
-public:
-	cloak_ps30_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = false;
-#endif  // !NDEBUG
 		m_nPIXELFOGTYPE = 0;
-#ifndef NDEBUG
-		m_bWRITEWATERFOGTODESTALPHA = false;
-#endif  // !NDEBUG
 		m_nWRITEWATERFOGTODESTALPHA = 0;
-#ifndef NDEBUG
-		m_bNUM_LIGHTS = false;
-#endif  // !NDEBUG
 		m_nNUM_LIGHTS = 0;
+#ifdef _DEBUG
+		m_bPIXELFOGTYPE = false;
+		m_bWRITEWATERFOGTODESTALPHA = false;
+		m_bNUM_LIGHTS = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bPIXELFOGTYPE && m_bWRITEWATERFOGTODESTALPHA && m_bNUM_LIGHTS;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bPIXELFOGTYPE && m_bWRITEWATERFOGTODESTALPHA && m_bNUM_LIGHTS );
+		AssertMsg( !( 1 && ( 1 && ( ( m_nPIXELFOGTYPE != 1 ) && m_nWRITEWATERFOGTODESTALPHA ) ) ), "Invalid combo combination ( 1 && ( 1 && ( ( PIXELFOGTYPE != 1 ) && WRITEWATERFOGTODESTALPHA ) ) )" );
 		return ( 1 * m_nPIXELFOGTYPE ) + ( 2 * m_nWRITEWATERFOGTODESTALPHA ) + ( 4 * m_nNUM_LIGHTS ) + 0;
 	}
 };
-#define shaderDynamicTest_cloak_ps30 psh_forgot_to_set_dynamic_PIXELFOGTYPE + psh_forgot_to_set_dynamic_WRITEWATERFOGTODESTALPHA + psh_forgot_to_set_dynamic_NUM_LIGHTS + 0
+
+#define shaderDynamicTest_cloak_ps30 psh_forgot_to_set_dynamic_PIXELFOGTYPE + psh_forgot_to_set_dynamic_WRITEWATERFOGTODESTALPHA + psh_forgot_to_set_dynamic_NUM_LIGHTS
+

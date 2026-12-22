@@ -1,60 +1,54 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+
+#pragma once
 #include "shaderlib/cshader.h"
 class particlesphere_vs20_Static_Index
 {
 public:
-	particlesphere_vs20_Static_Index( )
+	particlesphere_vs20_Static_Index(  )
 	{
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-#endif  // !NDEBUG
 		return 0;
 	}
 };
-#define shaderStaticTest_particlesphere_vs20 0
+
+#define shaderStaticTest_particlesphere_vs20 1
+
+
 class particlesphere_vs20_Dynamic_Index
 {
-private:
-	int m_nFOGTYPE;
-#ifndef NDEBUG
-	bool m_bFOGTYPE;
-#endif
+	unsigned int m_nFOGTYPE : 2;
+#ifdef _DEBUG
+	bool m_bFOGTYPE : 1;
+#endif	// _DEBUG
 public:
 	void SetFOGTYPE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nFOGTYPE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bFOGTYPE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetFOGTYPE( bool i )
+
+	particlesphere_vs20_Dynamic_Index(  )
 	{
-		m_nFOGTYPE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bFOGTYPE = true;
-#endif
-	}
-public:
-	particlesphere_vs20_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bFOGTYPE = false;
-#endif  // !NDEBUG
 		m_nFOGTYPE = 0;
+#ifdef _DEBUG
+		m_bFOGTYPE = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bFOGTYPE;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bFOGTYPE );
 		return ( 1 * m_nFOGTYPE ) + 0;
 	}
 };
-#define shaderDynamicTest_particlesphere_vs20 vsh_forgot_to_set_dynamic_FOGTYPE + 0
+
+#define shaderDynamicTest_particlesphere_vs20 vsh_forgot_to_set_dynamic_FOGTYPE
+

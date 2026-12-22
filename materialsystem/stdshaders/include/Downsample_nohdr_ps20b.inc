@@ -1,110 +1,81 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+
+#pragma once
 #include "shaderlib/cshader.h"
 class downsample_nohdr_ps20b_Static_Index
 {
-private:
-	int m_nSRGB_ADAPTER;
-#ifndef NDEBUG
-	bool m_bSRGB_ADAPTER;
-#endif
+	unsigned int m_nSRGB_ADAPTER : 2;
+	unsigned int m_nCONVERT_TO_SRGB : 2;
+	unsigned int m_nCSTRIKE : 2;
+#ifdef _DEBUG
+	bool m_bSRGB_ADAPTER : 1;
+	bool m_bCSTRIKE : 1;
+#endif	// _DEBUG
 public:
 	void SetSRGB_ADAPTER( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nSRGB_ADAPTER = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bSRGB_ADAPTER = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetSRGB_ADAPTER( bool i )
-	{
-		m_nSRGB_ADAPTER = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bSRGB_ADAPTER = true;
-#endif
-	}
-private:
-	int m_nCONVERT_TO_SRGB;
-#ifndef NDEBUG
-	bool m_bCONVERT_TO_SRGB;
-#endif
-public:
+
 	void SetCONVERT_TO_SRGB( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCONVERT_TO_SRGB = i;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
 	}
-	void SetCONVERT_TO_SRGB( bool i )
-	{
-		m_nCONVERT_TO_SRGB = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
-	}
-private:
-	int m_nCSTRIKE;
-#ifndef NDEBUG
-	bool m_bCSTRIKE;
-#endif
-public:
+
 	void SetCSTRIKE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCSTRIKE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bCSTRIKE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetCSTRIKE( bool i )
+
+	downsample_nohdr_ps20b_Static_Index(  )
 	{
-		m_nCSTRIKE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCSTRIKE = true;
-#endif
-	}
-public:
-	downsample_nohdr_ps20b_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bSRGB_ADAPTER = false;
-#endif  // !NDEBUG
 		m_nSRGB_ADAPTER = 0;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif  // !NDEBUG
-		m_nCONVERT_TO_SRGB =  g_pHardwareConfig->NeedsShaderSRGBConversion();
-#ifndef NDEBUG
-		m_bCSTRIKE = false;
-#endif  // !NDEBUG
+		m_nCONVERT_TO_SRGB = g_pHardwareConfig->NeedsShaderSRGBConversion();
 		m_nCSTRIKE = 0;
+#ifdef _DEBUG
+		m_bSRGB_ADAPTER = false;
+		m_bCSTRIKE = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bSRGB_ADAPTER && m_bCONVERT_TO_SRGB && m_bCSTRIKE;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bSRGB_ADAPTER && m_bCSTRIKE );
 		return ( 1 * m_nSRGB_ADAPTER ) + ( 2 * m_nCONVERT_TO_SRGB ) + ( 4 * m_nCSTRIKE ) + 0;
 	}
 };
-#define shaderStaticTest_downsample_nohdr_ps20b psh_forgot_to_set_static_SRGB_ADAPTER + psh_forgot_to_set_static_CSTRIKE + 0
+
+#define shaderStaticTest_downsample_nohdr_ps20b psh_forgot_to_set_static_SRGB_ADAPTER + psh_forgot_to_set_static_CSTRIKE
+
+
 class downsample_nohdr_ps20b_Dynamic_Index
 {
 public:
-	downsample_nohdr_ps20b_Dynamic_Index()
+	downsample_nohdr_ps20b_Dynamic_Index(  )
 	{
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-#endif  // !NDEBUG
 		return 0;
 	}
 };
-#define shaderDynamicTest_downsample_nohdr_ps20b 0
+
+#define shaderDynamicTest_downsample_nohdr_ps20b 1
+

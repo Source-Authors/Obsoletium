@@ -1,33 +1,36 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+
+#pragma once
 #include "shaderlib/cshader.h"
 class cloud_vs20_Static_Index
 {
 public:
-	cloud_vs20_Static_Index( )
+	cloud_vs20_Static_Index(  )
 	{
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-#endif  // !NDEBUG
 		return 0;
 	}
 };
-#define shaderStaticTest_cloud_vs20 0
+
+#define shaderStaticTest_cloud_vs20 1
+
+
 class cloud_vs20_Dynamic_Index
 {
 public:
-	cloud_vs20_Dynamic_Index()
+	cloud_vs20_Dynamic_Index(  )
 	{
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-#endif  // !NDEBUG
 		return 0;
 	}
 };
-#define shaderDynamicTest_cloud_vs20 0
+
+#define shaderDynamicTest_cloud_vs20 1
+

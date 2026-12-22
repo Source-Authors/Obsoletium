@@ -1,162 +1,119 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+// defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
+// defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
+// defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPTINT && $LIGHTING_PREVIEW && $FASTPATHENVMAPTINT
+// defined $LIGHTING_PREVIEW && defined $FASTPATHENVMAPCONTRAST && $LIGHTING_PREVIEW && $FASTPATHENVMAPCONTRAST
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+// ($FLASHLIGHT || $FLASHLIGHTSHADOWS) && $LIGHTING_PREVIEW
+
+#pragma once
 #include "shaderlib/cshader.h"
 class portalstaticoverlay_ps20b_Static_Index
 {
-private:
-	int m_nCONVERT_TO_SRGB;
-#ifndef NDEBUG
-	bool m_bCONVERT_TO_SRGB;
-#endif
+	unsigned int m_nCONVERT_TO_SRGB : 2;
+	unsigned int m_nHASALPHAMASK : 2;
+	unsigned int m_nHASSTATICTEXTURE : 2;
+#ifdef _DEBUG
+	bool m_bHASALPHAMASK : 1;
+	bool m_bHASSTATICTEXTURE : 1;
+#endif	// _DEBUG
 public:
 	void SetCONVERT_TO_SRGB( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nCONVERT_TO_SRGB = i;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
 	}
-	void SetCONVERT_TO_SRGB( bool i )
-	{
-		m_nCONVERT_TO_SRGB = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif
-	}
-private:
-	int m_nHASALPHAMASK;
-#ifndef NDEBUG
-	bool m_bHASALPHAMASK;
-#endif
-public:
+
 	void SetHASALPHAMASK( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nHASALPHAMASK = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bHASALPHAMASK = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetHASALPHAMASK( bool i )
-	{
-		m_nHASALPHAMASK = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bHASALPHAMASK = true;
-#endif
-	}
-private:
-	int m_nHASSTATICTEXTURE;
-#ifndef NDEBUG
-	bool m_bHASSTATICTEXTURE;
-#endif
-public:
+
 	void SetHASSTATICTEXTURE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nHASSTATICTEXTURE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bHASSTATICTEXTURE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetHASSTATICTEXTURE( bool i )
+
+	portalstaticoverlay_ps20b_Static_Index(  )
 	{
-		m_nHASSTATICTEXTURE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bHASSTATICTEXTURE = true;
-#endif
-	}
-public:
-	portalstaticoverlay_ps20b_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bCONVERT_TO_SRGB = true;
-#endif  // !NDEBUG
-		m_nCONVERT_TO_SRGB =  g_pHardwareConfig->NeedsShaderSRGBConversion();
-#ifndef NDEBUG
-		m_bHASALPHAMASK = false;
-#endif  // !NDEBUG
+		m_nCONVERT_TO_SRGB = g_pHardwareConfig->NeedsShaderSRGBConversion();
 		m_nHASALPHAMASK = 0;
-#ifndef NDEBUG
-		m_bHASSTATICTEXTURE = false;
-#endif  // !NDEBUG
 		m_nHASSTATICTEXTURE = 0;
+#ifdef _DEBUG
+		m_bHASALPHAMASK = false;
+		m_bHASSTATICTEXTURE = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bCONVERT_TO_SRGB && m_bHASALPHAMASK && m_bHASSTATICTEXTURE;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bHASALPHAMASK && m_bHASSTATICTEXTURE );
 		return ( 4 * m_nCONVERT_TO_SRGB ) + ( 8 * m_nHASALPHAMASK ) + ( 16 * m_nHASSTATICTEXTURE ) + 0;
 	}
 };
-#define shaderStaticTest_portalstaticoverlay_ps20b psh_forgot_to_set_static_HASALPHAMASK + psh_forgot_to_set_static_HASSTATICTEXTURE + 0
+
+#define shaderStaticTest_portalstaticoverlay_ps20b psh_forgot_to_set_static_HASALPHAMASK + psh_forgot_to_set_static_HASSTATICTEXTURE
+
+
 class portalstaticoverlay_ps20b_Dynamic_Index
 {
-private:
-	int m_nHDRENABLED;
-#ifndef NDEBUG
-	bool m_bHDRENABLED;
-#endif
+	unsigned int m_nHDRENABLED : 2;
+	unsigned int m_nPIXELFOGTYPE : 2;
+#ifdef _DEBUG
+	bool m_bHDRENABLED : 1;
+	bool m_bPIXELFOGTYPE : 1;
+#endif	// _DEBUG
 public:
 	void SetHDRENABLED( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nHDRENABLED = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bHDRENABLED = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetHDRENABLED( bool i )
-	{
-		m_nHDRENABLED = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bHDRENABLED = true;
-#endif
-	}
-private:
-	int m_nPIXELFOGTYPE;
-#ifndef NDEBUG
-	bool m_bPIXELFOGTYPE;
-#endif
-public:
+
 	void SetPIXELFOGTYPE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nPIXELFOGTYPE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bPIXELFOGTYPE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetPIXELFOGTYPE( bool i )
+
+	portalstaticoverlay_ps20b_Dynamic_Index(  )
 	{
-		m_nPIXELFOGTYPE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = true;
-#endif
-	}
-public:
-	portalstaticoverlay_ps20b_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bHDRENABLED = false;
-#endif  // !NDEBUG
 		m_nHDRENABLED = 0;
-#ifndef NDEBUG
-		m_bPIXELFOGTYPE = false;
-#endif  // !NDEBUG
 		m_nPIXELFOGTYPE = 0;
+#ifdef _DEBUG
+		m_bHDRENABLED = false;
+		m_bPIXELFOGTYPE = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bHDRENABLED && m_bPIXELFOGTYPE;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bHDRENABLED && m_bPIXELFOGTYPE );
 		return ( 1 * m_nHDRENABLED ) + ( 2 * m_nPIXELFOGTYPE ) + 0;
 	}
 };
-#define shaderDynamicTest_portalstaticoverlay_ps20b psh_forgot_to_set_dynamic_HDRENABLED + psh_forgot_to_set_dynamic_PIXELFOGTYPE + 0
+
+#define shaderDynamicTest_portalstaticoverlay_ps20b psh_forgot_to_set_dynamic_HDRENABLED + psh_forgot_to_set_dynamic_PIXELFOGTYPE
+

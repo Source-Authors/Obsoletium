@@ -1,33 +1,33 @@
+#pragma once
 #include "shaderlib/cshader.h"
 class eyeglint_ps20b_Static_Index
 {
 public:
-	eyeglint_ps20b_Static_Index( )
+	eyeglint_ps20b_Static_Index(  )
 	{
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-#endif  // !NDEBUG
 		return 0;
 	}
 };
-#define shaderStaticTest_eyeglint_ps20b 0
+
+#define shaderStaticTest_eyeglint_ps20b 1
+
+
 class eyeglint_ps20b_Dynamic_Index
 {
 public:
-	eyeglint_ps20b_Dynamic_Index()
+	eyeglint_ps20b_Dynamic_Index(  )
 	{
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-#endif  // !NDEBUG
 		return 0;
 	}
 };
-#define shaderDynamicTest_eyeglint_ps20b 0
+
+#define shaderDynamicTest_eyeglint_ps20b 1
+

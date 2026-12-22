@@ -1,337 +1,211 @@
+// ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
+// !$BUMPMAP && $DIFFUSEBUMPMAP
+// $SEAMLESS && $RELIEF_MAPPING
+// $BUMPMASK && $RELIEF_MAPPING
+// $BUMPMASK && $SEAMLESS
+// defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
+
+#pragma once
 #include "shaderlib/cshader.h"
 class lightmappedgeneric_vs20_Static_Index
 {
-private:
-	int m_nENVMAP_MASK;
-#ifndef NDEBUG
-	bool m_bENVMAP_MASK;
-#endif
+	unsigned int m_nENVMAP_MASK : 2;
+	unsigned int m_nTANGENTSPACE : 2;
+	unsigned int m_nBUMPMAP : 2;
+	unsigned int m_nDIFFUSEBUMPMAP : 2;
+	unsigned int m_nVERTEXCOLOR : 2;
+	unsigned int m_nVERTEXALPHATEXBLENDFACTOR : 2;
+	unsigned int m_nRELIEF_MAPPING : 1;
+	unsigned int m_nSEAMLESS : 2;
+	unsigned int m_nBUMPMASK : 2;
+#ifdef _DEBUG
+	bool m_bENVMAP_MASK : 1;
+	bool m_bTANGENTSPACE : 1;
+	bool m_bBUMPMAP : 1;
+	bool m_bDIFFUSEBUMPMAP : 1;
+	bool m_bVERTEXCOLOR : 1;
+	bool m_bVERTEXALPHATEXBLENDFACTOR : 1;
+	bool m_bRELIEF_MAPPING : 1;
+	bool m_bSEAMLESS : 1;
+	bool m_bBUMPMASK : 1;
+#endif	// _DEBUG
 public:
 	void SetENVMAP_MASK( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nENVMAP_MASK = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bENVMAP_MASK = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetENVMAP_MASK( bool i )
-	{
-		m_nENVMAP_MASK = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bENVMAP_MASK = true;
-#endif
-	}
-private:
-	int m_nTANGENTSPACE;
-#ifndef NDEBUG
-	bool m_bTANGENTSPACE;
-#endif
-public:
+
 	void SetTANGENTSPACE( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nTANGENTSPACE = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bTANGENTSPACE = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetTANGENTSPACE( bool i )
-	{
-		m_nTANGENTSPACE = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bTANGENTSPACE = true;
-#endif
-	}
-private:
-	int m_nBUMPMAP;
-#ifndef NDEBUG
-	bool m_bBUMPMAP;
-#endif
-public:
+
 	void SetBUMPMAP( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nBUMPMAP = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bBUMPMAP = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetBUMPMAP( bool i )
-	{
-		m_nBUMPMAP = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bBUMPMAP = true;
-#endif
-	}
-private:
-	int m_nDIFFUSEBUMPMAP;
-#ifndef NDEBUG
-	bool m_bDIFFUSEBUMPMAP;
-#endif
-public:
+
 	void SetDIFFUSEBUMPMAP( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nDIFFUSEBUMPMAP = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bDIFFUSEBUMPMAP = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetDIFFUSEBUMPMAP( bool i )
-	{
-		m_nDIFFUSEBUMPMAP = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bDIFFUSEBUMPMAP = true;
-#endif
-	}
-private:
-	int m_nVERTEXCOLOR;
-#ifndef NDEBUG
-	bool m_bVERTEXCOLOR;
-#endif
-public:
+
 	void SetVERTEXCOLOR( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nVERTEXCOLOR = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bVERTEXCOLOR = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetVERTEXCOLOR( bool i )
-	{
-		m_nVERTEXCOLOR = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bVERTEXCOLOR = true;
-#endif
-	}
-private:
-	int m_nVERTEXALPHATEXBLENDFACTOR;
-#ifndef NDEBUG
-	bool m_bVERTEXALPHATEXBLENDFACTOR;
-#endif
-public:
+
 	void SetVERTEXALPHATEXBLENDFACTOR( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nVERTEXALPHATEXBLENDFACTOR = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bVERTEXALPHATEXBLENDFACTOR = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetVERTEXALPHATEXBLENDFACTOR( bool i )
-	{
-		m_nVERTEXALPHATEXBLENDFACTOR = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bVERTEXALPHATEXBLENDFACTOR = true;
-#endif
-	}
-private:
-	int m_nRELIEF_MAPPING;
-#ifndef NDEBUG
-	bool m_bRELIEF_MAPPING;
-#endif
-public:
+
 	void SetRELIEF_MAPPING( int i )
 	{
 		Assert( i >= 0 && i <= 0 );
 		m_nRELIEF_MAPPING = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bRELIEF_MAPPING = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetRELIEF_MAPPING( bool i )
-	{
-		m_nRELIEF_MAPPING = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bRELIEF_MAPPING = true;
-#endif
-	}
-private:
-	int m_nSEAMLESS;
-#ifndef NDEBUG
-	bool m_bSEAMLESS;
-#endif
-public:
+
 	void SetSEAMLESS( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nSEAMLESS = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bSEAMLESS = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetSEAMLESS( bool i )
-	{
-		m_nSEAMLESS = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bSEAMLESS = true;
-#endif
-	}
-private:
-	int m_nBUMPMASK;
-#ifndef NDEBUG
-	bool m_bBUMPMASK;
-#endif
-public:
+
 	void SetBUMPMASK( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nBUMPMASK = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bBUMPMASK = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetBUMPMASK( bool i )
+
+	lightmappedgeneric_vs20_Static_Index(  )
 	{
-		m_nBUMPMASK = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bBUMPMASK = true;
-#endif
-	}
-public:
-	lightmappedgeneric_vs20_Static_Index( )
-	{
-#ifndef NDEBUG
-		m_bENVMAP_MASK = false;
-#endif  // !NDEBUG
 		m_nENVMAP_MASK = 0;
-#ifndef NDEBUG
-		m_bTANGENTSPACE = false;
-#endif  // !NDEBUG
 		m_nTANGENTSPACE = 0;
-#ifndef NDEBUG
-		m_bBUMPMAP = false;
-#endif  // !NDEBUG
 		m_nBUMPMAP = 0;
-#ifndef NDEBUG
-		m_bDIFFUSEBUMPMAP = false;
-#endif  // !NDEBUG
 		m_nDIFFUSEBUMPMAP = 0;
-#ifndef NDEBUG
-		m_bVERTEXCOLOR = false;
-#endif  // !NDEBUG
 		m_nVERTEXCOLOR = 0;
-#ifndef NDEBUG
-		m_bVERTEXALPHATEXBLENDFACTOR = false;
-#endif  // !NDEBUG
 		m_nVERTEXALPHATEXBLENDFACTOR = 0;
-#ifndef NDEBUG
-		m_bRELIEF_MAPPING = false;
-#endif  // !NDEBUG
 		m_nRELIEF_MAPPING = 0;
-#ifndef NDEBUG
-		m_bSEAMLESS = false;
-#endif  // !NDEBUG
 		m_nSEAMLESS = 0;
-#ifndef NDEBUG
-		m_bBUMPMASK = false;
-#endif  // !NDEBUG
 		m_nBUMPMASK = 0;
+#ifdef _DEBUG
+		m_bENVMAP_MASK = false;
+		m_bTANGENTSPACE = false;
+		m_bBUMPMAP = false;
+		m_bDIFFUSEBUMPMAP = false;
+		m_bVERTEXCOLOR = false;
+		m_bVERTEXALPHATEXBLENDFACTOR = false;
+		m_bRELIEF_MAPPING = false;
+		m_bSEAMLESS = false;
+		m_bBUMPMASK = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllStaticVarsDefined = m_bENVMAP_MASK && m_bTANGENTSPACE && m_bBUMPMAP && m_bDIFFUSEBUMPMAP && m_bVERTEXCOLOR && m_bVERTEXALPHATEXBLENDFACTOR && m_bRELIEF_MAPPING && m_bSEAMLESS && m_bBUMPMASK;
-		Assert( bAllStaticVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bENVMAP_MASK && m_bTANGENTSPACE && m_bBUMPMAP && m_bDIFFUSEBUMPMAP && m_bVERTEXCOLOR && m_bVERTEXALPHATEXBLENDFACTOR && m_bRELIEF_MAPPING && m_bSEAMLESS && m_bBUMPMASK );
+		AssertMsg( !( !m_nBUMPMAP && m_nDIFFUSEBUMPMAP ), "Invalid combo combination ( !BUMPMAP && DIFFUSEBUMPMAP )" );
+		AssertMsg( !( m_nSEAMLESS && m_nRELIEF_MAPPING ), "Invalid combo combination ( SEAMLESS && RELIEF_MAPPING )" );
+		AssertMsg( !( m_nBUMPMASK && m_nRELIEF_MAPPING ), "Invalid combo combination ( BUMPMASK && RELIEF_MAPPING )" );
+		AssertMsg( !( m_nBUMPMASK && m_nSEAMLESS ), "Invalid combo combination ( BUMPMASK && SEAMLESS )" );
 		return ( 8 * m_nENVMAP_MASK ) + ( 16 * m_nTANGENTSPACE ) + ( 32 * m_nBUMPMAP ) + ( 64 * m_nDIFFUSEBUMPMAP ) + ( 128 * m_nVERTEXCOLOR ) + ( 256 * m_nVERTEXALPHATEXBLENDFACTOR ) + ( 512 * m_nRELIEF_MAPPING ) + ( 512 * m_nSEAMLESS ) + ( 1024 * m_nBUMPMASK ) + 0;
 	}
 };
-#define shaderStaticTest_lightmappedgeneric_vs20 vsh_forgot_to_set_static_ENVMAP_MASK + vsh_forgot_to_set_static_TANGENTSPACE + vsh_forgot_to_set_static_BUMPMAP + vsh_forgot_to_set_static_DIFFUSEBUMPMAP + vsh_forgot_to_set_static_VERTEXCOLOR + vsh_forgot_to_set_static_VERTEXALPHATEXBLENDFACTOR + vsh_forgot_to_set_static_RELIEF_MAPPING + vsh_forgot_to_set_static_SEAMLESS + vsh_forgot_to_set_static_BUMPMASK + 0
+
+#define shaderStaticTest_lightmappedgeneric_vs20 vsh_forgot_to_set_static_ENVMAP_MASK + vsh_forgot_to_set_static_TANGENTSPACE + vsh_forgot_to_set_static_BUMPMAP + vsh_forgot_to_set_static_DIFFUSEBUMPMAP + vsh_forgot_to_set_static_VERTEXCOLOR + vsh_forgot_to_set_static_VERTEXALPHATEXBLENDFACTOR + vsh_forgot_to_set_static_RELIEF_MAPPING + vsh_forgot_to_set_static_SEAMLESS + vsh_forgot_to_set_static_BUMPMASK
+
+
 class lightmappedgeneric_vs20_Dynamic_Index
 {
-private:
-	int m_nFASTPATH;
-#ifndef NDEBUG
-	bool m_bFASTPATH;
-#endif
+	unsigned int m_nFASTPATH : 2;
+	unsigned int m_nDOWATERFOG : 2;
+	unsigned int m_nLIGHTING_PREVIEW : 2;
+#ifdef _DEBUG
+	bool m_bFASTPATH : 1;
+	bool m_bDOWATERFOG : 1;
+	bool m_bLIGHTING_PREVIEW : 1;
+#endif	// _DEBUG
 public:
 	void SetFASTPATH( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nFASTPATH = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bFASTPATH = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetFASTPATH( bool i )
-	{
-		m_nFASTPATH = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bFASTPATH = true;
-#endif
-	}
-private:
-	int m_nDOWATERFOG;
-#ifndef NDEBUG
-	bool m_bDOWATERFOG;
-#endif
-public:
+
 	void SetDOWATERFOG( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nDOWATERFOG = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bDOWATERFOG = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetDOWATERFOG( bool i )
-	{
-		m_nDOWATERFOG = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bDOWATERFOG = true;
-#endif
-	}
-private:
-	int m_nLIGHTING_PREVIEW;
-#ifndef NDEBUG
-	bool m_bLIGHTING_PREVIEW;
-#endif
-public:
+
 	void SetLIGHTING_PREVIEW( int i )
 	{
 		Assert( i >= 0 && i <= 1 );
 		m_nLIGHTING_PREVIEW = i;
-#ifndef NDEBUG
+#ifdef _DEBUG
 		m_bLIGHTING_PREVIEW = true;
-#endif
+#endif	// _DEBUG
 	}
-	void SetLIGHTING_PREVIEW( bool i )
+
+	lightmappedgeneric_vs20_Dynamic_Index(  )
 	{
-		m_nLIGHTING_PREVIEW = i ? 1 : 0;
-#ifndef NDEBUG
-		m_bLIGHTING_PREVIEW = true;
-#endif
-	}
-public:
-	lightmappedgeneric_vs20_Dynamic_Index()
-	{
-#ifndef NDEBUG
-		m_bFASTPATH = false;
-#endif  // !NDEBUG
 		m_nFASTPATH = 0;
-#ifndef NDEBUG
-		m_bDOWATERFOG = false;
-#endif  // !NDEBUG
 		m_nDOWATERFOG = 0;
-#ifndef NDEBUG
-		m_bLIGHTING_PREVIEW = false;
-#endif  // !NDEBUG
 		m_nLIGHTING_PREVIEW = 0;
+#ifdef _DEBUG
+		m_bFASTPATH = false;
+		m_bDOWATERFOG = false;
+		m_bLIGHTING_PREVIEW = false;
+#endif	// _DEBUG
 	}
-	int GetIndex()
+
+	int GetIndex() const
 	{
-		// Asserts to make sure that we aren't using any skipped combinations.
-		// Asserts to make sure that we are setting all of the combination vars.
-#ifndef NDEBUG
-		bool bAllDynamicVarsDefined = m_bFASTPATH && m_bDOWATERFOG && m_bLIGHTING_PREVIEW;
-		Assert( bAllDynamicVarsDefined );
-#endif  // !NDEBUG
+		Assert( m_bFASTPATH && m_bDOWATERFOG && m_bLIGHTING_PREVIEW );
+		AssertMsg( !( 1 && ( 1 && ( m_nLIGHTING_PREVIEW && m_nFASTPATH ) ) ), "Invalid combo combination ( 1 && ( 1 && ( LIGHTING_PREVIEW && FASTPATH ) ) )" );
 		return ( 1 * m_nFASTPATH ) + ( 2 * m_nDOWATERFOG ) + ( 4 * m_nLIGHTING_PREVIEW ) + 0;
 	}
 };
-#define shaderDynamicTest_lightmappedgeneric_vs20 vsh_forgot_to_set_dynamic_FASTPATH + vsh_forgot_to_set_dynamic_DOWATERFOG + vsh_forgot_to_set_dynamic_LIGHTING_PREVIEW + 0
+
+#define shaderDynamicTest_lightmappedgeneric_vs20 vsh_forgot_to_set_dynamic_FASTPATH + vsh_forgot_to_set_dynamic_DOWATERFOG + vsh_forgot_to_set_dynamic_LIGHTING_PREVIEW
+
