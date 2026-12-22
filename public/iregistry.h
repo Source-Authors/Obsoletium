@@ -52,7 +52,7 @@ extern IRegistry *registry;
 
 struct RegistryDeleter
 {
-	void operator()(IRegistry *r) { r->Shutdown(); }
+	void operator()(IRegistry *r) { r->Shutdown(); delete r; }
 };
 
 // Creates it and calls Init
