@@ -1331,7 +1331,7 @@ unsigned short CZipFile::CalculatePadding( unsigned int filenameLen, unsigned in
  template <size_t size>
 unsigned short CZipFile::MakeXZipCommentString( char (&pComment)[size] ) const
 {
-	char tempString[XZIP_COMMENT_LENGTH];
+	char tempString[XZIP_COMMENT_LENGTH] = {};
 
 	V_sprintf_safe( tempString, "XZP%c %d", m_bCompatibleFormat ? '1' : '2', m_AlignmentSize );
 	// dimhotepus: Bounds-safe.
