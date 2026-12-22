@@ -1378,6 +1378,9 @@ FSAsyncStatus_t CBaseFileSystem::SyncGetFileSize( const FileAsyncRequest_t &requ
 //-----------------------------------------------------------------------------
 FSAsyncStatus_t CBaseFileSystem::SyncWrite(const char *pszFilename, const void *pSrc, int nSrcBytes, bool bFreeMemory, bool bAppend )
 {
+	// dimhotepus: Callers allocate with new char[], see CFileAsyncWriteJob::DoCleanup.
+	RunCodeAtScopeExitOpt( bFreeMemory, delete[] static_cast< const char * >( pSrc ) );
+
 	FileHandle_t hFile = OpenEx( pszFilename, ( bAppend ) ? "ab+" : "wb", 0, NULL );
 	if ( hFile )
 	{
@@ -1385,11 +1388,6 @@ FSAsyncStatus_t CBaseFileSystem::SyncWrite(const char *pszFilename, const void *
 
 		SetBufferSize( hFile, 0 );
 		Write( pSrc, nSrcBytes, hFile );
-
-		if ( bFreeMemory )
-		{
-			free( (void*)pSrc );
-		}
 
 		if ( m_fwLevel >= FILESYSTEM_WARNING_REPORTALLACCESSES_ASYNC )
 		{
