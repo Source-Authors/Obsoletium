@@ -115,12 +115,12 @@ skipwhite:
 
 				pTokenOut[len] = '\0';
 				AssertMsg(false,
-					"Quoted token overflow. %.64s token overflow at position %zd. Copied only %zu chars to %s",
+					"Quoted token overflow. %.64s token overflow at position %zd. Copied only %zu chars to %.64s",
 					pInitialFileBytes,
 					pFileBytes - pInitialFileBytes,
 					len,
 					pTokenOut );
-				Warning( "Quoted token overflow. %.64s token overflow at position %zd. Copied only %zu chars to %s",
+				Warning( "Quoted token overflow. %.64s token overflow at position %zd. Copied only %zu chars to %.64s",
 					pInitialFileBytes,
 					pFileBytes - pInitialFileBytes,
 					len,
