@@ -1051,8 +1051,8 @@ ConVar sv_max_usercmd_future_ticks( "sv_max_usercmd_future_ticks", "8", 0, "Prev
 
 void CHL2_Player::PlayerRunCommand(CUserCmd *ucmd, IMoveHelper *moveHelper)
 {
-	// don't run commands in the future
-	if ( !IsEngineThreaded() && 
+	// dimhotepus: Don't run commands in the future.
+	if ( !HasUnreliableTickCount( this ) && 
 		( ucmd->tick_count > (gpGlobals->tickcount + sv_max_usercmd_future_ticks.GetInt() ) ) )
 	{
 		DevMsg( "Client cmd out of sync (delta %i).\n", ucmd->tick_count - gpGlobals->tickcount );

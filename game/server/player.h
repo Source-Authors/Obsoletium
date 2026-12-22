@@ -1563,4 +1563,9 @@ enum
 	VEHICLE_ANALOG_BIAS_REVERSE,
 };
 
+// dimhotepus: In threaded host mode the local listen-server client runs on its own
+// thread and its tick_count drifts from gpGlobals->tickcount. Remote clients are
+// synced over the network and stay validated.
+[[nodiscard]] bool HasUnreliableTickCount( const CBasePlayer *pPlayer );
+
 #endif // PLAYER_H

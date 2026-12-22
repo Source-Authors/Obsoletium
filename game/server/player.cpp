@@ -3518,6 +3518,16 @@ void CBasePlayer::ProcessUsercmds( CUserCmd *cmds, int numcmds, int totalcmds,
 	}
 }
 
+// dimhotepus: In threaded host mode the local listen-server client runs on its own
+// thread and its tick_count drifts from gpGlobals->tickcount. Remote clients are
+// synced over the network and stay validated.
+[[nodiscard]] bool HasUnreliableTickCount( const CBasePlayer *pPlayer )
+{
+	return IsEngineThreaded() &&
+		!engine->IsDedicatedServer() &&
+		pPlayer->entindex() == 1;
+}
+
 //-----------------------------------------------------------------------------
 // Purpose: Check that command values are reasonable
 //-----------------------------------------------------------------------------
@@ -3533,13 +3543,13 @@ bool CBasePlayer::IsUserCmdDataValid( CUserCmd *pCmd )
 
 	// dimhotepus: Threaded engine tick count validation is not working.
 	// dimhotepus: It causes player to ignore move commands.
-	bool bValid = ( IsEngineThreaded() || ( pCmd->tick_count >= nMinDelta && pCmd->tick_count < nMaxDelta ) ) &&
-				  // Prevent clients from sending invalid view angles to try to get leaf server code to crash
-				  ( pCmd->viewangles.IsValid() && IsEntityQAngleReasonable( pCmd->viewangles ) ) &&
-				  // Movement ranges
-				  ( IsFinite( pCmd->forwardmove ) && IsEntityCoordinateReasonable( pCmd->forwardmove ) ) &&
-				  ( IsFinite( pCmd->sidemove ) && IsEntityCoordinateReasonable( pCmd->sidemove ) ) &&
-				  ( IsFinite( pCmd->upmove ) && IsEntityCoordinateReasonable( pCmd->upmove ) );
+	bool bValid = ( HasUnreliableTickCount( this ) || ( pCmd->tick_count >= nMinDelta && pCmd->tick_count < nMaxDelta ) ) &&
+		// Prevent clients from sending invalid view angles to try to get leaf server code to crash
+		( pCmd->viewangles.IsValid() && IsEntityQAngleReasonable( pCmd->viewangles ) ) &&
+		// Movement ranges
+		( IsFinite( pCmd->forwardmove ) && IsEntityCoordinateReasonable( pCmd->forwardmove ) ) &&
+		( IsFinite( pCmd->sidemove ) && IsEntityCoordinateReasonable( pCmd->sidemove ) ) &&
+		( IsFinite( pCmd->upmove ) && IsEntityCoordinateReasonable( pCmd->upmove ) );
 
 	int nWarningLevel = sv_player_display_usercommand_errors.GetInt();
 	if ( !bValid && nWarningLevel > 0 )
