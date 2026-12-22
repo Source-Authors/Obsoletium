@@ -4050,7 +4050,7 @@ void CAI_BaseNPC::NPCThink( void )
 //=========================================================
 void CAI_BaseNPC::NPCUse ( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE useType, float value )
 {
-	// dimhotepus: Try to handle use.
+	// dimhotepus: Try to handle use. Now sets NPC to alert state.
 	// return;
 
 	// Can't +USE NPCs running scripts
