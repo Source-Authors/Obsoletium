@@ -44,10 +44,18 @@ $Project "shaderapidx11"
 		// DX11 related files
 		$File	"shader_device_dx11.cpp"		\
 				"shader_api_dx11.cpp"			\
+				"shader_api_dx11_texture.cpp"	\
+				"shader_api_dx11_transform.cpp"	\
 				"shader_manager_dx11.cpp"		\
+				"dxbc_linker_dx11.cpp"			\
 				"present_pass_dx11.cpp"			\
+				"utility_shaders_dx11.cpp"		\
 				"mesh_dx11.cpp"					\
+				"dynamic_buffer_dx11.cpp"		\
 				"input_layout_dx11.cpp"			\
+				"state_cache_dx11.cpp"			\
+				"constant_buffers_dx11.cpp"		\
+				"texture_dx11.cpp"				\
 				"shader_shadow_dx11.cpp"
   		{
 			$Configuration
@@ -89,10 +97,16 @@ $Project "shaderapidx11"
 		// DX11 related files
 		$File	"input_layout_dx11.h"
 		$File	"com_ptr_release_dx11.h"
+		$File	"constant_buffers_dx11.h"
+		$File	"dynamic_buffer_dx11.h"
+		$File	"state_cache_dx11.h"
+		$File	"texture_dx11.h"
+		$File	"utility_shaders_dx11.h"
 		$File	"mesh_dx11.h"
 		$File	"present_pass_dx11.h"
 		$File	"shader_api_dx11.h"
 		$File	"shader_manager_dx11.h"
+		$File	"dxbc_linker_dx11.h"
 		$File	"shader_api_dx11_global.h"
 		$File	"shader_device_dx11.h"
 		$File	"shader_shadow_dx11.h"
@@ -107,6 +121,15 @@ $Project "shaderapidx11"
 	{
 		// Embedded into present_pass_dx11.cpp, keep in sync.
 		$File	"hlsl\present_pass.hlsl"
+		{
+			$Configuration
+			{
+				$ExcludedFromBuild	"Yes"
+			}
+		}
+
+		// Embedded into utility_shaders_dx11.cpp, keep in sync.
+		$File	"hlsl\utility_shaders.hlsl"
 		{
 			$Configuration
 			{

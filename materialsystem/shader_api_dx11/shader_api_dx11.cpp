@@ -1,350 +1,43 @@
 // Copyright Valve Corporation, All rights reserved.
+//
+// CShaderAPIDx11: lifetime, snapshots, draws and Direct3D 11 state.
 
 #include "shader_api_dx11.h"
+
+#include <DirectXMath/MatrixStack/DirectXMatrixStack.h>
+
 #include "com_ptr_release_dx11.h"
-
-#include "shaderapibase.h"
-#include "shaderapi/ishaderutil.h"
-
-#include "materialsystem/idebugtextureinfo.h"
-#include "materialsystem/materialsystem_config.h"
-
-#include "shader_api_dx11_global.h"
-#include "mesh_dx11.h"
-#include "shader_shadow_dx11.h"
+#include "input_layout_dx11.h"
 #include "shader_device_dx11.h"
 #include "shader_manager_dx11.h"
-#include "imaterialinternal.h"
+#include "shader_shadow_dx11.h"
 
+#include "IHardwareConfigInternal.h"
+#include "imaterialinternal.h"
+#include "materialsystem/imaterialsystem.h"
+#include "materialsystem/imorph.h"
+#include "materialsystem/itexture.h"
+#include "materialsystem/materialsystem_config.h"
+#include "shaderapi/ishaderutil.h"
+#include "tier0/icommandline.h"
+#include "tier0/vprof.h"
+#include "tier1/convar.h"
+#include "tier1/KeyValues.h"
+#include "tier1/strtools.h"
 #include "windows/com_error_category.h"
 
-using s1::shaderapidx11::SafeRelease;
+#include <crtmemdebug.h>
 
-namespace s1::shaderapidx11 {
+#include "../stdshaders/common_hlsl_cpp_consts.h"  // hack hack hack!
 
-// Methods related to queuing functions to be called prior to rendering
-CFunctionCommit::CFunctionCommit() {
-  m_pCommitFlags = NULL;
-  m_nCommitBufferSize = 0;
-}
+// NOTE: This has to be the last file included!
+#include "tier0/memdbgon.h"
 
-CFunctionCommit::~CFunctionCommit() {
-  delete[] m_pCommitFlags;
-  m_pCommitFlags = NULL;
-}
-
-void CFunctionCommit::Init(int nFunctionCount) {
-  m_nCommitBufferSize = (nFunctionCount + 7) >> 3;
-  Assert(!m_pCommitFlags);
-  m_pCommitFlags = new unsigned char[m_nCommitBufferSize];
-  memset(m_pCommitFlags, 0, m_nCommitBufferSize);
-}
-
-//-----------------------------------------------------------------------------
-// Methods related to queuing functions to be called per-(pMesh->Draw call) or
-// per-pass
-//-----------------------------------------------------------------------------
-inline bool CFunctionCommit::IsCommitFuncInUse(int nFunc) const {
-  Assert(nFunc >> 3 < m_nCommitBufferSize);
-  return (m_pCommitFlags[nFunc >> 3] & (1 << (nFunc & 0x7))) != 0;
-}
-
-inline void CFunctionCommit::MarkCommitFuncInUse(int nFunc) {
-  Assert(nFunc >> 3 < m_nCommitBufferSize);
-  m_pCommitFlags[nFunc >> 3] |= 1 << (nFunc & 0x7);
-}
-
-inline void CFunctionCommit::AddCommitFunc(StateCommitFunc_t f) {
-  m_CommitFuncs.AddToTail(f);
-}
-
-//-----------------------------------------------------------------------------
-// Clears all commit functions
-//-----------------------------------------------------------------------------
-inline void CFunctionCommit::ClearAllCommitFuncs() {
-  memset(m_pCommitFlags, 0, m_nCommitBufferSize);
-  m_CommitFuncs.RemoveAll();
-}
-
-//-----------------------------------------------------------------------------
-// Calls all commit functions in a particular list
-//-----------------------------------------------------------------------------
-void CFunctionCommit::CallCommitFuncs(ID3D11Device *pDevice,
-                                      ID3D11DeviceContext *pDeviceContext,
-                                      const ShaderStateDx11_t &desiredState,
-                                      ShaderStateDx11_t &currentState,
-                                      bool should_force) {
-  for (auto &cf : m_CommitFuncs) {
-    cf(pDevice, pDeviceContext, desiredState, currentState, should_force);
-  }
-
-  ClearAllCommitFuncs();
-}
-
-}  // namespace s1::shaderapidx11
-
-// Helpers for commit functions
-#define ADD_COMMIT_FUNC(_func_name)                            \
-  if (!m_Commit.IsCommitFuncInUse(COMMIT_FUNC_##_func_name)) { \
-    m_Commit.AddCommitFunc(_func_name);                        \
-    m_Commit.MarkCommitFuncInUse(COMMIT_FUNC_##_func_name);    \
-  }
-
-#define ADD_RENDERSTATE_FUNC_IUNKNOWN_STATE(_func_name, _state, _val) \
-  if (m_bResettingRenderState || (m_DesiredState._state != _val)) {   \
-    m_DesiredState._state.Attach(_val);                               \
-    ADD_COMMIT_FUNC(_func_name)                                       \
-  }
-
-#define ADD_RENDERSTATE_FUNC_OTHER_STATE(_func_name, _state, _val)  \
-  if (m_bResettingRenderState || (m_DesiredState._state != _val)) { \
-    m_DesiredState._state = _val;                                   \
-    ADD_COMMIT_FUNC(_func_name)                                     \
-  }
-
-#define IMPLEMENT_RENDERSTATE_FUNC_1_ARG(_func_name, _state, _d3dFunc)   \
-  static void _func_name(                                                \
-      ID3D11Device *pDevice, ID3D11DeviceContext *pDeviceContext,        \
-      const s1::shaderapidx11::ShaderStateDx11_t &desiredState,          \
-      s1::shaderapidx11::ShaderStateDx11_t &currentState, bool bForce) { \
-    if (bForce || (desiredState._state != currentState._state)) {        \
-      pDeviceContext->_d3dFunc(desiredState._state);                     \
-      currentState._state = desiredState._state;                         \
-    }                                                                    \
-  }
-
-#define IMPLEMENT_RENDERSTATE_FUNC_2_ARG(_func_name, _state, _d3dFunc, arg2) \
-  static void _func_name(                                                    \
-      ID3D11Device *pDevice, ID3D11DeviceContext *pDeviceContext,            \
-      const s1::shaderapidx11::ShaderStateDx11_t &desiredState,              \
-      s1::shaderapidx11::ShaderStateDx11_t &currentState, bool bForce) {     \
-    if (bForce || (desiredState._state != currentState._state)) {            \
-      pDeviceContext->_d3dFunc(desiredState._state, arg2);                   \
-      currentState._state = desiredState._state;                             \
-    }                                                                        \
-  }
-
-#define IMPLEMENT_RENDERSTATE_FUNC_3_ARG(_func_name, _state, _d3dFunc, arg2, \
-                                         arg3)                               \
-  static void _func_name(                                                    \
-      ID3D11Device *pDevice, ID3D11DeviceContext *pDeviceContext,            \
-      const s1::shaderapidx11::ShaderStateDx11_t &desiredState,              \
-      s1::shaderapidx11::ShaderStateDx11_t &currentState, bool bForce) {     \
-    if (bForce || (desiredState._state != currentState._state)) {            \
-      pDeviceContext->_d3dFunc(desiredState._state, arg2, arg3);             \
-      currentState._state = desiredState._state;                             \
-    }                                                                        \
-  }
+using namespace DirectX;
 
 namespace {
 
-// D3D state setting methods
-
-// NOTE: For each commit func you create, add to this enumeration.
-enum CommitFunc_t {
-  COMMIT_FUNC_CommitSetViewports = 0,
-  COMMIT_FUNC_CommitSetVertexShader,
-  COMMIT_FUNC_CommitSetGeometryShader,
-  COMMIT_FUNC_CommitSetPixelShader,
-  COMMIT_FUNC_CommitSetVertexBuffer,
-  COMMIT_FUNC_CommitSetIndexBuffer,
-  COMMIT_FUNC_CommitSetInputLayout,
-  COMMIT_FUNC_CommitSetTopology,
-  COMMIT_FUNC_CommitSetRasterState,
-  COMMIT_FUNC_CommitSetHullShader,
-  COMMIT_FUNC_CommitSetDomainShader,
-  COMMIT_FUNC_CommitSetComputeShader,
-
-  COMMIT_FUNC_COUNT,
-};
-
-IMPLEMENT_RENDERSTATE_FUNC_1_ARG(CommitSetTopology, m_Topology,
-                                 IASetPrimitiveTopology)
-IMPLEMENT_RENDERSTATE_FUNC_3_ARG(CommitSetVertexShader, m_pVertexShader,
-                                 VSSetShader, nullptr, 0)
-IMPLEMENT_RENDERSTATE_FUNC_3_ARG(CommitSetGeometryShader, m_pGeometryShader,
-                                 GSSetShader, nullptr, 0)
-IMPLEMENT_RENDERSTATE_FUNC_3_ARG(CommitSetPixelShader, m_pPixelShader,
-                                 PSSetShader, nullptr, 0)
-IMPLEMENT_RENDERSTATE_FUNC_3_ARG(CommitSetHullShader, m_pHullShader,
-                                 HSSetShader, nullptr, 0)
-IMPLEMENT_RENDERSTATE_FUNC_3_ARG(CommitSetDomainShader, m_pDomainShader,
-                                 DSSetShader, nullptr, 0)
-IMPLEMENT_RENDERSTATE_FUNC_3_ARG(CommitSetComputeShader, m_pComputeShader,
-                                 CSSetShader, nullptr, 0)
-
-void CommitSetInputLayout(
-    ID3D11Device *pDevice, ID3D11DeviceContext *pDeviceContext,
-    const s1::shaderapidx11::ShaderStateDx11_t &desiredState,
-    s1::shaderapidx11::ShaderStateDx11_t &currentState, bool bForce) {
-  const s1::shaderapidx11::ShaderInputLayoutStateDx11_t &newState =
-      desiredState.m_InputLayout;
-  if (bForce ||
-      memcmp(&newState, &currentState.m_InputLayout,
-             sizeof(s1::shaderapidx11::ShaderInputLayoutStateDx11_t))) {
-    // FIXME: Deal with multiple streams
-    ID3D11InputLayout *pInputLayout =
-        s1::shaderapidx11::g_pShaderDeviceDx11->GetInputLayout(
-            newState.m_hVertexShader, newState.m_pVertexDecl[0]);
-    pDeviceContext->IASetInputLayout(pInputLayout);
-
-    currentState.m_InputLayout = newState;
-  }
-}
-
-void CommitSetViewports(
-    ID3D11Device *pDevice, ID3D11DeviceContext *pDeviceContext,
-    const s1::shaderapidx11::ShaderStateDx11_t &desiredState,
-    s1::shaderapidx11::ShaderStateDx11_t &currentState, bool bForce) {
-  bool bChanged = bForce || (desiredState.m_nViewportCount !=
-                             currentState.m_nViewportCount);
-  if (!bChanged && desiredState.m_nViewportCount > 0) {
-    bChanged =
-        memcmp(desiredState.m_pViewports, currentState.m_pViewports,
-               desiredState.m_nViewportCount * sizeof(D3D11_VIEWPORT)) != 0;
-  }
-
-  if (!bChanged) return;
-
-  pDeviceContext->RSSetViewports(desiredState.m_nViewportCount,
-                                 desiredState.m_pViewports);
-  currentState.m_nViewportCount = desiredState.m_nViewportCount;
-
-#ifndef NDEBUG
-  memset(currentState.m_pViewports, 0xDD, sizeof(currentState.m_pViewports));
-#endif
-
-  memcpy(currentState.m_pViewports, desiredState.m_pViewports,
-         desiredState.m_nViewportCount * sizeof(D3D11_VIEWPORT));
-}
-
-void CommitSetIndexBuffer(
-    ID3D11Device *pDevice, ID3D11DeviceContext *pDeviceContext,
-    const s1::shaderapidx11::ShaderStateDx11_t &desiredState,
-    s1::shaderapidx11::ShaderStateDx11_t &currentState, bool bForce) {
-  const s1::shaderapidx11::ShaderIndexBufferStateDx11_t &newState =
-      desiredState.m_IndexBuffer;
-  bool bChanged =
-      bForce || memcmp(&newState, &currentState.m_IndexBuffer,
-                       sizeof(s1::shaderapidx11::ShaderIndexBufferStateDx11_t));
-  if (!bChanged) return;
-
-  pDeviceContext->IASetIndexBuffer(newState.m_pBuffer, newState.m_Format,
-                                   newState.m_nOffset);
-  memcpy(&currentState.m_IndexBuffer, &newState,
-         sizeof(s1::shaderapidx11::ShaderIndexBufferStateDx11_t));
-}
-
-void CommitSetVertexBuffer(
-    ID3D11Device *pDevice, ID3D11DeviceContext *pDeviceContext,
-    const s1::shaderapidx11::ShaderStateDx11_t &desiredState,
-    s1::shaderapidx11::ShaderStateDx11_t &currentState, bool bForce) {
-  ID3D11Buffer *ppVertexBuffers[MAX_DX11_STREAMS];
-  UINT pStrides[MAX_DX11_STREAMS];
-  UINT pOffsets[MAX_DX11_STREAMS];
-
-  UINT nFirstBuffer = 0;
-  UINT nBufferCount = 0;
-  bool bInMatch = true;
-  for (int i = 0; i < MAX_DX11_STREAMS; ++i) {
-    const s1::shaderapidx11::ShaderVertexBufferStateDx11_t &newState =
-        desiredState.m_pVertexBuffer[i];
-    bool bMatch =
-        !bForce &&
-        !memcmp(&newState, &currentState.m_pVertexBuffer[i],
-                sizeof(s1::shaderapidx11::ShaderVertexBufferStateDx11_t));
-    if (!bMatch) {
-      ppVertexBuffers[i] = newState.m_pBuffer;
-      pStrides[i] = newState.m_nStride;
-      pOffsets[i] = newState.m_nOffset;
-      ++nBufferCount;
-      memcpy(&currentState.m_pVertexBuffer[i], &newState,
-             sizeof(s1::shaderapidx11::ShaderVertexBufferStateDx11_t));
-    }
-
-    if (bInMatch) {
-      if (!bMatch) {
-        bInMatch = false;
-        nFirstBuffer = i;
-      }
-      continue;
-    }
-
-    if (bMatch) {
-      bInMatch = true;
-      pDeviceContext->IASetVertexBuffers(
-          nFirstBuffer, nBufferCount, &ppVertexBuffers[nFirstBuffer],
-          &pStrides[nFirstBuffer], &pOffsets[nFirstBuffer]);
-      nBufferCount = 0;
-    }
-  }
-
-  if (!bInMatch) {
-    pDeviceContext->IASetVertexBuffers(
-        nFirstBuffer, nBufferCount, &ppVertexBuffers[nFirstBuffer],
-        &pStrides[nFirstBuffer], &pOffsets[nFirstBuffer]);
-  }
-}
-
-void GenerateRasterizerDesc(D3D11_RASTERIZER_DESC *pDesc,
-                            const ShaderRasterState_t &state) {
-  pDesc->FillMode = (state.m_FillMode == SHADER_FILL_WIREFRAME)
-                        ? D3D11_FILL_WIREFRAME
-                        : D3D11_FILL_SOLID;
-
-  // Cull state
-  if (!state.m_bCullEnable) {
-    pDesc->CullMode = D3D11_CULL_NONE;
-  } else {
-    pDesc->CullMode = (state.m_CullMode == MATERIAL_CULLMODE_CW)
-                          ? D3D11_CULL_BACK
-                          : D3D11_CULL_FRONT;
-  }
-  pDesc->FrontCounterClockwise = TRUE;
-
-  // Depth bias state
-  // FIXME: Depth bias values come with the state object rework (shadow
-  // state -> immutable D3D11 state objects).
-  pDesc->DepthBias = 0;
-  pDesc->DepthBiasClamp = 0.0f;
-  pDesc->SlopeScaledDepthBias = 0.0f;
-  // D3D9 always clips to near/far planes.
-  pDesc->DepthClipEnable = TRUE;
-
-  pDesc->ScissorEnable = state.m_bScissorEnable ? TRUE : FALSE;
-  pDesc->MultisampleEnable = state.m_bMultisampleEnable ? TRUE : FALSE;
-  pDesc->AntialiasedLineEnable = FALSE;
-}
-
-void CommitSetRasterState(
-    ID3D11Device *pDevice, ID3D11DeviceContext *pDeviceContext,
-    const s1::shaderapidx11::ShaderStateDx11_t &desiredState,
-    s1::shaderapidx11::ShaderStateDx11_t &currentState, bool bForce) {
-  const ShaderRasterState_t &newState = desiredState.m_RasterState;
-  if (bForce || memcmp(&newState, &currentState.m_RasterState,
-                       sizeof(ShaderRasterState_t))) {
-    // Clear out the existing state
-    SafeRelease(currentState.m_pRasterState);
-
-    D3D11_RASTERIZER_DESC desc;
-    GenerateRasterizerDesc(&desc, newState);
-
-    // NOTE: This does a search for existing matching state objects
-    s1::win::com::com_ptr<ID3D11RasterizerState> rasterizer_state;
-    HRESULT hr = pDevice->CreateRasterizerState(&desc, &rasterizer_state);
-    if (FAILED(hr)) {
-      Warning("ID3D11Device::CreateRasterizerState failed w/e %s.\n",
-              s1::win::com::com_error_category().message(hr).c_str());
-    }
-
-    pDeviceContext->RSSetState(rasterizer_state);
-    currentState.m_pRasterState = std::move(rasterizer_state);
-
-    BitwiseCopy(&newState, &currentState.m_RasterState, 1);
-  }
-}
-
-static s1::shaderapidx11::CShaderAPIDx11 s_ShaderAPIDx11;
+s1::shaderapidx11::CShaderAPIDx11 s_ShaderAPIDx11;
 
 }  // namespace
 
@@ -354,6 +47,8 @@ CShaderAPIDx11 *g_pShaderAPIDx11 = &s_ShaderAPIDx11;
 
 }  // namespace s1::shaderapidx11
 
+using s1::shaderapidx11::CShaderAPIDx11;
+
 EXPOSE_SINGLE_INTERFACE_GLOBALVAR(CShaderAPIDx11, IShaderAPI,
                                   SHADERAPI_INTERFACE_VERSION, s_ShaderAPIDx11)
 
@@ -362,457 +57,724 @@ EXPOSE_SINGLE_INTERFACE_GLOBALVAR(CShaderAPIDx11, IDebugTextureInfo,
 
 namespace s1::shaderapidx11 {
 
+static ConVar mat_alphacoverage("mat_alphacoverage", "1");
+
+//-----------------------------------------------------------------------------
+// Snapshot table
+//-----------------------------------------------------------------------------
+CSnapshotTableDx11::CSnapshotTableDx11()
+    : m_CurrentShadowId{-1},
+      m_CurrentSnapshotId{-1},
+      m_DefaultSnapshotId{-1},
+      m_CurrentState{} {}
+
+bool CSnapshotTableDx11::Init() {
+  Reset();
+  m_CurrentState = {};
+  return true;
+}
+
+void CSnapshotTableDx11::Shutdown() {
+  Reset();
+  m_CurrentState = {};
+}
+
+// Like CTransitionTable::Reset, keeps the dynamic overrides.
+void CSnapshotTableDx11::Reset() {
+  m_ShadowStates.Purge();
+  m_Snapshots.Purge();
+  m_ShadowStateLookup.clear();
+  m_SnapshotLookup.clear();
+  m_CurrentShadowId = -1;
+  m_CurrentSnapshotId = -1;
+  m_DefaultSnapshotId = -1;
+}
+
+namespace {
+
+// FNV-1a.  States are PODs filled from zeroed memory by CShaderShadowDX11,
+// so they are compared as bytes like the D3D9 transition table does.
+uint64 HashBytes(const void *data, size_t size, uint64 h = 14695981039346656037ULL) {
+  const auto *p = static_cast<const unsigned char *>(data);
+  for (size_t i = 0; i < size; ++i) {
+    h ^= p[i];
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+}  // namespace
+
+int CSnapshotTableDx11::FindOrAddShadowState(const ShadowState_t &state) {
+  const uint64 hash = HashBytes(&state, sizeof(state));
+
+  auto range = m_ShadowStateLookup.equal_range(hash);
+  for (auto it = range.first; it != range.second; ++it) {
+    if (!memcmp(&m_ShadowStates[it->second], &state, sizeof(state)))
+      return it->second;
+  }
+
+  const int id = m_ShadowStates.AddToTail(state);
+  m_ShadowStateLookup.emplace(hash, id);
+  return id;
+}
+
+StateSnapshot_t CSnapshotTableDx11::TakeSnapshot() {
+  g_pShaderShadowDx11->ComputeAggregateShadowState();
+
+  const ShadowState_t &shadow = g_pShaderShadowDx11->GetShadowState();
+  const ShadowShaderState_t &shader = g_pShaderShadowDx11->GetShadowShaderState();
+
+  const int shadow_id = FindOrAddShadowState(shadow);
+
+  const uint64 hash =
+      HashBytes(&shader, sizeof(shader), static_cast<uint64>(shadow_id) + 1);
+
+  auto range = m_SnapshotLookup.equal_range(hash);
+  for (auto it = range.first; it != range.second; ++it) {
+    const Snapshot_t &s = m_Snapshots[it->second];
+    if (s.m_ShadowStateId == shadow_id &&
+        !memcmp(&s.m_ShaderState, &shader, sizeof(shader)))
+      return it->second;
+  }
+
+  Snapshot_t snapshot;
+  snapshot.m_ShadowStateId = shadow_id;
+  snapshot.m_ShaderState = shader;
+  const StateSnapshot_t id = m_Snapshots.AddToTail(snapshot);
+  m_SnapshotLookup.emplace(hash, static_cast<int>(id));
+  return id;
+}
+
+void CSnapshotTableDx11::TakeDefaultStateSnapshot() {
+  if (m_DefaultSnapshotId == -1) {
+    m_DefaultSnapshotId = TakeSnapshot();
+  }
+}
+
+void CSnapshotTableDx11::UseSnapshot(StateSnapshot_t snapshotId) {
+  Assert(snapshotId >= 0 && snapshotId < m_Snapshots.Count());
+  if (snapshotId < 0 || snapshotId >= m_Snapshots.Count()) return;
+
+  const int shadow_id = m_Snapshots[snapshotId].m_ShadowStateId;
+  m_CurrentSnapshotId = snapshotId;
+
+  if (m_CurrentShadowId != shadow_id) {
+    m_CurrentShadowId = shadow_id;
+    g_pShaderAPIDx11->ApplyShadowState(m_ShadowStates[shadow_id]);
+  }
+
+  // Dynamic shader indices / overrides are resolved at draw.
+}
+
+void CSnapshotTableDx11::UseDefaultState() {
+  if (m_DefaultSnapshotId < 0) {
+    m_CurrentShadowId = -1;
+    m_CurrentSnapshotId = -1;
+    return;
+  }
+
+  // Force application of the shadow dependent dynamic state.
+  m_CurrentShadowId = -1;
+  UseSnapshot(m_DefaultSnapshotId);
+}
+
+void CSnapshotTableDx11::ForceDepthFuncEquals(bool bEnable) {
+  if (bEnable == m_CurrentState.m_ForceDepthFuncEquals) return;
+
+  // Can be called from within the rendering code.
+  if (!g_pShaderAPIDx11->IsRenderingMesh()) {
+    g_pShaderAPIDx11->FlushBufferedPrimitives();
+  }
+  m_CurrentState.m_ForceDepthFuncEquals = bEnable;
+}
+
+void CSnapshotTableDx11::OverrideDepthEnable(bool bEnable, bool bDepthEnable) {
+  if (bEnable == m_CurrentState.m_bOverrideDepthEnable &&
+      (!bEnable || bDepthEnable == m_CurrentState.m_OverrideZWriteEnable))
+    return;
+
+  g_pShaderAPIDx11->FlushBufferedPrimitives();
+  m_CurrentState.m_bOverrideDepthEnable = bEnable;
+  m_CurrentState.m_OverrideZWriteEnable = bDepthEnable;
+}
+
+void CSnapshotTableDx11::OverrideAlphaWriteEnable(bool bOverrideEnable,
+                                                  bool bAlphaWriteEnable) {
+  if (bOverrideEnable == m_CurrentState.m_bOverrideAlphaWriteEnable &&
+      (!bOverrideEnable ||
+       bAlphaWriteEnable == m_CurrentState.m_bOverriddenAlphaWriteValue))
+    return;
+
+  g_pShaderAPIDx11->FlushBufferedPrimitives();
+  m_CurrentState.m_bOverrideAlphaWriteEnable = bOverrideEnable;
+  m_CurrentState.m_bOverriddenAlphaWriteValue = bAlphaWriteEnable;
+}
+
+void CSnapshotTableDx11::OverrideColorWriteEnable(bool bOverrideEnable,
+                                                  bool bColorWriteEnable) {
+  if (bOverrideEnable == m_CurrentState.m_bOverrideColorWriteEnable &&
+      (!bOverrideEnable ||
+       bColorWriteEnable == m_CurrentState.m_bOverriddenColorWriteValue))
+    return;
+
+  g_pShaderAPIDx11->FlushBufferedPrimitives();
+  m_CurrentState.m_bOverrideColorWriteEnable = bOverrideEnable;
+  m_CurrentState.m_bOverriddenColorWriteValue = bColorWriteEnable;
+}
+
+void CSnapshotTableDx11::EnableLinearColorSpaceFrameBuffer(bool bEnable) {
+  if (bEnable == m_CurrentState.m_bLinearColorSpaceFrameBufferEnable) return;
+
+  g_pShaderAPIDx11->FlushBufferedPrimitives();
+  m_CurrentState.m_bLinearColorSpaceFrameBufferEnable = bEnable;
+
+  if (const ShadowState_t *state = CurrentShadowState()) {
+    ApplySRGBWriteEnable(*state);
+  }
+}
+
+void CSnapshotTableDx11::ApplySRGBWriteEnable(const ShadowState_t &state) {
+  if (m_CurrentState.m_bLinearColorSpaceFrameBufferEnable) {
+    // Render target is linear.
+    g_pShaderAPIDx11->EnabledSRGBWrite(false);
+    return;
+  }
+
+  // Render target is gamma.
+  g_pShaderAPIDx11->EnabledSRGBWrite(state.m_SRGBWriteEnable);
+  // D3D10+ hardware: fog color is specified in linear space.
+  g_pShaderAPIDx11->ApplyFogMode(state.m_FogMode, state.m_SRGBWriteEnable,
+                                 state.m_bDisableFogGammaCorrection);
+}
+
 //-----------------------------------------------------------------------------
 // Constructor, destructor
 //-----------------------------------------------------------------------------
-CShaderAPIDx11::CShaderAPIDx11() {
-  m_bResettingRenderState = false;
-  m_bForceStateCommit = true;
-  m_Commit.Init(COMMIT_FUNC_COUNT);
-  ClearShaderState(&m_DesiredState);
-  ClearShaderState(&m_CurrentState);
+CShaderAPIDx11::CShaderAPIDx11()
+    : m_nCurrentSnapshot{-1},
+      m_hFullScreenTexture{INVALID_SHADERAPI_TEXTURE_HANDLE},
+      m_hLinearToGammaTableTexture{INVALID_SHADERAPI_TEXTURE_HANDLE},
+      m_hLinearToGammaTableIdentityTexture{INVALID_SHADERAPI_TEXTURE_HANDLE},
+      m_maxBoneLoaded{0},
+      m_MatrixMode{D3DTS_VIEW},
+      m_CurrStack{-1},
+      m_pRenderMesh{nullptr},
+      m_nDynamicVBSize{DYNAMIC_VERTEX_BUFFER_MEMORY},
+      m_pMaterial{nullptr},
+      m_fShadowSlopeScaleDepthBias{16.0f},
+      m_fShadowDepthBias{0.00008f},
+      m_bReadPixelsEnabled{true},
+      m_UsingTextureRenderTarget{false},
+      m_ViewportMaxWidth{0},
+      m_ViewportMaxHeight{0},
+      m_CachedAmbientLightCube{STATE_CHANGED},
+      m_CurrentFrame{0},
+      m_ModifyTextureHandle{INVALID_SHADERAPI_TEXTURE_HANDLE},
+      m_ModifyTextureLockedLevel{-1},
+      m_ModifyTextureLockedFace{0},
+      m_Textures{32},
+      m_flFogMaxDensity{1.0f},
+      m_bOverrideMaterialIgnoreZ{false},
+      m_bIgnoreZValue{false},
+      m_bResettingRenderState{false},
+      m_bBuffer2FramesAhead{false},
+      m_bResetRenderStateNeeded{false},
+      m_InSelectionMode{false},
+      m_pSelectionBufferEnd{nullptr},
+      m_pSelectionBuffer{nullptr},
+      m_pCurrSelectionRecord{nullptr},
+      m_SelectionMinZ{FLT_MAX},
+      m_SelectionMaxZ{FLT_MIN},
+      m_NumHits{0},
+      m_SceneFogMode{MATERIAL_FOG_NONE},
+      m_ToneMappingScale{1.0f, 1.0f, 1.0f, 1.0f},
+      m_pFlashlightDepthTexture{nullptr},
+      m_bEnableDebugTextureList{false},
+      m_bDebugGetAllTextures{false},
+      m_bDebugTexturesRendering{false},
+      m_pDebugTextureList{nullptr},
+      m_nTextureMemoryUsedLastFrame{0},
+      m_nTextureMemoryUsedTotal{0},
+      m_nTextureMemoryUsedPicMip1{0},
+      m_nTextureMemoryUsedPicMip2{0},
+      m_nDebugDataExportFrame{0},
+      m_bGPUOwned{false},
+      m_hBoundVertexShader{VERTEX_SHADER_HANDLE_INVALID},
+      m_hBoundPixelShader{PIXEL_SHADER_HANDLE_INVALID},
+      m_VertexFormat{0},
+      m_nInputLayoutFlags{0},
+      m_hDepthTarget{SHADER_RENDERTARGET_DEPTHBUFFER},
+      m_bUsingBackBuffer{true},
+      m_bUsingDefaultDepth{true},
+      m_pZeroVertexBuffer{nullptr},
+      m_pIndexBuffer{nullptr},
+      m_IndexFormat{DXGI_FORMAT_R16_UINT} {
+  memset(m_pMatrixStack, 0, sizeof(m_pMatrixStack));
+  // DynamicState_t is a POD apart from its deleted copy constructor.
+  memset(static_cast<void *>(&m_DynamicState), 0, sizeof(m_DynamicState));
+  m_SceneFogColor[0] = m_SceneFogColor[1] = m_SceneFogColor[2] = 0;
+  memset(IntRenderingParameters, 0, sizeof(IntRenderingParameters));
+  memset(FloatRenderingParameters, 0, sizeof(FloatRenderingParameters));
+  memset(VectorRenderingParameters, 0, sizeof(VectorRenderingParameters));
+  m_pDeformationStackPtr = m_DeformationStack + DEFORMATION_STACK_DEPTH;
+  m_VertexShaderFogParams[0] = m_VertexShaderFogParams[1] = 0.0f;
+
+  memset(m_VSFloatConstants, 0, sizeof(m_VSFloatConstants));
+  memset(m_PSFloatConstants, 0, sizeof(m_PSFloatConstants));
+  memset(m_VSIntConstants, 0, sizeof(m_VSIntConstants));
+  memset(m_VSBoolConstants, 0, sizeof(m_VSBoolConstants));
+  memset(m_PSIntConstants, 0, sizeof(m_PSIntConstants));
+  memset(m_PSBoolConstants, 0, sizeof(m_PSBoolConstants));
+  m_DynamicState.m_pVectorVertexShaderConstant = m_VSFloatConstants;
+  m_DynamicState.m_pVectorPixelShaderConstant = m_PSFloatConstants;
+  m_DynamicState.m_pIntegerVertexShaderConstant = m_VSIntConstants;
+  m_DynamicState.m_pBooleanVertexShaderConstant = m_VSBoolConstants;
+  m_DynamicState.m_pIntegerPixelShaderConstant = m_PSIntConstants;
+  m_DynamicState.m_pBooleanPixelShaderConstant = m_PSBoolConstants;
+  for (auto &d : m_bConstantsDirty) d = true;
+  m_AlphaTestParams[0] = -1.0f;
+  m_AlphaTestParams[1] = m_AlphaTestParams[2] = m_AlphaTestParams[3] = -1.0f;
+
+  for (auto &h : m_hRenderTargets) h = SHADER_RENDERTARGET_NONE;
+  m_hRenderTargets[0] = SHADER_RENDERTARGET_BACKBUFFER;
+
+  memset(m_Streams, 0, sizeof(m_Streams));
+  memset(&m_Bound, 0, sizeof(m_Bound));
+
+  ClearStdTextureHandles();
 }
 
-CShaderAPIDx11::~CShaderAPIDx11() {}
+CShaderAPIDx11::~CShaderAPIDx11() {
+  if (m_pDebugTextureList) {
+    m_pDebugTextureList->deleteThis();
+    m_pDebugTextureList = nullptr;
+  }
+}
 
-//-----------------------------------------------------------------------------
-// Clears the shader state to a well-defined value
-//-----------------------------------------------------------------------------
-void CShaderAPIDx11::ClearShaderState(ShaderStateDx11_t *pState) {
-  memset(pState, 0, sizeof(ShaderStateDx11_t));
+bool CShaderAPIDx11::IsDeactivated() const {
+  return !g_pShaderDeviceDx11 || !g_pShaderDeviceDx11->Device() ||
+         g_pShaderDeviceDx11->IsDeactivated();
 }
 
 //-----------------------------------------------------------------------------
-// Resets the render state
+// Device lifetime
 //-----------------------------------------------------------------------------
-void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
-  D3D11_RASTERIZER_DESC rasterizer_desc;
-  BitwiseClear(rasterizer_desc);
+bool CShaderAPIDx11::OnDeviceInit() {
+  ID3D11Device5 *device = g_pShaderDeviceDx11->Device();
+  ID3D11DeviceContext4 *context =
+      g_pShaderDeviceDx11->Context();
+  if (!device || !context) return false;
 
-  rasterizer_desc.FillMode = D3D11_FILL_SOLID;
-  rasterizer_desc.CullMode = D3D11_CULL_NONE;
-  rasterizer_desc.FrontCounterClockwise = TRUE;  // right-hand rule
+  m_StateCache.Init(device);
+  if (!m_ConstantBuffers.Init(device)) return false;
+  if (!m_UtilityShaders.Init(device)) return false;
 
-  rasterizer_desc.DepthClipEnable = TRUE;
-
-  s1::win::com::com_ptr<ID3D11RasterizerState> rasterizer_state;
-  HRESULT hr = g_pShaderDeviceDx11->D3D11Device()->CreateRasterizerState(
-      &rasterizer_desc, &rasterizer_state);
-  Assert(!FAILED(hr));
-  SetDebugName(rasterizer_state, "Rasterizer State");
-  g_pShaderDeviceDx11->D3D11DeviceContext()->RSSetState(rasterizer_state);
-
-  D3D11_DEPTH_STENCIL_DESC depth_stencil_desc;
-  memset(&depth_stencil_desc, 0, sizeof(depth_stencil_desc));
-
-  s1::win::com::com_ptr<ID3D11DepthStencilState> depth_stencil_state;
-  hr = g_pShaderDeviceDx11->D3D11Device()->CreateDepthStencilState(
-      &depth_stencil_desc, &depth_stencil_state);
-  Assert(!FAILED(hr));
-  SetDebugName(depth_stencil_state, "Depth Stencil State");
-  g_pShaderDeviceDx11->D3D11DeviceContext()->OMSetDepthStencilState(
-      depth_stencil_state, 0);
-
-  D3D11_BLEND_DESC blend_desc;
-  BitwiseClear(blend_desc);
-
-  blend_desc.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
-  blend_desc.RenderTarget[0].DestBlend = D3D11_BLEND_ZERO;
-  blend_desc.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
-  blend_desc.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
-  blend_desc.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ZERO;
-  blend_desc.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_ADD;
-  blend_desc.RenderTarget[0].RenderTargetWriteMask =
-      D3D11_COLOR_WRITE_ENABLE_ALL;
-
-  constexpr FLOAT blend_factor[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-  s1::win::com::com_ptr<ID3D11BlendState> blend_state;
-  hr = g_pShaderDeviceDx11->D3D11Device()->CreateBlendState(&blend_desc,
-                                                            &blend_state);
-  Assert(!FAILED(hr));
-  SetDebugName(blend_state, "Blend State");
-  g_pShaderDeviceDx11->D3D11DeviceContext()->OMSetBlendState(
-      blend_state, blend_factor, 0xFFFFFFFF);
-
-  // Engine back buffer.
-  g_pShaderDeviceDx11->BindSceneRenderTargets();
-
-  if (bFullReset) {
-    ClearShaderState(&m_DesiredState);
-    ClearShaderState(&m_CurrentState);
+  {
+    D3D11_QUERY_DESC desc{};
+    desc.Query = D3D11_QUERY_EVENT;
+    if (FAILED(device->CreateQuery(&desc, &m_pSyncQuery))) {
+      SafeRelease(m_pSyncQuery);
+    }
   }
 
+  // Optional, for PIX / RenderDoc markers.
+  if (FAILED(context->QueryInterface(IID_PPV_ARGS(&m_pAnnotation)))) {
+    SafeRelease(m_pAnnotation);
+  }
+
+  CreateMatrixStacks();
+
+  g_pShaderShadowDx11->Init();
+
+  MeshMgr()->Init();
+  const bool bToolsMode = CommandLine()->HasParm("-tools");
+  MeshMgr()->UseFatVertices(bToolsMode);
+
+  // Hardware caps are available now.
+  m_TransitionTable.Init();
+
+  InitRenderState();
+
+  // Default render target: the scene target.
+  SetRenderTarget();
+
+  ClearBuffers(true, true, true, -1, -1);
+
+  return true;
+}
+
+void CShaderAPIDx11::OnDeviceShutdown() {
+  if (!IsDeactivated()) {
+    FlushBufferedPrimitives();
+  }
+
+  // Deallocate all textures
+  DeleteAllTextures();
+
+  // Release render targets
+  ReleasePooledDepthBuffers();
+  SafeRelease(m_pBackBufferCopySRV);
+  SafeRelease(m_pBackBufferCopy);
+
+  // Free objects that are used for rendering
+  for (auto &q : m_OcclusionQueries) SafeRelease(q);
+  m_OcclusionQueries.Purge();
+  SafeRelease(m_pSyncQuery);
+  SafeRelease(m_pAnnotation);
+
+  m_TransitionTable.Shutdown();
+  MeshMgr()->Shutdown();
+
+  m_UtilityShaders.Shutdown();
+  m_ConstantBuffers.Shutdown();
+  m_StateCache.Shutdown();
+
+  FreeMatrixStacks();
+
+  ResetDeviceContextState();
+}
+
+void CShaderAPIDx11::ReleaseShaderObjects() {
+  // Standard texture handles stay: textures are released by the material
+  // system, like in the D3D9 shader API.
+  ReleasePooledDepthBuffers();
+  SafeRelease(m_pBackBufferCopySRV);
+  SafeRelease(m_pBackBufferCopy);
+
+  ResetDeviceContextState();
+}
+
+void CShaderAPIDx11::RestoreShaderObjects() {
+  // Scene targets may have changed size.
+  SetRenderTarget();
   InvalidateDeviceState();
 }
 
-void CShaderAPIDx11::InvalidateDeviceState() { m_bForceStateCommit = true; }
+void CShaderAPIDx11::HandleDeviceLost() {
+  // D3D11 devices are not lost.  Device removal is handled by the device.
+}
+
+void CShaderAPIDx11::QueueResetRenderState() { m_bResetRenderStateNeeded = true; }
+
+void CShaderAPIDx11::InitRenderState() {
+  // Set the default shadow state
+  g_pShaderShadowDx11->SetDefaultState();
+
+  // Grab a snapshot of this state; we'll be using it to set the board
+  // state to something well defined.
+  m_TransitionTable.TakeDefaultStateSnapshot();
+
+  if (!IsDeactivated()) {
+    ResetRenderState();
+  }
+}
+
+void CShaderAPIDx11::InitVertexAndPixelShaders() {
+  memset(m_VSFloatConstants, 0, sizeof(m_VSFloatConstants));
+  memset(m_PSFloatConstants, 0, sizeof(m_PSFloatConstants));
+  memset(m_VSIntConstants, 0, sizeof(m_VSIntConstants));
+  memset(m_VSBoolConstants, 0, sizeof(m_VSBoolConstants));
+  memset(m_PSIntConstants, 0, sizeof(m_PSIntConstants));
+  memset(m_PSBoolConstants, 0, sizeof(m_PSBoolConstants));
+  for (auto &d : m_bConstantsDirty) d = true;
+
+  SetStandardVertexShaderConstants(OVERBRIGHT);
+
+  g_pShaderManagerDx11->SetVertexShaderIndex(0);
+  g_pShaderManagerDx11->SetPixelShaderIndex(0);
+}
+
+// Resets the device context state the shader API caches.
+void CShaderAPIDx11::ResetDeviceContextState() {
+  // Unknown device context state: every cached pointer / value is set to a
+  // value no real one has, so the next draw binds everything again.  Never
+  // pass these sentinels to D3D11, see kUnknownBinding.
+  memset(&m_Bound, 0xFF, sizeof(m_Bound));
+  m_Bound.m_Topology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
+  m_Bound.m_nStencilRef = ~0u;
+  m_Bound.m_bViewportValid = false;
+  m_Bound.m_bScissorValid = false;
+  for (auto &d : m_bConstantsDirty) d = true;
+  m_AlphaTestParams[0] = -1.0f;
+}
+
+void CShaderAPIDx11::InvalidateDeviceState() {
+  ResetDeviceContextState();
+
+  if (!IsDeactivated()) {
+    auto context = g_pShaderDeviceDx11->Context();
+    m_ConstantBuffers.Rebind(context);
+  }
+}
+
+void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
+  LOCK_SHADERAPI();
+
+  if (!CanDownloadTextures()) {
+    QueueResetRenderState();
+    return;
+  }
+
+  m_bResettingRenderState = true;
+
+  ResetDeviceContextState();
+
+  // We're not in any snapshot, so the snapshot is invalid.
+  m_nCurrentSnapshot = -1;
+
+  m_CachedPolyOffsetProjectionMatrix = XMMatrixIdentity();
+  m_CachedFastClipProjectionMatrix = XMMatrixIdentity();
+  m_CachedFastClipPolyOffsetProjectionMatrix = XMMatrixIdentity();
+  m_UsingTextureRenderTarget = false;
+
+  m_SceneFogColor[0] = 0;
+  m_SceneFogColor[1] = 0;
+  m_SceneFogColor[2] = 0;
+  m_SceneFogMode = MATERIAL_FOG_NONE;
+
+  // This is state that isn't part of the snapshot per-se, because we
+  // don't need it when it's actually time to render. This just helps us
+  // clear buffers correctly.
+  m_DynamicState.m_ClearColor = D3DCOLOR_XRGB(0, 0, 0);
+
+  if (bFullReset) {
+    InitVertexAndPixelShaders();
+  } else {
+    memset(m_VSFloatConstants, 0, sizeof(m_VSFloatConstants));
+    memset(m_PSFloatConstants, 0, sizeof(m_PSFloatConstants));
+    memset(m_VSIntConstants, 0, sizeof(m_VSIntConstants));
+    memset(m_VSBoolConstants, 0, sizeof(m_VSBoolConstants));
+    for (auto &d : m_bConstantsDirty) d = true;
+
+    SetStandardVertexShaderConstants(OVERBRIGHT);
+  }
+
+  // Set the dest alpha depth range.
+  m_DynamicState.m_DestAlphaDepthRange =
+      (g_pHardwareConfig->GetHDRType() == HDR_TYPE_FLOAT) ? 8192.0f : 192.0f;
+
+  // Set the modulation color
+  m_CachedAmbientLightCube = STATE_CHANGED;
+  m_DynamicState.m_ConstantColor = 0xFFFFFFFF;
+  Color4ub(255, 255, 255, 255);
+
+  // Ambient light color
+  m_DynamicState.m_Ambient = 0;
+  SetRenderState(D3DRS_AMBIENT, m_DynamicState.m_Ambient);
+
+  // Fog
+  m_VertexShaderFogParams[0] = m_VertexShaderFogParams[1] = 0.0f;
+  // Don't let z be zero, as some pixel shaders will divide by this.
+  m_WorldSpaceCameraPositon.Init(0, 0, 0.01f, 0);
+  m_DynamicState.m_FogColor = 0xFFFFFFFF;
+  m_DynamicState.m_PixelFogColor[0] = m_DynamicState.m_PixelFogColor[1] =
+      m_DynamicState.m_PixelFogColor[2] = m_DynamicState.m_PixelFogColor[3] =
+          0.0f;
+  m_DynamicState.m_bFogGammaCorrectionDisabled = false;
+  m_DynamicState.m_FogEnable = false;
+  m_DynamicState.m_SceneFog = MATERIAL_FOG_NONE;
+  m_DynamicState.m_FogMode = D3DFOG_NONE;
+  m_DynamicState.m_FogStart = -1;
+  m_DynamicState.m_FogEnd = -1;
+  m_DynamicState.m_FogMaxDensity = -1.0f;
+  m_DynamicState.m_FogZ = 0.0f;
+
+  FogStart(0);
+  FogEnd(0);
+  FogMaxDensity(1.0f);
+
+  m_DynamicState.m_bSRGBWritesEnabled = false;
+
+  // Set the cull mode
+  m_DynamicState.m_bCullEnabled = true;
+  m_DynamicState.m_CullMode = D3DCULL_CCW;
+  m_DynamicState.m_DesiredCullMode = D3DCULL_CCW;
+  SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
+
+  // No shade mode yet
+  m_DynamicState.m_ShadeMode = (D3DSHADEMODE)-1;
+  ShadeMode(SHADER_SMOOTH);
+
+  m_DynamicState.m_bHWMorphingEnabled = false;
+
+  // Skinning...
+  m_DynamicState.m_NumBones = 0;
+  m_DynamicState.m_VertexBlend = (D3DVERTEXBLENDFLAGS)-1;
+  m_DynamicState.m_NormalizeNormals = false;
+
+  // Depth bias
+  m_DynamicState.m_flDepthBias = 0.0f;
+  m_DynamicState.m_flSlopeScaleDepthBias = 0.0f;
+
+  m_DynamicState.m_bAlphaToCoverage = false;
+
+  // Stencil (D3D9 defaults).
+  m_DynamicState.m_Stencil.m_bEnable = false;
+  m_DynamicState.m_Stencil.m_FailOp = D3DSTENCILOP_KEEP;
+  m_DynamicState.m_Stencil.m_ZFailOp = D3DSTENCILOP_KEEP;
+  m_DynamicState.m_Stencil.m_PassOp = D3DSTENCILOP_KEEP;
+  m_DynamicState.m_Stencil.m_CompareFunc = D3DCMP_ALWAYS;
+  m_DynamicState.m_Stencil.m_nReferenceValue = 0;
+  m_DynamicState.m_Stencil.m_nTestMask = 0xFFFFFFFF;
+  m_DynamicState.m_Stencil.m_nWriteMask = 0xFFFFFFFF;
+
+  if (bFullReset) {
+    SetAnisotropicLevel(1);
+  }
+
+  int i;
+  for (i = 0; i < MAX_TEXTURE_STAGES; ++i) {
+    TextureStageState_t &stage = m_DynamicState.m_TextureStage[i];
+    stage.m_TextureTransformFlags = D3DTTFF_DISABLE;
+    stage.m_BumpEnvMat00 = 1.0f;
+    stage.m_BumpEnvMat01 = 0.0f;
+    stage.m_BumpEnvMat10 = 0.0f;
+    stage.m_BumpEnvMat11 = 1.0f;
+  }
+
+  for (i = 0; i < MAX_SAMPLERS; ++i) {
+    SamplerState_t &sampler = m_DynamicState.m_SamplerState[i];
+    sampler.m_BoundTexture = INVALID_SHADERAPI_TEXTURE_HANDLE;
+    sampler.m_UTexWrap = D3DTADDRESS_WRAP;
+    sampler.m_VTexWrap = D3DTADDRESS_WRAP;
+    sampler.m_WTexWrap = D3DTADDRESS_WRAP;
+    sampler.m_MagFilter = D3DTEXF_POINT;
+    sampler.m_MinFilter = D3DTEXF_POINT;
+    sampler.m_MipFilter = D3DTEXF_NONE;
+    sampler.m_FinestMipmapLevel = 0;
+    sampler.m_LodBias = 0.0f;
+    sampler.m_TextureEnable = false;
+    sampler.m_SRGBReadEnable = false;
+  }
+
+  for (i = 0; i < SHADER_VERTEXTEXTURE_COUNT; i++) {
+    VertexTextureState_t &state = m_DynamicState.m_VertexTextureState[i];
+    state.m_BoundTexture = INVALID_SHADERAPI_TEXTURE_HANDLE;
+    state.m_UTexWrap = D3DTADDRESS_CLAMP;
+    state.m_VTexWrap = D3DTADDRESS_CLAMP;
+    state.m_MinFilter = D3DTEXF_POINT;
+    state.m_MagFilter = D3DTEXF_POINT;
+    state.m_MipFilter = D3DTEXF_POINT;
+  }
+
+  m_DynamicState.m_NumLights = 0;
+  for (i = 0; i < MAX_NUM_LIGHTS; ++i) {
+    m_DynamicState.m_LightEnable[i] = false;
+    m_DynamicState.m_LightChanged[i] = STATE_CHANGED;
+    m_DynamicState.m_LightEnableChanged[i] = STATE_CHANGED;
+  }
+
+  for (i = 0; i < NUM_MATRIX_MODES; ++i) {
+    // By setting this to *not* be identity, we force an update...
+    m_DynamicState.m_TransformType[i] = TRANSFORM_IS_GENERAL;
+    m_DynamicState.m_TransformChanged[i] = STATE_CHANGED;
+  }
+
+  // Set the default shadow state, and the shadow state dependent dynamic
+  // state with it.
+  m_TransitionTable.UseDefaultState();
+
+  // Set the default dynamic state
+  SetDefaultState();
+
+  if (bFullReset) {
+    // Load the identity matrices
+    for (i = 0; i < NUM_MODEL_TRANSFORMS; ++i) {
+      SetIdentityMatrix(m_boneMatrix[i]);
+    }
+
+    MatrixMode(MATERIAL_VIEW);
+    LoadIdentity();
+
+    MatrixMode(MATERIAL_PROJECTION);
+    LoadIdentity();
+  }
+
+  // Viewport defaults to the window size
+  m_DynamicState.m_Viewport.X = m_DynamicState.m_Viewport.Y =
+      m_DynamicState.m_Viewport.Width = m_DynamicState.m_Viewport.Height =
+          0xFFFFFFFF;
+  m_DynamicState.m_Viewport.MinZ = m_DynamicState.m_Viewport.MaxZ = 0.0;
+
+  // Be sure scissoring is off
+  m_DynamicState.m_bScissorEnable = false;
+  m_DynamicState.m_ScissorRect.left = -1;
+  m_DynamicState.m_ScissorRect.top = -1;
+  m_DynamicState.m_ScissorRect.right = -1;
+  m_DynamicState.m_ScissorRect.bottom = -1;
+
+  EnableFastClip(false);
+  float fFakePlane[4];
+  unsigned int iFakePlaneVal = 0xFFFFFFFF;
+  fFakePlane[0] = fFakePlane[1] = fFakePlane[2] = fFakePlane[3] =
+      *((float *)&iFakePlaneVal);
+  // doing this to better wire up plane change detection
+  SetFastClipPlane(fFakePlane);
+
+  // No user clip planes in D3D11 (MaxUserClipPlanes is 0), fast clip is used.
+  m_DynamicState.m_UserClipPlaneEnabled = 0;
+  m_DynamicState.m_UserClipPlaneChanged = 0;
+  m_DynamicState.m_UserClipLastUpdatedUsingFixedFunction = false;
+
+  m_DynamicState.m_FastClipEnabled = false;
+  m_DynamicState.m_bFastClipPlaneChanged = true;
+
+  // User clip override
+  m_DynamicState.m_bUserClipTransformOverride = false;
+  m_DynamicState.m_UserClipTransform = XMMatrixIdentity();
+
+  // Viewport defaults to the back buffer size
+  {
+    int w = 0, h = 0;
+    GetBackBufferDimensions(w, h);
+    ShaderViewport_t viewport;
+    viewport.Init(0, 0, w, h);
+    SetViewports(1, &viewport);
+  }
+
+  // No render mesh
+  m_pRenderMesh = nullptr;
+
+  // Make sure the vertex and index buffers are in a known state.
+  m_VertexFormat = 0;
+  m_nInputLayoutFlags = 0;
+  m_hBoundVertexShader = VERTEX_SHADER_HANDLE_INVALID;
+  m_hBoundPixelShader = PIXEL_SHADER_HANDLE_INVALID;
+
+  // Default render target.
+  SetRenderTarget();
+
+  m_bResettingRenderState = false;
+}
+
+void CShaderAPIDx11::SetRenderState(D3DRENDERSTATETYPE state, DWORD val,
+                                    bool bFlushBufferedPrimitivesIfChanged) {
+  if (state < 0 || state >= MAX_NUM_RENDERSTATES) return;
+
+  if (m_DynamicState.m_RenderState[state] != val) {
+    if (bFlushBufferedPrimitivesIfChanged && !IsDeactivated()) {
+      FlushBufferedPrimitives();
+    }
+    m_DynamicState.m_RenderState[state] = val;
+  }
+}
+
+void CShaderAPIDx11::ApplyShadowState(const ShadowState_t &state) {
+  ApplyZBias(state);
+  ApplyCullEnable(state.m_CullEnable);
+  ApplyAlphaToCoverage(state.m_EnableAlphaToCoverage);
+  SetVertexBlendState(state.m_VertexBlendEnable ? -1 : 0);
+  m_TransitionTable.ApplySRGBWriteEnable(state);
+}
+
+void CShaderAPIDx11::UseSnapshot(StateSnapshot_t snapshot) {
+  m_TransitionTable.UseSnapshot(snapshot);
+}
 
 //-----------------------------------------------------------------------------
-// Commits queued-up state change requests
+// Mode
 //-----------------------------------------------------------------------------
-void CShaderAPIDx11::CommitStateChanges(bool should_force) {
-  // Don't bother committing anything if we're deactivated
-  if (g_pShaderDevice->IsDeactivated()) return;
-
-  if (m_bForceStateCommit) {
-    // Queue all commit funcs, as device context state is unknown.
-    ADD_COMMIT_FUNC(CommitSetViewports)
-    ADD_COMMIT_FUNC(CommitSetVertexShader)
-    ADD_COMMIT_FUNC(CommitSetGeometryShader)
-    ADD_COMMIT_FUNC(CommitSetPixelShader)
-    ADD_COMMIT_FUNC(CommitSetVertexBuffer)
-    ADD_COMMIT_FUNC(CommitSetIndexBuffer)
-    ADD_COMMIT_FUNC(CommitSetInputLayout)
-    ADD_COMMIT_FUNC(CommitSetTopology)
-    ADD_COMMIT_FUNC(CommitSetRasterState)
-    ADD_COMMIT_FUNC(CommitSetHullShader)
-    ADD_COMMIT_FUNC(CommitSetDomainShader)
-    ADD_COMMIT_FUNC(CommitSetComputeShader)
-
-    m_bForceStateCommit = false;
-    should_force = true;
-  }
-
-  m_Commit.CallCommitFuncs(g_pShaderDeviceDx11->D3D11Device(),
-                           g_pShaderDeviceDx11->D3D11DeviceContext(),
-                           m_DesiredState, m_CurrentState, should_force);
-}
-
-void CShaderAPIDx11::GetBackBufferDimensions(int &nWidth, int &nHeight) const {
-  g_pShaderDeviceDx11->GetBackBufferDimensions(nWidth, nHeight);
-}
-
-void CShaderAPIDx11::SetViewports(int nCount,
-                                  const ShaderViewport_t *pViewports) {
-  nCount = min(nCount, MAX_DX11_VIEWPORTS);
-  m_DesiredState.m_nViewportCount = nCount;
-
-  for (int i = 0; i < nCount; ++i) {
-    Assert(pViewports[i].m_nVersion == SHADER_VIEWPORT_VERSION);
-
-    D3D11_VIEWPORT &viewport = m_DesiredState.m_pViewports[i];
-    viewport.TopLeftX = pViewports[i].m_nTopLeftX;
-    viewport.TopLeftY = pViewports[i].m_nTopLeftY;
-    viewport.Width = pViewports[i].m_nWidth;
-    viewport.Height = pViewports[i].m_nHeight;
-    viewport.MinDepth = pViewports[i].m_flMinZ;
-    viewport.MaxDepth = pViewports[i].m_flMaxZ;
-  }
-
-  ADD_COMMIT_FUNC(CommitSetViewports);
-}
-
-int CShaderAPIDx11::GetViewports(ShaderViewport_t *pViewports, int nMax) const {
-  int nCount = m_DesiredState.m_nViewportCount;
-  if (pViewports && nMax) {
-    nCount = min(nCount, nMax);
-    memcpy(pViewports, m_DesiredState.m_pViewports,
-           nCount * sizeof(ShaderViewport_t));
-  }
-  return nCount;
-}
-
-void CShaderAPIDx11::SetRasterState(const ShaderRasterState_t &state) {
-  if (memcmp(&state, &m_DesiredState.m_RasterState,
-             sizeof(ShaderRasterState_t))) {
-    memcpy(&m_DesiredState.m_RasterState, &state, sizeof(ShaderRasterState_t));
-    ADD_COMMIT_FUNC(CommitSetRasterState);
-  }
-}
-
-void CShaderAPIDx11::ClearColor3ub(unsigned char r, unsigned char g,
-                                   unsigned char b) {
-  m_DesiredState.m_ClearColor[0] = r / 255.0f;
-  m_DesiredState.m_ClearColor[1] = g / 255.0f;
-  m_DesiredState.m_ClearColor[2] = b / 255.0f;
-  m_DesiredState.m_ClearColor[3] = 1.0f;
-}
-
-void CShaderAPIDx11::ClearColor4ub(unsigned char r, unsigned char g,
-                                   unsigned char b, unsigned char a) {
-  m_DesiredState.m_ClearColor[0] = r / 255.0f;
-  m_DesiredState.m_ClearColor[1] = g / 255.0f;
-  m_DesiredState.m_ClearColor[2] = b / 255.0f;
-  m_DesiredState.m_ClearColor[3] = a / 255.0f;
-}
-
-void CShaderAPIDx11::ClearBuffers(bool bClearColor, bool bClearDepth,
-                                  bool bClearStencil, int renderTargetWidth,
-                                  int renderTargetHeight) {
-  // NOTE: State change commit isn't necessary since clearing doesn't use state
-  //	CommitStateChanges();
-
-  // FIXME: D3D9 clears only the viewport rect.  Rect clears come with the
-  // render target phase (ClearView for color, quad for depth / stencil).
-  auto context = g_pShaderDeviceDx11->D3D11DeviceContext();
-
-  if (bClearColor) {
-    context->ClearRenderTargetView(g_pShaderDeviceDx11->D3D11RenderTargetView(),
-                                   m_DesiredState.m_ClearColor);
-  }
-
-  if ((bClearDepth || bClearStencil) &&
-      g_pShaderDeviceDx11->D3D11DepthStencilView()) {
-    const UINT flags{(bClearDepth ? D3D11_CLEAR_DEPTH : 0U) |
-                     (bClearStencil ? D3D11_CLEAR_STENCIL : 0U)};
-    context->ClearDepthStencilView(g_pShaderDeviceDx11->D3D11DepthStencilView(),
-                                   flags, 1.0f, 0);
-  }
-}
-
-void CShaderAPIDx11::BindVertexShader(VertexShaderHandle_t hVertexShader) {
-  ID3D11VertexShader *pVertexShader =
-      g_pShaderDeviceDx11->GetVertexShader(hVertexShader);
-  ADD_RENDERSTATE_FUNC_IUNKNOWN_STATE(CommitSetVertexShader, m_pVertexShader,
-                                      pVertexShader);
-
-  if (m_bResettingRenderState ||
-      (m_DesiredState.m_InputLayout.m_hVertexShader != hVertexShader)) {
-    m_DesiredState.m_InputLayout.m_hVertexShader = hVertexShader;
-    ADD_COMMIT_FUNC(CommitSetInputLayout);
-  }
-}
-
-void CShaderAPIDx11::BindGeometryShader(
-    GeometryShaderHandle_t hGeometryShader) {
-  ID3D11GeometryShader *pGeometryShader =
-      g_pShaderDeviceDx11->GetGeometryShader(hGeometryShader);
-  ADD_RENDERSTATE_FUNC_IUNKNOWN_STATE(CommitSetGeometryShader,
-                                      m_pGeometryShader, pGeometryShader);
-}
-
-void CShaderAPIDx11::BindPixelShader(PixelShaderHandle_t hPixelShader) {
-  ID3D11PixelShader *pPixelShader =
-      g_pShaderDeviceDx11->GetPixelShader(hPixelShader);
-  ADD_RENDERSTATE_FUNC_IUNKNOWN_STATE(CommitSetPixelShader, m_pPixelShader,
-                                      pPixelShader);
-}
-
-void CShaderAPIDx11::BindHullShader(HullShaderHandle_t hHullShader) {
-  ID3D11HullShader *pHullShader =
-      g_pShaderDeviceDx11->GetHullShader(hHullShader);
-  ADD_RENDERSTATE_FUNC_IUNKNOWN_STATE(CommitSetHullShader, m_pHullShader,
-                                      pHullShader);
-}
-
-void CShaderAPIDx11::BindDomainShader(DomainShaderHandle_t hDomainShader) {
-  ID3D11DomainShader *pDomainShader =
-      g_pShaderDeviceDx11->GetDomainShader(hDomainShader);
-  ADD_RENDERSTATE_FUNC_IUNKNOWN_STATE(CommitSetDomainShader, m_pDomainShader,
-                                      pDomainShader);
-}
-
-void CShaderAPIDx11::BindComputeShader(ComputeShaderHandle_t hComputeShader) {
-  ID3D11ComputeShader *pComputeShader =
-      g_pShaderDeviceDx11->GetComputeShader(hComputeShader);
-  ADD_RENDERSTATE_FUNC_IUNKNOWN_STATE(CommitSetComputeShader, m_pComputeShader,
-                                      pComputeShader);
-}
-
-void CShaderAPIDx11::BindVertexBuffer(int nStreamID,
-                                      IVertexBuffer *pVertexBuffer,
-                                      int nOffsetInBytes, int nFirstVertex,
-                                      int nVertexCount, VertexFormat_t fmt,
-                                      int nRepetitions) {
-  // FIXME: What to do about repetitions?
-  auto *pVertexBufferDx11 = assert_cast<CVertexBufferDx11 *>(pVertexBuffer);
-
-  ShaderVertexBufferStateDx11_t state;
-  if (pVertexBufferDx11) {
-    state.m_pBuffer = pVertexBufferDx11->GetDx11Buffer();
-    state.m_nStride = pVertexBufferDx11->VertexSize();
-  } else {
-    state.m_pBuffer = {};
-  }
-  state.m_nOffset = nOffsetInBytes;
-
-  if (m_bResettingRenderState ||
-      memcmp(&m_DesiredState.m_pVertexBuffer[nStreamID], &state,
-             sizeof(ShaderVertexBufferStateDx11_t))) {
-    m_DesiredState.m_pVertexBuffer[nStreamID] = state;
-    ADD_COMMIT_FUNC(CommitSetVertexBuffer);
-  }
-
-  if (m_bResettingRenderState ||
-      (m_DesiredState.m_InputLayout.m_pVertexDecl[nStreamID] != fmt)) {
-    m_DesiredState.m_InputLayout.m_pVertexDecl[nStreamID] = fmt;
-    ADD_COMMIT_FUNC(CommitSetInputLayout);
-  }
-}
-
-void CShaderAPIDx11::BindIndexBuffer(IIndexBuffer *pIndexBuffer,
-                                     int nOffsetInBytes) {
-  CIndexBufferDx11 *pIndexBufferDx11 =
-      static_cast<CIndexBufferDx11 *>(pIndexBuffer);
-
-  ShaderIndexBufferStateDx11_t state;
-  if (pIndexBufferDx11) {
-    state.m_pBuffer = pIndexBufferDx11->GetDx11Buffer();
-    state.m_Format =
-        (pIndexBufferDx11->GetIndexFormat() == MATERIAL_INDEX_FORMAT_16BIT)
-            ? DXGI_FORMAT_R16_UINT
-            : DXGI_FORMAT_R32_UINT;
-  } else {
-    state.m_pBuffer = {};
-    state.m_Format = DXGI_FORMAT_R16_UINT;
-  }
-  state.m_nOffset = nOffsetInBytes;
-
-  ADD_RENDERSTATE_FUNC_OTHER_STATE(CommitSetIndexBuffer, m_IndexBuffer, state);
-}
-
-// Unbinds resources because they are about to be deleted
-void CShaderAPIDx11::Unbind(VertexShaderHandle_t hShader) {
-  ID3D11VertexShader *pShader = g_pShaderDeviceDx11->GetVertexShader(hShader);
-  Assert(pShader);
-  if (m_DesiredState.m_pVertexShader == pShader) {
-    BindVertexShader(VERTEX_SHADER_HANDLE_INVALID);
-  }
-  if (m_CurrentState.m_pVertexShader == pShader) {
-    CommitStateChanges();
-  }
-}
-
-void CShaderAPIDx11::Unbind(GeometryShaderHandle_t hShader) {
-  ID3D11GeometryShader *pShader =
-      g_pShaderDeviceDx11->GetGeometryShader(hShader);
-  Assert(pShader);
-  if (m_DesiredState.m_pGeometryShader == pShader) {
-    BindGeometryShader(GEOMETRY_SHADER_HANDLE_INVALID);
-  }
-  if (m_CurrentState.m_pGeometryShader == pShader) {
-    CommitStateChanges();
-  }
-}
-
-void CShaderAPIDx11::Unbind(PixelShaderHandle_t hShader) {
-  ID3D11PixelShader *pShader = g_pShaderDeviceDx11->GetPixelShader(hShader);
-  Assert(pShader);
-  if (m_DesiredState.m_pPixelShader == pShader) {
-    BindPixelShader(PIXEL_SHADER_HANDLE_INVALID);
-  }
-  if (m_CurrentState.m_pPixelShader == pShader) {
-    CommitStateChanges();
-  }
-}
-
-void CShaderAPIDx11::Unbind(HullShaderHandle_t hShader) {
-  ID3D11HullShader *pShader = g_pShaderDeviceDx11->GetHullShader(hShader);
-  Assert(pShader);
-  if (m_DesiredState.m_pHullShader == pShader) {
-    BindHullShader(HULL_SHADER_HANDLE_INVALID);
-  }
-  if (m_CurrentState.m_pHullShader == pShader) {
-    CommitStateChanges();
-  }
-}
-
-void CShaderAPIDx11::Unbind(DomainShaderHandle_t hShader) {
-  ID3D11DomainShader *pShader = g_pShaderDeviceDx11->GetDomainShader(hShader);
-  Assert(pShader);
-  if (m_DesiredState.m_pDomainShader == pShader) {
-    BindDomainShader(DOMAIN_SHADER_HANDLE_INVALID);
-  }
-  if (m_CurrentState.m_pDomainShader == pShader) {
-    CommitStateChanges();
-  }
-}
-
-void CShaderAPIDx11::Unbind(ComputeShaderHandle_t hShader) {
-  ID3D11ComputeShader *pShader = g_pShaderDeviceDx11->GetComputeShader(hShader);
-  Assert(pShader);
-  if (m_DesiredState.m_pComputeShader == pShader) {
-    BindComputeShader(COMPUTE_SHADER_HANDLE_INVALID);
-  }
-  if (m_CurrentState.m_pComputeShader == pShader) {
-    CommitStateChanges();
-  }
-}
-
-void CShaderAPIDx11::UnbindVertexBuffer(ID3D11Buffer *pBuffer) {
-  Assert(pBuffer);
-
-  for (int i = 0; i < MAX_DX11_STREAMS; ++i) {
-    if (m_DesiredState.m_pVertexBuffer[i].m_pBuffer == pBuffer) {
-      BindVertexBuffer(i, NULL, 0, 0, 0, VERTEX_POSITION, 0);
-    }
-  }
-  for (int i = 0; i < MAX_DX11_STREAMS; ++i) {
-    if (m_CurrentState.m_pVertexBuffer[i].m_pBuffer == pBuffer) {
-      CommitStateChanges();
-      break;
-    }
-  }
-}
-
-void CShaderAPIDx11::UnbindIndexBuffer(ID3D11Buffer *pBuffer) {
-  Assert(pBuffer);
-
-  if (m_DesiredState.m_IndexBuffer.m_pBuffer == pBuffer) {
-    BindIndexBuffer(NULL, 0);
-  }
-  if (m_CurrentState.m_IndexBuffer.m_pBuffer == pBuffer) {
-    CommitStateChanges();
-  }
-}
-
-// Sets the topology state
-void CShaderAPIDx11::SetTopology(MaterialPrimitiveType_t topology) {
-  D3D11_PRIMITIVE_TOPOLOGY d3dTopology;
-  switch (topology) {
-    case MATERIAL_POINTS:
-      d3dTopology = D3D11_PRIMITIVE_TOPOLOGY_POINTLIST;
-      break;
-
-    case MATERIAL_LINES:
-      d3dTopology = D3D11_PRIMITIVE_TOPOLOGY_LINELIST;
-      break;
-
-    case MATERIAL_TRIANGLES:
-      d3dTopology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
-      break;
-
-    case MATERIAL_TRIANGLE_STRIP:
-      d3dTopology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP;
-      break;
-
-    case MATERIAL_LINE_STRIP:
-      d3dTopology = D3D11_PRIMITIVE_TOPOLOGY_LINESTRIP;
-      break;
-
-    default:
-    case MATERIAL_LINE_LOOP:
-    case MATERIAL_POLYGON:
-    case MATERIAL_QUADS:
-      Assert(0);
-      d3dTopology = D3D11_PRIMITIVE_TOPOLOGY_UNDEFINED;
-      break;
-  }
-
-  ADD_RENDERSTATE_FUNC_OTHER_STATE(CommitSetTopology, m_Topology, d3dTopology);
-}
-
-// Main entry point for rendering
-void CShaderAPIDx11::Draw(MaterialPrimitiveType_t primitiveType,
-                          int nFirstIndex, int nIndexCount) {
-  SetTopology(primitiveType);
-
-  CommitStateChanges();
-
-  Assert(nFirstIndex >= 0);
-  Assert(nIndexCount > 0);
-
-  // FIXME: How do I set the base vertex location!?
-  g_pShaderDeviceDx11->D3D11DeviceContext()->DrawIndexed((UINT)nIndexCount,
-                                                         (UINT)nFirstIndex, 0);
-}
-
-// Abandon all hope below this point
-
-bool CShaderAPIDx11::DoRenderTargetsNeedSeparateDepthBuffer() const {
-  return false;
-}
-
 bool CShaderAPIDx11::SetMode(void *hwnd, unsigned nAdapter,
                              const ShaderDeviceInfo_t &info) {
   return g_pShaderDeviceMgr->SetMode(hwnd, nAdapter, info) != nullptr;
@@ -822,511 +784,2193 @@ void CShaderAPIDx11::ChangeVideoMode(const ShaderDeviceInfo_t &info) {
   g_pShaderDeviceDx11->QueueVideoModeChange(info);
 }
 
-void CShaderAPIDx11::ClearVertexAndPixelShaderRefCounts() {
-  LOCK_SHADERAPI();
-  g_pShaderManagerDx11->ClearVertexAndPixelShaderRefCounts();
+void CShaderAPIDx11::GetBackBufferDimensions(int &nWidth, int &nHeight) const {
+  g_pShaderDeviceDx11->GetBackBufferDimensions(nWidth, nHeight);
 }
 
-void CShaderAPIDx11::PurgeUnusedVertexAndPixelShaders() {
-  LOCK_SHADERAPI();
-  g_pShaderManagerDx11->PurgeUnusedVertexAndPixelShaders();
+void CShaderAPIDx11::GetDXLevelDefaults(uint &max_dxlevel,
+                                        uint &recommended_dxlevel) {
+  max_dxlevel = g_pHardwareConfig->ActualCaps().m_nMaxDXSupportLevel;
+  recommended_dxlevel = g_pHardwareConfig->ActualCaps().m_nDXSupportLevel;
 }
 
-// Can we download textures?
-bool CShaderAPIDx11::CanDownloadTextures() const {
-  // TODO(dimhotepus): Check device alive.
-  return !g_pShaderDeviceDx11->IsDeactivated();
-}
+bool CShaderAPIDx11::OwnGPUResources(bool bEnable) {
+  if (m_bGPUOwned == bEnable) return false;
 
-// Used to clear the transition table when we know it's become invalid.
-void CShaderAPIDx11::ClearSnapshots() {}
-
-// Sets the default *dynamic* state
-void CShaderAPIDx11::SetDefaultState() {}
-
-// Returns the snapshot id for the shader state
-StateSnapshot_t CShaderAPIDx11::TakeSnapshot() {
-  StateSnapshot_t id = 0;
-  if (g_pShaderShadowDx11->m_IsTranslucent) id |= TRANSLUCENT;
-  if (g_pShaderShadowDx11->m_IsAlphaTested) id |= ALPHATESTED;
-  if (g_pShaderShadowDx11->m_bUsesVertexAndPixelShaders)
-    id |= VERTEX_AND_PIXEL_SHADERS;
-  if (g_pShaderShadowDx11->m_bIsDepthWriteEnabled) id |= DEPTHWRITE;
-  return id;
-}
-
-// Returns true if the state snapshot is transparent
-bool CShaderAPIDx11::IsTranslucent(StateSnapshot_t id) const {
-  return (id & TRANSLUCENT) != 0;
-}
-
-bool CShaderAPIDx11::IsAlphaTested(StateSnapshot_t id) const {
-  return (id & ALPHATESTED) != 0;
-}
-
-bool CShaderAPIDx11::IsDepthWriteEnabled(StateSnapshot_t id) const {
-  return (id & DEPTHWRITE) != 0;
-}
-
-bool CShaderAPIDx11::UsesVertexAndPixelShaders(StateSnapshot_t id) const {
-  return (id & VERTEX_AND_PIXEL_SHADERS) != 0;
-}
-
-// Gets the vertex format for a set of snapshot ids
-VertexFormat_t CShaderAPIDx11::ComputeVertexFormat(
-    int numSnapshots, StateSnapshot_t *pIds) const {
-  return 0;
-}
-
-// Gets the vertex format for a set of snapshot ids
-VertexFormat_t CShaderAPIDx11::ComputeVertexUsage(int numSnapshots,
-                                                  StateSnapshot_t *pIds) const {
-  return 0;
-}
-
-// Uses a state snapshot
-void CShaderAPIDx11::UseSnapshot(StateSnapshot_t snapshot) {}
-
-// Sets the color to modulate by
-void CShaderAPIDx11::Color3f(float r, float g, float b) {}
-
-void CShaderAPIDx11::Color3fv(float const *pColor) {}
-
-void CShaderAPIDx11::Color4f(float r, float g, float b, float a) {}
-
-void CShaderAPIDx11::Color4fv(float const *pColor) {}
-
-// Faster versions of color
-void CShaderAPIDx11::Color3ub(unsigned char r, unsigned char g,
-                              unsigned char b) {}
-
-void CShaderAPIDx11::Color3ubv(unsigned char const *rgb) {}
-
-void CShaderAPIDx11::Color4ub(unsigned char r, unsigned char g, unsigned char b,
-                              unsigned char a) {}
-
-void CShaderAPIDx11::Color4ubv(unsigned char const *rgba) {}
-
-void CShaderAPIDx11::GetStandardTextureDimensions(int *pWidth, int *pHeight,
-                                                  StandardTextureId_t id) {
-  ShaderUtil()->GetStandardTextureDimensions(pWidth, pHeight, id);
-}
-
-// The shade mode
-void CShaderAPIDx11::ShadeMode(ShaderShadeMode_t mode) {}
-
-// Binds a particular material to render with
-void CShaderAPIDx11::Bind(IMaterial *pMaterial) {}
-
-// Cull mode
-void CShaderAPIDx11::CullMode(MaterialCullMode_t cullMode) {}
-
-void CShaderAPIDx11::ForceDepthFuncEquals(bool bEnable) {}
-
-// Forces Z buffering on or off
-void CShaderAPIDx11::OverrideDepthEnable(bool bEnable, bool bDepthEnable) {}
-
-void CShaderAPIDx11::OverrideAlphaWriteEnable(bool bOverrideEnable,
-                                              bool bAlphaWriteEnable) {}
-
-void CShaderAPIDx11::OverrideColorWriteEnable(bool bOverrideEnable,
-                                              bool bColorWriteEnable) {}
-
-// legacy fast clipping linkage
-void CShaderAPIDx11::SetHeightClipZ(float z) {}
-
-void CShaderAPIDx11::SetHeightClipMode(
-    enum MaterialHeightClipMode_t heightClipMode) {}
-
-// Sets the lights
-void CShaderAPIDx11::SetLight(int lightNum, const LightDesc_t &desc) {}
-
-void CShaderAPIDx11::SetAmbientLight(float r, float g, float b) {}
-
-void CShaderAPIDx11::SetAmbientLightCube(Vector4D cube[6]) {}
-
-// Get lights
-int CShaderAPIDx11::GetMaxLights(void) const { return 0; }
-
-const LightDesc_t &CShaderAPIDx11::GetLight(int lightNum) const {
-  static LightDesc_t blah;
-  return blah;
-}
-
-// Render state for the ambient light cube (vertex shaders)
-void CShaderAPIDx11::SetVertexShaderStateAmbientLightCube() {}
-
-void CShaderAPIDx11::SetSkinningMatrices() {}
-
-// Lightmap texture binding
-void CShaderAPIDx11::BindLightmap(TextureStage_t stage) {}
-
-void CShaderAPIDx11::BindBumpLightmap(TextureStage_t stage) {}
-
-void CShaderAPIDx11::BindFullbrightLightmap(TextureStage_t stage) {}
-
-void CShaderAPIDx11::BindWhite(TextureStage_t stage) {}
-
-void CShaderAPIDx11::BindBlack(TextureStage_t stage) {}
-
-void CShaderAPIDx11::BindGrey(TextureStage_t stage) {}
-
-// Gets the lightmap dimensions
-void CShaderAPIDx11::GetLightmapDimensions(int *w, int *h) {
-  g_pShaderUtil->GetLightmapDimensions(w, h);
-}
-
-// Special system flat normal map binding.
-void CShaderAPIDx11::BindFlatNormalMap(TextureStage_t stage) {}
-
-void CShaderAPIDx11::BindNormalizationCubeMap(TextureStage_t stage) {}
-
-void CShaderAPIDx11::BindSignedNormalizationCubeMap(TextureStage_t stage) {}
-
-void CShaderAPIDx11::BindFBTexture(TextureStage_t stage, int textureIndex) {}
-
-// Flushes any primitives that are buffered
-void CShaderAPIDx11::FlushBufferedPrimitives() {}
-
-// Creates/destroys Mesh
-IMesh *CShaderAPIDx11::CreateStaticMesh(VertexFormat_t fmt,
-                                        const char *pTextureBudgetGroup,
-                                        IMaterial *pMaterial) {
-  return &m_Mesh;
-}
-
-void CShaderAPIDx11::DestroyStaticMesh(IMesh *mesh) {}
-
-// Gets the dynamic mesh; note that you've got to render the mesh
-// before calling this function a second time. Clients should *not*
-// call DestroyStaticMesh on the mesh returned by this call.
-IMesh *CShaderAPIDx11::GetDynamicMesh(IMaterial *pMaterial,
-                                      int nHWSkinBoneCount, bool buffered,
-                                      IMesh *pVertexOverride,
-                                      IMesh *pIndexOverride) {
-  Assert((pMaterial == NULL) ||
-         ((IMaterialInternal *)pMaterial)->IsRealTimeVersion());
-  return &m_Mesh;
-}
-
-IMesh *CShaderAPIDx11::GetDynamicMeshEx(IMaterial *pMaterial,
-                                        VertexFormat_t fmt,
-                                        int nHWSkinBoneCount, bool buffered,
-                                        IMesh *pVertexOverride,
-                                        IMesh *pIndexOverride) {
-  // UNDONE: support compressed dynamic meshes if needed (pro: less VB memory,
-  // con: time spent compressing)
-  Assert(CompressionType(pVertexOverride->GetVertexFormat()) !=
-         VERTEX_COMPRESSION_NONE);
-  Assert((pMaterial == NULL) ||
-         ((IMaterialInternal *)pMaterial)->IsRealTimeVersion());
-  return &m_Mesh;
-}
-
-IMesh *CShaderAPIDx11::GetFlexMesh() { return &m_Mesh; }
-
-// Begins a rendering pass that uses a state snapshot
-void CShaderAPIDx11::BeginPass(StateSnapshot_t snapshot) {}
-
-// Renders a single pass of a material
-void CShaderAPIDx11::RenderPass(int nPass, int nPassCount) {}
-
-// stuff related to matrix stacks
-void CShaderAPIDx11::MatrixMode(MaterialMatrixMode_t matrixMode) {}
-
-void CShaderAPIDx11::PushMatrix() {}
-
-void CShaderAPIDx11::PopMatrix() {}
-
-void CShaderAPIDx11::LoadMatrix(float *m) {}
-
-void CShaderAPIDx11::MultMatrix(float *m) {}
-
-void CShaderAPIDx11::MultMatrixLocal(float *m) {}
-
-void CShaderAPIDx11::GetMatrix(MaterialMatrixMode_t matrixMode, float *dst) {}
-
-void CShaderAPIDx11::LoadIdentity(void) {}
-
-void CShaderAPIDx11::LoadCameraToWorld(void) {}
-
-void CShaderAPIDx11::Ortho(double left, double top, double right, double bottom,
-                           double zNear, double zFar) {}
-
-void CShaderAPIDx11::PerspectiveX(double fovx, double aspect, double zNear,
-                                  double zFar) {}
-
-void CShaderAPIDx11::PerspectiveOffCenterX(double fovx, double aspect,
-                                           double zNear, double zFar,
-                                           double bottom, double top,
-                                           double left, double right) {}
-
-void CShaderAPIDx11::PickMatrix(int x, int y, int width, int height) {}
-
-void CShaderAPIDx11::Rotate(float angle, float x, float y, float z) {}
-
-void CShaderAPIDx11::Translate(float x, float y, float z) {}
-
-void CShaderAPIDx11::Scale(float x, float y, float z) {}
-
-void CShaderAPIDx11::ScaleXY(float x, float y) {}
-
-// Fog methods...
-void CShaderAPIDx11::FogMode(MaterialFogMode_t fogMode) {}
-
-void CShaderAPIDx11::FogStart(float fStart) {}
-
-void CShaderAPIDx11::FogEnd(float fEnd) {}
-
-void CShaderAPIDx11::SetFogZ(float fogZ) {}
-
-void CShaderAPIDx11::FogMaxDensity(float flMaxDensity) {}
-
-void CShaderAPIDx11::GetFogDistances(float *fStart, float *fEnd, float *fFogZ) {
-}
-
-void CShaderAPIDx11::SceneFogColor3ub(unsigned char r, unsigned char g,
-                                      unsigned char b) {}
-
-void CShaderAPIDx11::SceneFogMode(MaterialFogMode_t fogMode) {}
-
-void CShaderAPIDx11::GetSceneFogColor(unsigned char *rgb) {}
-
-MaterialFogMode_t CShaderAPIDx11::GetSceneFogMode() {
-  return MATERIAL_FOG_NONE;
-}
-
-int CShaderAPIDx11::GetPixelFogCombo() {
-  return 0;  // FIXME
-}
-
-int CShaderAPIDx11::GetPixelFogCombo1(bool bRadial) {
-  return 0;  // FIXME
-}
-
-void CShaderAPIDx11::FogColor3f(float r, float g, float b) {}
-
-void CShaderAPIDx11::FogColor3fv(float const *rgb) {}
-
-void CShaderAPIDx11::FogColor3ub(unsigned char r, unsigned char g,
-                                 unsigned char b) {}
-
-void CShaderAPIDx11::FogColor3ubv(unsigned char const *rgb) {}
-
-void CShaderAPIDx11::Viewport(int x, int y, int width, int height) {}
-
-void CShaderAPIDx11::GetViewport(int &x, int &y, int &width,
-                                 int &height) const {}
-
-// Sets the vertex and pixel shaders
-void CShaderAPIDx11::SetVertexShaderIndex(int vshIndex) {
-  g_pShaderManagerDx11->SetVertexShaderIndex(vshIndex);
-}
-
-void CShaderAPIDx11::SetPixelShaderIndex(int pshIndex) {
-  g_pShaderManagerDx11->SetPixelShaderIndex(pshIndex);
-}
-
-// Sets the constant register for vertex and pixel shaders
-void CShaderAPIDx11::SetVertexShaderConstant(int var, float const *pVec,
-                                             int numConst, bool bForce) {}
-
-void CShaderAPIDx11::SetPixelShaderConstant(int var, float const *pVec,
-                                            int numConst, bool bForce) {}
-
-void CShaderAPIDx11::InvalidateDelayedShaderConstants(void) {}
-
-// Set's the linear->gamma conversion textures to use for this hardware for both
-// srgb writes enabled and disabled(identity)
-void CShaderAPIDx11::SetLinearToGammaConversionTextures(
-    ShaderAPITextureHandle_t hSRGBWriteEnabledTexture,
-    ShaderAPITextureHandle_t hIdentityTexture) {}
-
-// Returns the nearest supported format
-ImageFormat CShaderAPIDx11::GetNearestSupportedFormat(
-    ImageFormat fmt, bool bFilteringRequired /* = true */) const {
-  return fmt;
-}
-
-ImageFormat CShaderAPIDx11::GetNearestRenderTargetFormat(
-    ImageFormat fmt) const {
-  return fmt;
-}
-
-// Sets the texture state
-void CShaderAPIDx11::BindTexture(Sampler_t stage,
-                                 ShaderAPITextureHandle_t textureHandle) {}
-
-// Indicates we're going to be modifying this texture
-// TexImage2D, TexSubImage2D, TexWrap, TexMinFilter, and TexMagFilter
-// all use the texture specified by this function.
-void CShaderAPIDx11::ModifyTexture(ShaderAPITextureHandle_t textureHandle) {}
-
-// Texture management methods
-void CShaderAPIDx11::TexImage2D(int level, int cubeFace, ImageFormat dstFormat,
-                                int zOffset, int width, int height,
-                                ImageFormat srcFormat, bool bSrcIsTiled,
-                                void *imageData) {}
-
-void CShaderAPIDx11::TexSubImage2D(int level, int cubeFace, int xOffset,
-                                   int yOffset, int zOffset, int width,
-                                   int height, ImageFormat srcFormat,
-                                   int srcStride, bool bSrcIsTiled,
-                                   void *imageData) {}
-
-void CShaderAPIDx11::TexImageFromVTF(IVTFTexture *pVTF, int iVTFFrame) {}
-
-bool CShaderAPIDx11::TexLock(int level, int cubeFaceID, int xOffset,
-                             int yOffset, int width, int height,
-                             CPixelWriter &writer) {
-  return false;
-}
-
-void CShaderAPIDx11::TexUnlock() {}
-
-// These are bound to the texture, not the texture environment
-void CShaderAPIDx11::TexMinFilter(ShaderTexFilterMode_t texFilterMode) {}
-
-void CShaderAPIDx11::TexMagFilter(ShaderTexFilterMode_t texFilterMode) {}
-
-void CShaderAPIDx11::TexWrap(ShaderTexCoordComponent_t coord,
-                             ShaderTexWrapMode_t wrapMode) {}
-
-void CShaderAPIDx11::TexSetPriority(int priority) {}
-
-ShaderAPITextureHandle_t CShaderAPIDx11::CreateTexture(
-    int width, int height, int depth, ImageFormat dstImageFormat,
-    int numMipLevels, int numCopies, int flags, const char *pDebugName,
-    const char *pTextureGroupName) {
-  ShaderAPITextureHandle_t handle;
-  CreateTextures(&handle, 1, width, height, depth, dstImageFormat, numMipLevels,
-                 numCopies, flags, pDebugName, pTextureGroupName);
-  return handle;
-}
-
-void CShaderAPIDx11::CreateTextures(ShaderAPITextureHandle_t *pHandles,
-                                    int count, int width, int height, int depth,
-                                    ImageFormat dstImageFormat,
-                                    int numMipLevels, int numCopies, int flags,
-                                    const char *pDebugName,
-                                    const char *pTextureGroupName) {
-  for (int k = 0; k < count; ++k) {
-    pHandles[k] = 0;
-  }
-}
-
-ShaderAPITextureHandle_t CShaderAPIDx11::CreateDepthTexture(
-    ImageFormat renderFormat, int width, int height, const char *pDebugName,
-    bool bTexture) {
-  return 0;
-}
-
-void CShaderAPIDx11::DeleteTexture(ShaderAPITextureHandle_t textureHandle) {}
-
-bool CShaderAPIDx11::IsTexture(ShaderAPITextureHandle_t textureHandle) {
+  m_bGPUOwned = bEnable;
   return true;
 }
 
-bool CShaderAPIDx11::IsTextureResident(ShaderAPITextureHandle_t textureHandle) {
+//-----------------------------------------------------------------------------
+// Hardware sync
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::FlushHardware() {
+  LOCK_SHADERAPI();
+
+  FlushBufferedPrimitives();
+
+  DiscardVertexBuffers();
+
+  ForceHardwareSync();
+}
+
+void CShaderAPIDx11::ForceHardwareSync() {
+  LOCK_SHADERAPI();
+  VPROF("CShaderAPIDx11::ForceHardwareSync");
+
+  if (IsDeactivated() || !m_pSyncQuery) return;
+
+  auto context = g_pShaderDeviceDx11->Context();
+  context->End(m_pSyncQuery);
+
+  // Spin until the GPU is done with everything submitted so far.
+  BOOL done = FALSE;
+  HRESULT hr;
+  while ((hr = context->GetData(m_pSyncQuery, &done, sizeof(done), 0)) ==
+             S_FALSE &&
+         !done) {
+    ThreadPause();
+  }
+
+  if (FAILED(hr)) {
+    Warning(__FUNCTION__ ": ID3D11DeviceContext::GetData failed w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+  }
+}
+
+void CShaderAPIDx11::EvictManagedResources() {
+  // D3D11 manages residency itself.
+  if (!IsDeactivated()) {
+    auto context = g_pShaderDeviceDx11->Context();
+    context->Flush();
+  }
+}
+
+void CShaderAPIDx11::AcquireThreadOwnership() {}
+void CShaderAPIDx11::ReleaseThreadOwnership() {}
+
+//-----------------------------------------------------------------------------
+// Caps queries
+//-----------------------------------------------------------------------------
+bool CShaderAPIDx11::SupportsMSAAMode(int nMSAAMode) {
+  if (IsDeactivated()) return false;
+
+  UINT levels = 0;
+  return SUCCEEDED(g_pShaderDeviceDx11->Device()
+                       ->CheckMultisampleQualityLevels(
+                           CShaderDeviceDx11::SceneColorFormat(),
+                           static_cast<UINT>(nMSAAMode), &levels)) &&
+         levels > 0;
+}
+
+bool CShaderAPIDx11::SupportsCSAAMode(int, int) {
+  // CSAA is NVidia D3D9 only.
   return false;
 }
 
-// stuff that isn't to be used from within a shader
-void CShaderAPIDx11::ClearBuffersObeyStencil(bool bClearColor,
-                                             bool bClearDepth) {}
+bool CShaderAPIDx11::SupportsShadowDepthTextures() {
+  return g_pHardwareConfig->Caps().m_bSupportsShadowDepthTextures;
+}
 
-void CShaderAPIDx11::ClearBuffersObeyStencilEx(bool bClearColor,
-                                               bool bClearAlpha,
-                                               bool bClearDepth) {}
+bool CShaderAPIDx11::SupportsFetch4() { return false; }
+bool CShaderAPIDx11::SupportsFetch4() const { return false; }
+bool CShaderAPIDx11::SupportsBorderColor() const { return true; }
 
-void CShaderAPIDx11::PerformFullScreenStencilOperation(void) {}
+// Called while applying snapshots like in D3D9 (a render state there): no
+// flush, the state is read at draw.
+void CShaderAPIDx11::EnableAlphaToCoverage() {
+  m_DynamicState.m_bAlphaToCoverage = true;
+}
 
-void CShaderAPIDx11::ReadPixels(int x, int y, int width, int height,
-                                unsigned char *data, ImageFormat dstFormat) {}
+void CShaderAPIDx11::DisableAlphaToCoverage() {
+  m_DynamicState.m_bAlphaToCoverage = false;
+}
 
-void CShaderAPIDx11::ReadPixels(Rect_t *pSrcRect, Rect_t *pDstRect,
-                                unsigned char *data, ImageFormat dstFormat,
-                                int nDstStride) {}
-
-void CShaderAPIDx11::FlushHardware() {}
-
-// Set the number of bone weights
-void CShaderAPIDx11::SetNumBoneWeights(int numBones) {}
-
-// Selection mode methods
-int CShaderAPIDx11::SelectionMode(bool selectionMode) { return 0; }
-
-void CShaderAPIDx11::SelectionBuffer(unsigned int *pBuffer, int size) {}
-
-void CShaderAPIDx11::ClearSelectionNames() {}
-
-void CShaderAPIDx11::LoadSelectionName(int name) {}
-
-void CShaderAPIDx11::PushSelectionName(int name) {}
-
-void CShaderAPIDx11::PopSelectionName() {}
-
-// Use this to get the mesh builder that allows us to modify vertex data
-CMeshBuilder *CShaderAPIDx11::GetVertexModifyBuilder() { return 0; }
-
-// Board-independent calls, here to unify how shaders set state
-// Implementations should chain back to IShaderUtil->BindTexture(), etc.
-
-// Use this to begin and end the frame
-void CShaderAPIDx11::BeginFrame() { g_pShaderDeviceDx11->BeginFrame(); }
-
-void CShaderAPIDx11::EndFrame() {}
-
-// returns the current time in seconds....
-double CShaderAPIDx11::CurrentTime() const { return Sys_FloatTime(); }
-
-// Get the current camera position in world space.
-void CShaderAPIDx11::GetWorldSpaceCameraPosition(float *pPos) const {}
-
-void CShaderAPIDx11::ForceHardwareSync(void) {}
-
-void CShaderAPIDx11::SetClipPlane(int index, const float *pPlane) {}
-
-void CShaderAPIDx11::EnableClipPlane(int index, bool bEnable) {}
-
-void CShaderAPIDx11::SetFastClipPlane(const float *pPlane) {}
-
-void CShaderAPIDx11::EnableFastClip(bool bEnable) {}
-
-int CShaderAPIDx11::GetCurrentNumBones(void) const { return 0; }
-
-// Is hardware morphing enabled?
-bool CShaderAPIDx11::IsHWMorphingEnabled() const { return false; }
-
-int CShaderAPIDx11::GetCurrentLightCombo(void) const { return 0; }
-
-int CShaderAPIDx11::MapLightComboToPSLightCombo(int nLightCombo) const {
+int CShaderAPIDx11::GetCurrentLightCombo() const {
+  // DX8 only, stdshader_dx11 uses GetDX9LightState.
+  Assert(0);
   return 0;
 }
 
-MaterialFogMode_t CShaderAPIDx11::GetCurrentFogType(void) const {
-  return MATERIAL_FOG_NONE;
+void CShaderAPIDx11::RecordString(const char *) {}
+
+void CShaderAPIDx11::GetBufferedState(BufferedState_t &state) {
+  memcpy(&state.m_Transform[0], &GetTransform(MATERIAL_MODEL),
+         sizeof(state.m_Transform[0]));
+  memcpy(&state.m_Transform[1], &GetTransform(MATERIAL_VIEW),
+         sizeof(state.m_Transform[1]));
+  memcpy(&state.m_Transform[2], &GetTransform(MATERIAL_PROJECTION),
+         sizeof(state.m_Transform[2]));
+  memcpy(&state.m_Viewport, &m_DynamicState.m_Viewport,
+         sizeof(state.m_Viewport));
+  state.m_PixelShader = m_Bound.m_pPixelShader;
+  state.m_VertexShader = m_Bound.m_pVertexShader;
+  for (int i = 0; i < g_pHardwareConfig->GetSamplerCount(); ++i) {
+    state.m_BoundTexture[i] = m_DynamicState.m_SamplerState[i].m_BoundTexture;
+  }
 }
 
-void CShaderAPIDx11::RecordString(const char *pStr) {}
+//-----------------------------------------------------------------------------
+// PIX
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::BeginPIXEvent(unsigned long, const char *szName) {
+  if (!m_pAnnotation || !m_pAnnotation->GetStatus()) return;
 
-void CShaderAPIDx11::DestroyVertexBuffers(bool bExitingLevel) {}
+  wchar_t name[256];
+  Q_UTF8ToUnicode(szName ? szName : "", name, sizeof(name));
+  m_pAnnotation->BeginEvent(name);
+}
 
-int CShaderAPIDx11::GetCurrentDynamicVBSize(void) { return 0; }
+void CShaderAPIDx11::EndPIXEvent() {
+  if (!m_pAnnotation || !m_pAnnotation->GetStatus()) return;
 
-void CShaderAPIDx11::EvictManagedResources() {}
+  m_pAnnotation->EndEvent();
+}
 
-void CShaderAPIDx11::ReleaseShaderObjects() {}
+void CShaderAPIDx11::AdvancePIXFrame() {}
 
-void CShaderAPIDx11::RestoreShaderObjects() {}
+void CShaderAPIDx11::SetPIXMarker(unsigned long, const char *szName) {
+  if (!m_pAnnotation || !m_pAnnotation->GetStatus()) return;
 
-void CShaderAPIDx11::SetTextureTransformDimension(TextureStage_t textureStage,
-                                                  int dimension,
-                                                  bool projected) {}
+  wchar_t name[256];
+  Q_UTF8ToUnicode(szName ? szName : "", name, sizeof(name));
+  m_pAnnotation->SetMarker(name);
+}
 
-void CShaderAPIDx11::SetBumpEnvMatrix(TextureStage_t textureStage, float m00,
-                                      float m01, float m10, float m11) {}
+//-----------------------------------------------------------------------------
+// Shader binding by handle (IShaderDevice created shaders)
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::BindVertexShader(VertexShaderHandle_t hVertexShader) {
+  m_hBoundVertexShader = hVertexShader;
+}
 
-void CShaderAPIDx11::SyncToken(const char *pToken) {}
+void CShaderAPIDx11::BindGeometryShader(GeometryShaderHandle_t hGeometryShader) {
+  Assert(hGeometryShader == GEOMETRY_SHADER_HANDLE_INVALID);
+  (void)hGeometryShader;
+}
 
+void CShaderAPIDx11::BindPixelShader(PixelShaderHandle_t hPixelShader) {
+  m_hBoundPixelShader = hPixelShader;
+}
+
+// Unbinds resources because they are about to be deleted
+void CShaderAPIDx11::Unbind(VertexShaderHandle_t hShader) {
+  if (m_hBoundVertexShader == hShader)
+    m_hBoundVertexShader = VERTEX_SHADER_HANDLE_INVALID;
+
+  ID3D11VertexShader *pShader = g_pShaderDeviceDx11->GetVertexShader(hShader);
+  if (pShader && m_Bound.m_pVertexShader == pShader && !IsDeactivated()) {
+    g_pShaderDeviceDx11->Context()->VSSetShader(nullptr, nullptr, 0);
+    m_Bound.m_pVertexShader = nullptr;
+  }
+}
+
+void CShaderAPIDx11::Unbind(GeometryShaderHandle_t) {}
+
+void CShaderAPIDx11::Unbind(PixelShaderHandle_t hShader) {
+  if (m_hBoundPixelShader == hShader)
+    m_hBoundPixelShader = PIXEL_SHADER_HANDLE_INVALID;
+
+  ID3D11PixelShader *pShader = g_pShaderDeviceDx11->GetPixelShader(hShader);
+  if (pShader && m_Bound.m_pPixelShader == pShader && !IsDeactivated()) {
+    g_pShaderDeviceDx11->Context()->PSSetShader(nullptr, nullptr, 0);
+    m_Bound.m_pPixelShader = nullptr;
+  }
+}
+
+void CShaderAPIDx11::Unbind(HullShaderHandle_t) {}
+void CShaderAPIDx11::Unbind(DomainShaderHandle_t) {}
+void CShaderAPIDx11::Unbind(ComputeShaderHandle_t) {}
+
+//-----------------------------------------------------------------------------
+// Vertex / index streams (mesh code)
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::SetStreamSource(int nStream, ID3D11Buffer *pBuffer,
+                                     UINT nOffset, UINT nStride) {
+  Assert(nStream >= 0 && nStream < static_cast<int>(ARRAYSIZE(m_Streams)));
+  if (nStream < 0 || nStream >= static_cast<int>(ARRAYSIZE(m_Streams))) return;
+
+  StreamState_t &s = m_Streams[nStream];
+  s.m_pBuffer = pBuffer;
+  s.m_nOffset = nOffset;
+  s.m_nStride = nStride;
+}
+
+void CShaderAPIDx11::SetIndexBuffer(ID3D11Buffer *pBuffer, DXGI_FORMAT format) {
+  m_pIndexBuffer = pBuffer;
+  m_IndexFormat = format;
+}
+
+void CShaderAPIDx11::SetZeroVertexBuffer(ID3D11Buffer *pBuffer) {
+  m_pZeroVertexBuffer = pBuffer;
+  m_Streams[kInputSlotZero].m_pBuffer = pBuffer;
+  m_Streams[kInputSlotZero].m_nOffset = 0;
+  m_Streams[kInputSlotZero].m_nStride = 0;
+
+  if (!pBuffer && !IsDeactivated()) {
+    // Buffer is about to be released.
+    ID3D11Buffer *null_buffer = nullptr;
+    const UINT zero = 0;
+    g_pShaderDeviceDx11->Context()->IASetVertexBuffers(
+        kInputSlotZero, 1, &null_buffer, &zero, &zero);
+    m_Bound.m_Streams[kInputSlotZero] = {};
+  }
+}
+
+void CShaderAPIDx11::UnbindVertexBuffer(ID3D11Buffer *pBuffer) {
+  if (!pBuffer) return;
+
+  for (UINT i = 0; i < ARRAYSIZE(m_Streams); ++i) {
+    if (m_Streams[i].m_pBuffer == pBuffer) m_Streams[i] = {};
+
+    if (m_Bound.m_Streams[i].m_pBuffer == pBuffer) {
+      if (!IsDeactivated()) {
+        ID3D11Buffer *null_buffer = nullptr;
+        const UINT zero = 0;
+        g_pShaderDeviceDx11->Context()->IASetVertexBuffers(
+            i, 1, &null_buffer, &zero, &zero);
+      }
+      m_Bound.m_Streams[i] = {};
+    }
+  }
+}
+
+void CShaderAPIDx11::UnbindIndexBuffer(ID3D11Buffer *pBuffer) {
+  if (!pBuffer) return;
+
+  if (m_pIndexBuffer == pBuffer) m_pIndexBuffer = nullptr;
+
+  if (m_Bound.m_pIndexBuffer == pBuffer) {
+    if (!IsDeactivated()) {
+      g_pShaderDeviceDx11->Context()->IASetIndexBuffer(
+          nullptr, DXGI_FORMAT_R16_UINT, 0);
+    }
+    m_Bound.m_pIndexBuffer = nullptr;
+  }
+}
+
+// IShaderAPI new style buffers are not used by the material system with the
+// D3D9 style meshes, same as the D3D9 shader API.
+void CShaderAPIDx11::BindVertexBuffer(int, IVertexBuffer *, int, int, int,
+                                      VertexFormat_t, int) {}
+void CShaderAPIDx11::BindIndexBuffer(IIndexBuffer *, int) {}
+void CShaderAPIDx11::Draw(MaterialPrimitiveType_t, int, int) {}
+
+//-----------------------------------------------------------------------------
+// Per draw / per pass state
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::SetVertexDecl(VertexFormat_t vertexFormat,
+                                   bool bHasColorMesh, bool bUsingFlex,
+                                   bool bUsingMorph) {
+  m_VertexFormat = vertexFormat;
+  m_nInputLayoutFlags = (bHasColorMesh ? kInputLayoutStaticLit : 0u) |
+                        (bUsingFlex ? kInputLayoutUsingFlex : 0u) |
+                        (bUsingMorph ? kInputLayoutUsingMorph : 0u);
+}
+
+void CShaderAPIDx11::CommitStateChanges() {
+  VPROF("CShaderAPIDx11::CommitStateChanges");
+  CommitFastClipPlane();
+
+  // D3D11 has vertex shaders only.
+  CommitVertexShaderTransforms();
+
+  if (m_pMaterial && m_pMaterial->IsVertexLit()) {
+    CommitVertexShaderLighting();
+  }
+}
+
+void CShaderAPIDx11::CommitPerPassStateChanges(StateSnapshot_t) {
+  CommitPerPassVertexShaderTransforms();
+  CommitPerPassFogMode(true);
+}
+
+//-----------------------------------------------------------------------------
+// Draws
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::DrawPrimitive(D3DPRIMITIVETYPE mode, int nStartVertex,
+                                   int nPrimitiveCount) {
+  if (nPrimitiveCount <= 0) return;
+  if (!CommitDrawState(mode)) return;
+
+  g_pShaderDeviceDx11->Context()->Draw(
+      VertexCountForPrimitives(mode, nPrimitiveCount), nStartVertex);
+}
+
+void CShaderAPIDx11::DrawIndexedPrimitive(D3DPRIMITIVETYPE mode,
+                                          int nBaseVertexIndex, int,
+                                          int, int nStartIndex,
+                                          int nPrimitiveCount) {
+  if (nPrimitiveCount <= 0) return;
+  if (!m_pIndexBuffer) {
+    AssertMsg(false, "DrawIndexedPrimitive without index buffer.");
+    return;
+  }
+  if (!CommitDrawState(mode)) return;
+
+  g_pShaderDeviceDx11->Context()->DrawIndexed(
+      VertexCountForPrimitives(mode, nPrimitiveCount), nStartIndex,
+      nBaseVertexIndex);
+}
+
+bool CShaderAPIDx11::CommitDrawState(D3DPRIMITIVETYPE mode) {
+  VPROF("CShaderAPIDx11::CommitDrawState");
+
+  if (IsDeactivated()) return false;
+
+  const ShadowState_t *shadow = m_TransitionTable.CurrentShadowState();
+  const ShadowShaderState_t *shader = m_TransitionTable.CurrentShadowShaderState();
+  if (!shadow || !shader) return false;
+
+  CommitShaders(*shadow, *shader);
+  if (!m_Bound.m_pVertexShader) {
+    // Skipped combo or no shader: D3D9 would draw garbage or nothing.
+    return false;
+  }
+
+  CommitPipelineState(*shadow);
+  CommitRenderTargets(*shadow);
+  CommitViewportsAndScissor();
+  CommitTextures(*shadow);
+  CommitConstants(*shadow);
+  CommitVertexStreams();
+
+  const D3D11_PRIMITIVE_TOPOLOGY topology = ToD3D11(mode);
+  if (m_Bound.m_Topology != topology) {
+    g_pShaderDeviceDx11->Context()->IASetPrimitiveTopology(topology);
+    m_Bound.m_Topology = topology;
+  }
+
+  return true;
+}
+
+void CShaderAPIDx11::CommitShaders(const ShadowState_t &,
+                                   const ShadowShaderState_t &shader) {
+  ID3D11VertexShader *vs = nullptr;
+  ID3D11PixelShader *ps = nullptr;
+  ID3D11InputLayout *layout = nullptr;
+  // Output signature of a stdshader vertex shader, to link the pixel shader.
+  OutputSignatureIndex_t vs_outputs = kInvalidOutputSignature;
+
+  if (m_hBoundVertexShader != VERTEX_SHADER_HANDLE_INVALID) {
+    vs = g_pShaderDeviceDx11->GetVertexShader(m_hBoundVertexShader);
+    if (vs) {
+      layout =
+          g_pShaderDeviceDx11->GetInputLayout(m_hBoundVertexShader, m_VertexFormat);
+    }
+  } else if (shader.m_VertexShader != INVALID_SHADER) {
+    const int index = max(0, g_pShaderManagerDx11->GetVertexShaderIndex());
+    InputSignatureIndex_t signature = kInvalidInputSignature;
+    vs = g_pShaderManagerDx11->GetVertexShader(shader.m_VertexShader, index,
+                                               &signature, &vs_outputs);
+    if (vs) {
+      layout = g_pShaderManagerDx11->GetInputLayout(signature, m_VertexFormat,
+                                                    m_nInputLayoutFlags);
+    }
+  }
+
+  memset(m_PSResourceDimensions, 0, sizeof(m_PSResourceDimensions));
+
+  if (m_hBoundPixelShader != PIXEL_SHADER_HANDLE_INVALID) {
+    ps = g_pShaderDeviceDx11->GetPixelShader(m_hBoundPixelShader);
+  } else if (shader.m_PixelShader != INVALID_SHADER) {
+    const int index = max(0, g_pShaderManagerDx11->GetPixelShaderIndex());
+    ps = g_pShaderManagerDx11->GetPixelShader(shader.m_PixelShader, index,
+                                              vs ? vs_outputs
+                                                 : kInvalidOutputSignature);
+    if (ps) {
+      const uint8_t *dimensions =
+          g_pShaderManagerDx11->GetPixelShaderResourceDimensions(
+              shader.m_PixelShader, index);
+      if (dimensions) {
+        static_assert(static_cast<size_t>(MAX_SAMPLERS) <= kMaxResourceDimensions);
+        memcpy(m_PSResourceDimensions, dimensions, sizeof(m_PSResourceDimensions));
+      }
+    }
+  }
+
+  if (vs && !layout) {
+    // Input layout creation failed (logged when created): skip the draw,
+    // D3D11 can't draw a vertex shader with inputs without a layout.
+    vs = nullptr;
+  }
+
+  auto context = g_pShaderDeviceDx11->Context();
+  if (m_Bound.m_pVertexShader != vs) {
+    context->VSSetShader(vs, nullptr, 0);
+    m_Bound.m_pVertexShader = vs;
+  }
+  if (m_Bound.m_pPixelShader != ps) {
+    context->PSSetShader(ps, nullptr, 0);
+    m_Bound.m_pPixelShader = ps;
+  }
+  if (m_Bound.m_pInputLayout != layout) {
+    context->IASetInputLayout(layout);
+    m_Bound.m_pInputLayout = layout;
+  }
+}
+
+void CShaderAPIDx11::CommitPipelineState(const ShadowState_t &shadow) {
+  const CSnapshotTableDx11::CurrentState_t &overrides =
+      m_TransitionTable.CurrentState();
+  auto context = g_pShaderDeviceDx11->Context();
+
+  // Blend.
+  {
+    D3D11_BLEND_DESC desc;
+    memset(&desc, 0, sizeof(desc));
+
+    desc.AlphaToCoverageEnable =
+        m_DynamicState.m_bAlphaToCoverage && g_pShaderDeviceDx11->IsAAEnabled();
+    desc.IndependentBlendEnable = FALSE;
+
+    D3D11_RENDER_TARGET_BLEND_DESC &rt = desc.RenderTarget[0];
+    if (shadow.m_AlphaBlendEnable) {
+      D3DBLEND src = shadow.m_SrcBlend, dest = shadow.m_DestBlend;
+      if (src == D3DBLEND_BOTHSRCALPHA) {
+        src = D3DBLEND_SRCALPHA;
+        dest = D3DBLEND_INVSRCALPHA;
+      } else if (src == D3DBLEND_BOTHINVSRCALPHA) {
+        src = D3DBLEND_INVSRCALPHA;
+        dest = D3DBLEND_SRCALPHA;
+      }
+
+      rt.BlendEnable = TRUE;
+      rt.SrcBlend = ToD3D11(src, false);
+      rt.DestBlend = ToD3D11(dest, false);
+      rt.BlendOp = ToD3D11(shadow.m_BlendOp);
+
+      if (shadow.m_SeparateAlphaBlendEnable) {
+        rt.SrcBlendAlpha = ToD3D11(shadow.m_SrcBlendAlpha, true);
+        rt.DestBlendAlpha = ToD3D11(shadow.m_DestBlendAlpha, true);
+        rt.BlendOpAlpha = ToD3D11(shadow.m_BlendOpAlpha);
+      } else {
+        rt.SrcBlendAlpha = ToD3D11(src, true);
+        rt.DestBlendAlpha = ToD3D11(dest, true);
+        rt.BlendOpAlpha = rt.BlendOp;
+      }
+    } else {
+      rt.BlendEnable = FALSE;
+      rt.SrcBlend = rt.SrcBlendAlpha = D3D11_BLEND_ONE;
+      rt.DestBlend = rt.DestBlendAlpha = D3D11_BLEND_ZERO;
+      rt.BlendOp = rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    }
+
+    DWORD write = shadow.m_ColorWriteEnable;
+    if (overrides.m_bOverrideAlphaWriteEnable) {
+      write &= ~D3DCOLORWRITEENABLE_ALPHA;
+      write |= overrides.m_bOverriddenAlphaWriteValue ? D3DCOLORWRITEENABLE_ALPHA
+                                                      : 0;
+    }
+    if (overrides.m_bOverrideColorWriteEnable) {
+      constexpr DWORD rgb = D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN |
+                            D3DCOLORWRITEENABLE_BLUE;
+      write &= ~rgb;
+      write |= overrides.m_bOverriddenColorWriteValue ? rgb : 0;
+    }
+    // Same bits as D3D11_COLOR_WRITE_ENABLE.
+    rt.RenderTargetWriteMask = static_cast<UINT8>(write & 0xF);
+
+    ID3D11BlendState *state = m_StateCache.GetBlendState(desc);
+    if (m_Bound.m_pBlendState != state) {
+      context->OMSetBlendState(state, nullptr, 0xFFFFFFFF);
+      m_Bound.m_pBlendState = state;
+    }
+  }
+
+  // Depth stencil.
+  {
+    D3D11_DEPTH_STENCIL_DESC desc;
+    memset(&desc, 0, sizeof(desc));
+
+    bool z_enable = shadow.m_ZEnable != D3DZB_FALSE;
+    bool z_write = shadow.m_ZWriteEnable;
+    D3DCMPFUNC z_func = shadow.m_ZFunc;
+    if (overrides.m_bOverrideDepthEnable) {
+      z_enable = true;
+      z_write = overrides.m_OverrideZWriteEnable;
+    }
+    if (overrides.m_ForceDepthFuncEquals) {
+      z_func = D3DCMP_EQUAL;
+    }
+
+    desc.DepthEnable = z_enable ? TRUE : FALSE;
+    desc.DepthWriteMask =
+        z_write ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO;
+    desc.DepthFunc = ToD3D11(z_func);
+
+    const StencilState_t &stencil = m_DynamicState.m_Stencil;
+    desc.StencilEnable = stencil.m_bEnable ? TRUE : FALSE;
+    if (stencil.m_bEnable) {
+      desc.StencilReadMask = static_cast<UINT8>(stencil.m_nTestMask & 0xFF);
+      desc.StencilWriteMask = static_cast<UINT8>(stencil.m_nWriteMask & 0xFF);
+      desc.FrontFace.StencilFailOp = ToD3D11(stencil.m_FailOp);
+      desc.FrontFace.StencilDepthFailOp = ToD3D11(stencil.m_ZFailOp);
+      desc.FrontFace.StencilPassOp = ToD3D11(stencil.m_PassOp);
+      desc.FrontFace.StencilFunc = ToD3D11(stencil.m_CompareFunc);
+    } else {
+      desc.StencilReadMask = desc.StencilWriteMask = 0xFF;
+      desc.FrontFace.StencilFailOp = desc.FrontFace.StencilDepthFailOp =
+          desc.FrontFace.StencilPassOp = D3D11_STENCIL_OP_KEEP;
+      desc.FrontFace.StencilFunc = D3D11_COMPARISON_ALWAYS;
+    }
+    // D3D9 two sided stencil is off: back faces use the same state.
+    desc.BackFace = desc.FrontFace;
+
+    ID3D11DepthStencilState *state = m_StateCache.GetDepthStencilState(desc);
+    const UINT ref = static_cast<UINT>(stencil.m_nReferenceValue & 0xFF);
+    if (m_Bound.m_pDepthStencilState != state || m_Bound.m_nStencilRef != ref) {
+      context->OMSetDepthStencilState(state, ref);
+      m_Bound.m_pDepthStencilState = state;
+      m_Bound.m_nStencilRef = ref;
+    }
+  }
+
+  // Rasterizer.
+  {
+    D3D11_RASTERIZER_DESC desc;
+    memset(&desc, 0, sizeof(desc));
+
+    desc.FillMode = ToD3D11(shadow.m_FillMode);
+    switch (m_DynamicState.m_CullMode) {
+      case D3DCULL_NONE:
+        desc.CullMode = D3D11_CULL_NONE;
+        break;
+      // D3D9 culls counter clockwise faces with D3DCULL_CCW: front faces are
+      // clockwise, the D3D11 default.
+      case D3DCULL_CW:
+        desc.CullMode = D3D11_CULL_FRONT;
+        break;
+      case D3DCULL_CCW:
+      default:
+        desc.CullMode = D3D11_CULL_BACK;
+        break;
+    }
+    desc.FrontCounterClockwise = FALSE;
+
+    // D3D9 depth bias is a fraction of the depth range, D3D11 one is in
+    // minimum resolvable units: 2^-24 for 24 bit depth buffers.
+    const float bias = m_DynamicState.m_flDepthBias * 16777216.0f;
+    desc.DepthBias = static_cast<INT>(bias < 0 ? bias - 0.5f : bias + 0.5f);
+    desc.DepthBiasClamp = 0.0f;
+    desc.SlopeScaledDepthBias = m_DynamicState.m_flSlopeScaleDepthBias;
+    desc.DepthClipEnable = TRUE;
+    desc.ScissorEnable = m_DynamicState.m_bScissorEnable ? TRUE : FALSE;
+    desc.MultisampleEnable = g_pShaderDeviceDx11->IsAAEnabled() ? TRUE : FALSE;
+    desc.AntialiasedLineEnable = FALSE;
+
+    ID3D11RasterizerState *state = m_StateCache.GetRasterizerState(desc);
+    if (m_Bound.m_pRasterizerState != state) {
+      context->RSSetState(state);
+      m_Bound.m_pRasterizerState = state;
+    }
+  }
+}
+
+// Direct3D 9 pixel centers are at integer coordinates, Direct3D 10+ ones at
+// half integers.  Source compensates for D3D9 (e.g. CMatSystemSurface's
+// Ortho( 0.5, 0.5, w + 0.5, h + 0.5 ) for VGUI, full screen quads in
+// shaders), so shift D3D9 style draws by half a pixel to rasterize and sample
+// exactly as D3D9 does.  Same as other D3D9 on D3D10+ / Vulkan layers.
+static ConVar mat_dx11_d3d9_pixel_centers(
+    "mat_dx11_d3d9_pixel_centers", "1", FCVAR_NONE,
+    "Shift draws half a pixel to match Direct3D 9 pixel centers.");
+
+void CShaderAPIDx11::CommitViewportsAndScissor() {
+  auto context = g_pShaderDeviceDx11->Context();
+
+  const float pixel_offset = mat_dx11_d3d9_pixel_centers.GetBool() ? 0.5f : 0.0f;
+
+  RenderTargetInfo_t rt;
+  const bool has_rt = GetRenderTargetInfo(0, rt);
+
+  const D3DVIEWPORT9 &vp = m_DynamicState.m_Viewport;
+  D3D11_VIEWPORT viewport;
+  if (vp.Width == 0xFFFFFFFF || vp.Height == 0xFFFFFFFF) {
+    viewport.TopLeftX = pixel_offset;
+    viewport.TopLeftY = pixel_offset;
+    viewport.Width = has_rt ? static_cast<float>(rt.m_nWidth) : 0.0f;
+    viewport.Height = has_rt ? static_cast<float>(rt.m_nHeight) : 0.0f;
+    viewport.MinDepth = 0.0f;
+    viewport.MaxDepth = 1.0f;
+  } else {
+    viewport.TopLeftX = static_cast<float>(vp.X) + pixel_offset;
+    viewport.TopLeftY = static_cast<float>(vp.Y) + pixel_offset;
+    viewport.Width = static_cast<float>(vp.Width);
+    viewport.Height = static_cast<float>(vp.Height);
+    viewport.MinDepth = vp.MinZ;
+    viewport.MaxDepth = vp.MaxZ;
+  }
+
+  if (!m_Bound.m_bViewportValid ||
+      memcmp(&m_Bound.m_Viewport, &viewport, sizeof(viewport))) {
+    context->RSSetViewports(1, &viewport);
+    m_Bound.m_Viewport = viewport;
+    m_Bound.m_bViewportValid = true;
+  }
+
+  if (m_DynamicState.m_bScissorEnable) {
+    D3D11_RECT rect;
+    rect.left = m_DynamicState.m_ScissorRect.left;
+    rect.top = m_DynamicState.m_ScissorRect.top;
+    rect.right = m_DynamicState.m_ScissorRect.right;
+    rect.bottom = m_DynamicState.m_ScissorRect.bottom;
+
+    if (!m_Bound.m_bScissorValid ||
+        memcmp(&m_Bound.m_ScissorRect, &rect, sizeof(rect))) {
+      context->RSSetScissorRects(1, &rect);
+      m_Bound.m_ScissorRect = rect;
+      m_Bound.m_bScissorValid = true;
+    }
+  }
+}
+
+void CShaderAPIDx11::CommitConstants(const ShadowState_t &shadow) {
+  auto context = g_pShaderDeviceDx11->Context();
+
+  // Alpha test, see FinalOutput in common_ps_fxc.h.
+  float alpha_test[4];
+  if (shadow.m_AlphaTestEnable) {
+    alpha_test[0] = shadow.m_AlphaRef / 255.0f;
+    float less = 0, equal = 0, greater = 0;
+    switch (shadow.m_AlphaFunc) {
+      case D3DCMP_NEVER:
+        break;
+      case D3DCMP_LESS:
+        less = 1;
+        break;
+      case D3DCMP_EQUAL:
+        equal = 1;
+        break;
+      case D3DCMP_LESSEQUAL:
+        less = equal = 1;
+        break;
+      case D3DCMP_GREATER:
+        greater = 1;
+        break;
+      case D3DCMP_NOTEQUAL:
+        less = greater = 1;
+        break;
+      case D3DCMP_GREATEREQUAL:
+        greater = equal = 1;
+        break;
+      case D3DCMP_ALWAYS:
+      default:
+        less = equal = greater = 1;
+        break;
+    }
+    alpha_test[1] = less;
+    alpha_test[2] = equal;
+    alpha_test[3] = greater;
+  } else {
+    alpha_test[0] = 0.0f;
+    alpha_test[1] = alpha_test[2] = alpha_test[3] = 1.0f;
+  }
+  if (memcmp(alpha_test, m_AlphaTestParams, sizeof(alpha_test))) {
+    memcpy(m_AlphaTestParams, alpha_test, sizeof(alpha_test));
+    m_bConstantsDirty[kConstantBlockPSAlphaTest] = true;
+  }
+
+  for (int pass = 0; pass < 2; ++pass) {
+    if (m_bConstantsDirty[kConstantBlockVSFloat]) {
+      m_ConstantBuffers.Upload(context, kConstantBlockVSFloat, m_VSFloatConstants,
+                               kVSFloatRegisters);
+      m_bConstantsDirty[kConstantBlockVSFloat] = false;
+    }
+
+    if (m_bConstantsDirty[kConstantBlockVSIntBool]) {
+      // int4 i0..i15, then bool b0..b15 as uint4.
+      alignas(16) int32 data[kVSIntBoolRegisters * 4];
+      memcpy(data, m_VSIntConstants, sizeof(m_VSIntConstants));
+      int32 *bools = data + kMaxBoolIntConstants * 4;
+      for (int i = 0; i < kMaxBoolIntConstants; ++i) {
+        bools[i * 4 + 0] = m_VSBoolConstants[i] ? 1 : 0;
+        bools[i * 4 + 1] = bools[i * 4 + 2] = bools[i * 4 + 3] = 0;
+      }
+      m_ConstantBuffers.Upload(context, kConstantBlockVSIntBool, data,
+                               kVSIntBoolRegisters);
+      m_bConstantsDirty[kConstantBlockVSIntBool] = false;
+    }
+
+    if (m_bConstantsDirty[kConstantBlockPSFloat]) {
+      m_ConstantBuffers.Upload(context, kConstantBlockPSFloat, m_PSFloatConstants,
+                               kPSFloatRegisters);
+      m_bConstantsDirty[kConstantBlockPSFloat] = false;
+    }
+
+    if (m_bConstantsDirty[kConstantBlockPSAlphaTest]) {
+      m_ConstantBuffers.Upload(context, kConstantBlockPSAlphaTest,
+                               m_AlphaTestParams, kPSAlphaTestRegisters);
+      m_bConstantsDirty[kConstantBlockPSAlphaTest] = false;
+    }
+
+    // Ring buffer wrapped: blocks uploaded before the wrap point to discarded
+    // data, upload everything again (once, the ring is empty now).
+    if (!m_ConstantBuffers.ConsumeWrapped() || pass == 1) break;
+    for (auto &d : m_bConstantsDirty) d = true;
+  }
+}
+
+void CShaderAPIDx11::CommitVertexStreams() {
+  auto context = g_pShaderDeviceDx11->Context();
+
+  // Zero stream for shader inputs the vertex format doesn't have.
+  m_Streams[kInputSlotZero].m_pBuffer = m_pZeroVertexBuffer;
+  m_Streams[kInputSlotZero].m_nOffset = 0;
+  m_Streams[kInputSlotZero].m_nStride = 0;
+
+  for (UINT i = 0; i < ARRAYSIZE(m_Streams); ++i) {
+    const StreamState_t &want = m_Streams[i];
+    StreamState_t &bound = m_Bound.m_Streams[i];
+    if (want.m_pBuffer != bound.m_pBuffer || want.m_nOffset != bound.m_nOffset ||
+        want.m_nStride != bound.m_nStride) {
+      context->IASetVertexBuffers(i, 1, &want.m_pBuffer, &want.m_nStride,
+                                  &want.m_nOffset);
+      bound = want;
+    }
+  }
+
+  if (m_Bound.m_pIndexBuffer != m_pIndexBuffer ||
+      m_Bound.m_IndexFormat != m_IndexFormat) {
+    context->IASetIndexBuffer(m_pIndexBuffer, m_IndexFormat, 0);
+    m_Bound.m_pIndexBuffer = m_pIndexBuffer;
+    m_Bound.m_IndexFormat = m_IndexFormat;
+  }
+}
+
+//-----------------------------------------------------------------------------
+// Viewports, scissor
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::SetViewports(int nCount,
+                                  const ShaderViewport_t *pViewports) {
+  Assert(nCount == 1 && pViewports[0].m_nVersion == SHADER_VIEWPORT_VERSION);
+  if (nCount != 1) return;
+
+  LOCK_SHADERAPI();
+
+  D3DVIEWPORT9 viewport;
+  viewport.X = pViewports[0].m_nTopLeftX;
+  viewport.Y = pViewports[0].m_nTopLeftY;
+  viewport.Width = pViewports[0].m_nWidth;
+  viewport.Height = pViewports[0].m_nHeight;
+  viewport.MinZ = pViewports[0].m_flMinZ;
+  viewport.MaxZ = pViewports[0].m_flMaxZ;
+
+  // Clamp the viewport to the current render target...
+  if (!m_UsingTextureRenderTarget) {
+    // Clamp to both the back buffer and the window, if it is resizing
+    int nMaxWidth = 0, nMaxHeight = 0;
+    GetBackBufferDimensions(nMaxWidth, nMaxHeight);
+
+    if ((viewport.Width > (unsigned int)nMaxWidth) && (nMaxWidth > 0)) {
+      viewport.Width = nMaxWidth;
+    }
+    if ((viewport.Height > (unsigned int)nMaxHeight) && (nMaxHeight > 0)) {
+      viewport.Height = nMaxHeight;
+    }
+  } else {
+    if (viewport.Width > (unsigned int)m_ViewportMaxWidth) {
+      viewport.Width = m_ViewportMaxWidth;
+    }
+    if (viewport.Height > (unsigned int)m_ViewportMaxHeight) {
+      viewport.Height = m_ViewportMaxHeight;
+    }
+  }
+
+  // FIXME: Once we extract buffered primitives out, we can directly fill in
+  // desired state and avoid the memcmp and copy
+  if (memcmp(&m_DynamicState.m_Viewport, &viewport, sizeof(D3DVIEWPORT9))) {
+    if (!IsDeactivated()) {
+      // State changed... need to flush the dynamic buffer
+      FlushBufferedPrimitives();
+    }
+
+    memcpy(&m_DynamicState.m_Viewport, &viewport, sizeof(D3DVIEWPORT9));
+  }
+}
+
+int CShaderAPIDx11::GetViewports(ShaderViewport_t *pViewports,
+                                 int nMax) const {
+  if (!pViewports || nMax == 0) return 1;
+
+  LOCK_SHADERAPI();
+
+  pViewports[0].m_nTopLeftX = m_DynamicState.m_Viewport.X;
+  pViewports[0].m_nTopLeftY = m_DynamicState.m_Viewport.Y;
+  pViewports[0].m_nWidth = m_DynamicState.m_Viewport.Width;
+  pViewports[0].m_nHeight = m_DynamicState.m_Viewport.Height;
+  pViewports[0].m_flMinZ = m_DynamicState.m_Viewport.MinZ;
+  pViewports[0].m_flMaxZ = m_DynamicState.m_Viewport.MaxZ;
+  return 1;
+}
+
+void CShaderAPIDx11::SetScissorRect(const int nLeft, const int nTop,
+                                    const int nRight, const int nBottom,
+                                    const bool bEnableScissor) {
+  Assert((nLeft <= nRight) && (nTop <= nBottom));
+
+  RECT newScissorRect;
+  newScissorRect.left = nLeft;
+  newScissorRect.top = nTop;
+  newScissorRect.right = nRight;
+  newScissorRect.bottom = nBottom;
+
+  if (!m_bResettingRenderState) {
+    const bool bEnableChanged =
+        m_DynamicState.m_bScissorEnable != bEnableScissor;
+    const bool bRectChanged =
+        memcmp(&newScissorRect, &m_DynamicState.m_ScissorRect, sizeof(RECT)) !=
+        0;
+
+    if (!bEnableChanged && !bRectChanged) return;
+  }
+
+  if (!IsDeactivated()) {
+    // Flush buffered primitives before changing the scissor rect.
+    FlushBufferedPrimitives();
+  }
+
+  m_DynamicState.m_bScissorEnable = bEnableScissor;
+  memcpy(&m_DynamicState.m_ScissorRect, &newScissorRect, sizeof(RECT));
+}
+
+//-----------------------------------------------------------------------------
+// Stencil
+//-----------------------------------------------------------------------------
+#define SET_STENCIL_STATE(field, value)       \
+  do {                                        \
+    LOCK_SHADERAPI();                         \
+    if (m_DynamicState.m_Stencil.field != (value)) { \
+      FlushBufferedPrimitives();              \
+      m_DynamicState.m_Stencil.field = (value); \
+    }                                         \
+  } while (false)
+
+void CShaderAPIDx11::SetStencilEnable(bool onoff) {
+  SET_STENCIL_STATE(m_bEnable, onoff);
+}
+
+void CShaderAPIDx11::SetStencilFailOperation(StencilOperation_t op) {
+  SET_STENCIL_STATE(m_FailOp, static_cast<D3DSTENCILOP>(op));
+}
+
+void CShaderAPIDx11::SetStencilZFailOperation(StencilOperation_t op) {
+  SET_STENCIL_STATE(m_ZFailOp, static_cast<D3DSTENCILOP>(op));
+}
+
+void CShaderAPIDx11::SetStencilPassOperation(StencilOperation_t op) {
+  SET_STENCIL_STATE(m_PassOp, static_cast<D3DSTENCILOP>(op));
+}
+
+void CShaderAPIDx11::SetStencilCompareFunction(
+    StencilComparisonFunction_t cmpfn) {
+  SET_STENCIL_STATE(m_CompareFunc, static_cast<D3DCMPFUNC>(cmpfn));
+}
+
+void CShaderAPIDx11::SetStencilReferenceValue(int ref) {
+  SET_STENCIL_STATE(m_nReferenceValue, ref);
+}
+
+void CShaderAPIDx11::SetStencilTestMask(uint32 msk) {
+  SET_STENCIL_STATE(m_nTestMask, msk);
+}
+
+void CShaderAPIDx11::SetStencilWriteMask(uint32 msk) {
+  SET_STENCIL_STATE(m_nWriteMask, msk);
+}
+
+#undef SET_STENCIL_STATE
+
+//-----------------------------------------------------------------------------
+// Occlusion queries
+//-----------------------------------------------------------------------------
+ShaderAPIOcclusionQuery_t CShaderAPIDx11::CreateOcclusionQueryObject() {
+  if (IsDeactivated()) return INVALID_SHADERAPI_OCCLUSION_QUERY_HANDLE;
+
+  D3D11_QUERY_DESC desc{};
+  desc.Query = D3D11_QUERY_OCCLUSION;
+
+  win::com::com_ptr<ID3D11Query> query;
+  const HRESULT hr{g_pShaderDeviceDx11->Device()->CreateQuery(&desc, &query)};
+  if (FAILED(hr)) {
+    Warning(__FUNCTION__ ": ID3D11Device::CreateQuery failed w/e %s.\n",
+            win::com::com_error_category().message(hr).c_str());
+    return INVALID_SHADERAPI_OCCLUSION_QUERY_HANDLE;
+  }
+
+  m_OcclusionQueries.AddToTail(query);
+  return reinterpret_cast<ShaderAPIOcclusionQuery_t>(query.GetInterfacePtr());
+}
+
+void CShaderAPIDx11::DestroyOcclusionQueryObject(
+    ShaderAPIOcclusionQuery_t handle) {
+  auto *query = reinterpret_cast<ID3D11Query *>(handle);
+  for (int i = 0; i < m_OcclusionQueries.Count(); ++i) {
+    if (m_OcclusionQueries[i].GetInterfacePtr() == query) {
+      SafeRelease(m_OcclusionQueries[i]);
+      m_OcclusionQueries.FastRemove(i);
+      return;
+    }
+  }
+}
+
+void CShaderAPIDx11::BeginOcclusionQueryDrawing(
+    ShaderAPIOcclusionQuery_t handle) {
+  if (IsDeactivated() || handle == INVALID_SHADERAPI_OCCLUSION_QUERY_HANDLE)
+    return;
+
+  FlushBufferedPrimitives();
+  g_pShaderDeviceDx11->Context()->Begin(
+      reinterpret_cast<ID3D11Query *>(handle));
+}
+
+void CShaderAPIDx11::EndOcclusionQueryDrawing(ShaderAPIOcclusionQuery_t handle) {
+  if (IsDeactivated() || handle == INVALID_SHADERAPI_OCCLUSION_QUERY_HANDLE)
+    return;
+
+  FlushBufferedPrimitives();
+  g_pShaderDeviceDx11->Context()->End(
+      reinterpret_cast<ID3D11Query *>(handle));
+}
+
+int CShaderAPIDx11::OcclusionQuery_GetNumPixelsRendered(
+    ShaderAPIOcclusionQuery_t handle, bool bFlush) {
+  LOCK_SHADERAPI();
+
+  if (IsDeactivated() || handle == INVALID_SHADERAPI_OCCLUSION_QUERY_HANDLE)
+    return OCCLUSION_QUERY_RESULT_ERROR;
+
+  UINT64 pixels = 0;
+  const HRESULT hr{g_pShaderDeviceDx11->Context()->GetData(
+      reinterpret_cast<ID3D11Query *>(handle), &pixels, sizeof(pixels),
+      bFlush ? 0 : D3D11_ASYNC_GETDATA_DONOTFLUSH)};
+  if (hr == S_FALSE) return OCCLUSION_QUERY_RESULT_PENDING;
+  if (FAILED(hr)) return OCCLUSION_QUERY_RESULT_ERROR;
+
+  return static_cast<int>(min(pixels, static_cast<UINT64>(INT_MAX)));
+}
+
+void CShaderAPIDx11::ForceDepthFuncEquals( bool bEnable )
+{
+	LOCK_SHADERAPI();
+	if ( !IsDeactivated() )
+	{
+		m_TransitionTable.ForceDepthFuncEquals( bEnable );
+	}
+}
+
+void CShaderAPIDx11::OverrideDepthEnable( bool bEnable, bool bDepthEnable )
+{
+	LOCK_SHADERAPI();
+	if ( !IsDeactivated() )
+	{
+		m_TransitionTable.OverrideDepthEnable( bEnable, bDepthEnable );
+	}
+}
+
+void CShaderAPIDx11::OverrideAlphaWriteEnable( bool bOverrideEnable, bool bAlphaWriteEnable )
+{
+	LOCK_SHADERAPI();
+	if ( !IsDeactivated() )
+	{
+		m_TransitionTable.OverrideAlphaWriteEnable( bOverrideEnable, bAlphaWriteEnable );
+	}
+}
+
+void CShaderAPIDx11::OverrideColorWriteEnable( bool bOverrideEnable, bool bColorWriteEnable )
+{
+	LOCK_SHADERAPI();
+	if ( !IsDeactivated() )
+	{
+		m_TransitionTable.OverrideColorWriteEnable( bOverrideEnable, bColorWriteEnable );
+	}
+}
+
+void CShaderAPIDx11::SetRasterState( const ShaderRasterState_t& state )
+{
+	// FIXME: Implement!
+}
+
+//-----------------------------------------------------------------------------
+// Returns the current cull mode of the current material (for selection mode only)
+//-----------------------------------------------------------------------------
+D3DCULL CShaderAPIDx11::GetCullMode() const
+{
+	Assert( m_pMaterial );
+	if ( m_pMaterial->GetMaterialVarFlag( MATERIAL_VAR_NOCULL ) )
+		return D3DCULL_NONE;
+	return m_DynamicState.m_DesiredCullMode;
+}
+
+int CShaderAPIDx11::CompareSnapshots( StateSnapshot_t snapshot0, StateSnapshot_t snapshot1 )
+{
+	LOCK_SHADERAPI();
+	// dimhotepus: Comment unused shadows.
+	//const ShadowState_t &shadow0 = m_TransitionTable.GetSnapshot(snapshot0);
+	//const ShadowState_t &shadow1 = m_TransitionTable.GetSnapshot(snapshot1);
+	const ShadowShaderState_t &shader0 = m_TransitionTable.GetSnapshotShader(snapshot0);
+	const ShadowShaderState_t &shader1 = m_TransitionTable.GetSnapshotShader(snapshot1);
+
+	int dVertex = shader0.m_VertexShader - shader1.m_VertexShader;
+	if ( dVertex )
+		return dVertex;
+	int dVCombo = shader0.m_nStaticVshIndex - shader1.m_nStaticVshIndex;
+	if ( dVCombo)
+		return dVCombo;
+
+	int dPixel = shader0.m_PixelShader - shader1.m_PixelShader;
+	if ( dPixel )
+		return dPixel;
+	int dPCombo = shader0.m_nStaticPshIndex - shader1.m_nStaticPshIndex;
+	if ( dPCombo)
+		return dPCombo;
+
+	return snapshot0 - snapshot1;
+}
+
+//-----------------------------------------------------------------------------
+// Gets the vertex format for a particular snapshot id
+//-----------------------------------------------------------------------------
+VertexFormat_t CShaderAPIDx11::ComputeVertexUsage( int num, StateSnapshot_t* pIds ) const
+{
+	LOCK_SHADERAPI();
+	if (num == 0)
+		return 0;
+
+	// We don't have to all sorts of crazy stuff if there's only one snapshot
+	if ( num == 1 )
+	{
+		const ShadowShaderState_t& state = m_TransitionTable.GetSnapshotShader( pIds[0] );
+		return state.m_VertexUsage;
+	}
+
+	Assert( pIds );
+
+	// Aggregating vertex formats is a little tricky;
+	// For example, what do we do when two passes want user data? 
+	// Can we assume they are the same? For now, I'm going to
+	// just print a warning in debug.
+
+	VertexCompressionType_t compression = VERTEX_COMPRESSION_INVALID;
+	int userDataSize = 0;
+	int numBones = 0;
+	int texCoordSize[VERTEX_MAX_TEXTURE_COORDINATES] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	int flags = 0;
+
+	for (int i = num; --i >= 0; )
+	{
+		const ShadowShaderState_t& state = m_TransitionTable.GetSnapshotShader( pIds[i] );
+		VertexFormat_t fmt = state.m_VertexUsage;
+		flags |= VertexFlags(fmt);
+
+		VertexCompressionType_t newCompression = CompressionType( fmt );
+		if ( ( compression != newCompression ) && ( compression != VERTEX_COMPRESSION_INVALID ) )
+		{
+			Warning("Encountered a material with two passes that specify different vertex compression types!\n");
+			compression = VERTEX_COMPRESSION_NONE; // Be safe, disable compression
+		}
+
+		int newNumBones = NumBoneWeights(fmt);
+		if ((numBones != newNumBones) && (newNumBones != 0))
+		{
+			if (numBones != 0)
+			{
+				Warning("Encountered a material with two passes that use different numbers of bones!\n");
+			}
+			numBones = newNumBones;
+		}
+
+		int newUserSize = UserDataSize(fmt);
+		if ((userDataSize != newUserSize) && (newUserSize != 0))
+		{
+			if (userDataSize != 0)
+			{
+				Warning("Encountered a material with two passes that use different user data sizes!\n");
+			}
+			userDataSize = newUserSize;
+		}
+
+		for ( int j = 0; j < VERTEX_MAX_TEXTURE_COORDINATES; ++j )
+		{
+			int newSize = TexCoordSize( (TextureStage_t)j, fmt );
+			if ( ( texCoordSize[j] != newSize ) && ( newSize != 0 ) )
+			{
+				if ( texCoordSize[j] != 0 ) 
+				{
+					Warning("Encountered a material with two passes that use different texture coord sizes!\n");
+				}
+				if ( texCoordSize[j] < newSize )
+				{
+					texCoordSize[j] = newSize;
+				}
+			}
+		}
+	}
+
+	return MeshMgr()->ComputeVertexFormat( flags, VERTEX_MAX_TEXTURE_COORDINATES, 
+		texCoordSize, numBones, userDataSize );
+}
+
+VertexFormat_t CShaderAPIDx11::ComputeVertexFormat( int num, StateSnapshot_t* pIds ) const
+{
+	LOCK_SHADERAPI();
+	VertexFormat_t fmt = ComputeVertexUsage( num, pIds );
+	return fmt;
+}
+
+//-----------------------------------------------------------------------------
+// What fields in the morph do we actually use?
+//-----------------------------------------------------------------------------
+MorphFormat_t CShaderAPIDx11::ComputeMorphFormat( int numSnapshots, StateSnapshot_t* pIds ) const
+{
+	LOCK_SHADERAPI();
+	MorphFormat_t format = 0;
+	for ( int i = 0; i < numSnapshots; ++i )
+	{
+		MorphFormat_t fmt = m_TransitionTable.GetSnapshotShader( pIds[i] ).m_MorphUsage;
+		format |= VertexFlags(fmt);
+	}
+	return format;
+}
+
+//-----------------------------------------------------------------------------
+// Cull mode..
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::SetCullModeState( bool bEnable, D3DCULL nDesiredCullMode )
+{ 
+	D3DCULL nCullMode = bEnable ? nDesiredCullMode : D3DCULL_NONE;
+	if ( nCullMode != m_DynamicState.m_CullMode )
+	{
+		SetRenderState( D3DRS_CULLMODE, nCullMode );
+		m_DynamicState.m_CullMode = nCullMode;
+	}
+}
+
+void CShaderAPIDx11::ApplyCullEnable( bool bEnable )
+{
+	m_DynamicState.m_bCullEnabled = bEnable;
+	SetCullModeState( m_DynamicState.m_bCullEnabled, m_DynamicState.m_DesiredCullMode );
+}
+
+void CShaderAPIDx11::CullMode( MaterialCullMode_t nCullMode )
+{
+	LOCK_SHADERAPI();
+	D3DCULL nNewCullMode;
+	switch( nCullMode )
+	{
+	case MATERIAL_CULLMODE_CCW:
+		// Culls backfacing polys (normal)
+		nNewCullMode = D3DCULL_CCW;
+		break;
+
+	case MATERIAL_CULLMODE_CW:
+		// Culls frontfacing polys
+		nNewCullMode = D3DCULL_CW;
+		break;
+
+	default:
+		Warning( "CullMode: invalid cullMode\n" );
+		return;
+	}
+
+	if (m_DynamicState.m_DesiredCullMode != nNewCullMode)
+	{
+		FlushBufferedPrimitives();
+		m_DynamicState.m_DesiredCullMode = nNewCullMode;
+		SetCullModeState( m_DynamicState.m_bCullEnabled, m_DynamicState.m_DesiredCullMode );
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Vertex blending
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::SetVertexBlendState( int numBones )
+{
+	if (numBones < 0)
+	{
+		numBones = m_DynamicState.m_NumBones;
+	}
+
+	// For fixed-function, the number of weights is actually one less than
+	// the number of bones
+	if (numBones > 0)
+		--numBones;
+
+	bool normalizeNormals = true;
+	D3DVERTEXBLENDFLAGS vertexBlend;
+	switch(numBones)
+	{
+	case 0:
+		vertexBlend = D3DVBF_DISABLE;
+		normalizeNormals = false;
+		break;
+
+	case 1:
+		vertexBlend = D3DVBF_1WEIGHTS;
+		break;
+
+	case 2:
+		vertexBlend = D3DVBF_2WEIGHTS;
+		break;
+
+	case 3:
+		vertexBlend = D3DVBF_3WEIGHTS;
+		break;
+
+	default:
+		vertexBlend = D3DVBF_DISABLE;
+		Assert(0);
+		break;
+	}
+
+	if (m_DynamicState.m_VertexBlend != vertexBlend)
+	{
+		m_DynamicState.m_VertexBlend  = vertexBlend;
+		SetRenderState( D3DRS_VERTEXBLEND, vertexBlend );
+	}
+
+	// Activate normalize normals when skinning is on
+	if (m_DynamicState.m_NormalizeNormals != normalizeNormals)
+	{
+		m_DynamicState.m_NormalizeNormals  = normalizeNormals;
+		SetRenderState( D3DRS_NORMALIZENORMALS, normalizeNormals );
+	}
+}
+
+void CShaderAPIDx11::EnabledSRGBWrite( bool bEnabled )
+{
+	m_DynamicState.m_bSRGBWritesEnabled = bEnabled;
+
+	if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
+	{
+		UpdatePixelFogColorConstant();
+
+		if ( bEnabled && g_pHardwareConfig->NeedsShaderSRGBConversion() )
+			BindTexture( SHADER_SAMPLER15, m_hLinearToGammaTableTexture );
+		else
+			BindTexture( SHADER_SAMPLER15, m_hLinearToGammaTableIdentityTexture );
+	}
+}
+
+void CShaderAPIDx11::ApplyAlphaToCoverage( bool bEnable )
+{
+	if ( mat_alphacoverage.GetBool() )
+	{
+		if ( bEnable )
+			EnableAlphaToCoverage();
+		else
+			DisableAlphaToCoverage();
+	}
+	else
+	{
+		DisableAlphaToCoverage();
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Returns true if the state snapshot is translucent
+//-----------------------------------------------------------------------------
+bool CShaderAPIDx11::IsTranslucent( StateSnapshot_t id ) const
+{
+	LOCK_SHADERAPI();
+	return m_TransitionTable.GetSnapshot(id).m_AlphaBlendEnable;
+}
+
+//-----------------------------------------------------------------------------
+// Returns true if the state snapshot is alpha tested
+//-----------------------------------------------------------------------------
+bool CShaderAPIDx11::IsAlphaTested( StateSnapshot_t id ) const
+{
+	LOCK_SHADERAPI();
+	return m_TransitionTable.GetSnapshot(id).m_AlphaTestEnable;
+}
+
+//-----------------------------------------------------------------------------
+// Gets at the shadow state for a particular state snapshot
+//-----------------------------------------------------------------------------
+bool CShaderAPIDx11::IsDepthWriteEnabled( StateSnapshot_t id ) const
+{
+	LOCK_SHADERAPI();
+	return m_TransitionTable.GetSnapshot(id).m_ZWriteEnable;
+}
+
+//-----------------------------------------------------------------------------
+// Returns true if the state snapshot uses shaders
+//-----------------------------------------------------------------------------
+bool CShaderAPIDx11::UsesVertexAndPixelShaders( StateSnapshot_t id ) const
+{
+	LOCK_SHADERAPI();
+	return m_TransitionTable.GetSnapshotShader(id).m_VertexShader != INVALID_SHADER;
+}
+
+//-----------------------------------------------------------------------------
+// Takes a snapshot
+//-----------------------------------------------------------------------------
+StateSnapshot_t CShaderAPIDx11::TakeSnapshot( )
+{
+	LOCK_SHADERAPI();
+
+	return m_TransitionTable.TakeSnapshot();
+}
+
+//-----------------------------------------------------------------------------
+// Used to clear the transition table when we know it's become invalid.
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::ClearSnapshots()
+{
+	LOCK_SHADERAPI();
+	FlushBufferedPrimitives();
+	m_TransitionTable.Reset();
+	InitRenderState();
+}
+
+//-----------------------------------------------------------------------------
+// Selection mode methods
+//-----------------------------------------------------------------------------
+int CShaderAPIDx11::SelectionMode( bool selectionMode )
+{
+	LOCK_SHADERAPI();
+	int numHits = m_NumHits;
+	if (m_InSelectionMode)
+	{
+		WriteHitRecord();
+	}
+	m_InSelectionMode = selectionMode;
+	m_pCurrSelectionRecord = m_pSelectionBuffer;
+	m_NumHits = 0;
+	return numHits;
+}
+
+bool CShaderAPIDx11::IsInSelectionMode() const
+{
+	return m_InSelectionMode;
+}
+
+void CShaderAPIDx11::SelectionBuffer( unsigned int* pBuffer, int size )
+{
+	LOCK_SHADERAPI();
+	Assert( !m_InSelectionMode );
+	Assert( pBuffer && size );
+	m_pSelectionBufferEnd = pBuffer + size;
+	m_pSelectionBuffer = pBuffer;
+	m_pCurrSelectionRecord = pBuffer;
+}
+
+void CShaderAPIDx11::ClearSelectionNames( )
+{
+	LOCK_SHADERAPI();
+	if (m_InSelectionMode)
+	{
+		WriteHitRecord();
+	}
+	m_SelectionNames.Clear();
+}
+
+void CShaderAPIDx11::LoadSelectionName( int name )
+{
+	LOCK_SHADERAPI();
+	if (m_InSelectionMode)
+	{
+		WriteHitRecord();
+		Assert( m_SelectionNames.Count() > 0 );
+		m_SelectionNames.Top() = name;
+	}
+}
+
+void CShaderAPIDx11::PushSelectionName( int name )
+{
+	LOCK_SHADERAPI();
+	if (m_InSelectionMode)
+	{
+		WriteHitRecord();
+		m_SelectionNames.Push(name);
+	}
+}
+
+void CShaderAPIDx11::PopSelectionName()
+{
+	LOCK_SHADERAPI();
+	if (m_InSelectionMode)
+	{
+		WriteHitRecord();
+		m_SelectionNames.Pop();
+	}
+}
+
+void CShaderAPIDx11::WriteHitRecord( )
+{
+	FlushBufferedPrimitives();
+
+	if (m_SelectionNames.Count() && (m_SelectionMinZ != FLT_MAX))
+	{
+		Assert( m_pCurrSelectionRecord + m_SelectionNames.Count() + 3 <	m_pSelectionBufferEnd );
+		*m_pCurrSelectionRecord++ = m_SelectionNames.Count();
+		// NOTE: because of rounding, "(uint32)(float)UINT32_MAX" yields zero(!), hence the use of doubles.
+		// [ ALSO: As of Nov 2011, VS2010 exhibits a debug build code-gen bug if we cast the result to int32 instead of uint32 ]
+	    *m_pCurrSelectionRecord++ = (uint32)( 0.5 + m_SelectionMinZ*(double)((uint32)~0) );
+	    *m_pCurrSelectionRecord++ = (uint32)( 0.5 + m_SelectionMaxZ*(double)((uint32)~0) );
+		for (intp i = 0; i < m_SelectionNames.Count(); ++i)
+		{
+			*m_pCurrSelectionRecord++ = m_SelectionNames[i];
+		}
+
+		++m_NumHits;
+	}
+
+	m_SelectionMinZ = FLT_MAX;
+	m_SelectionMaxZ = FLT_MIN;
+}
+
+// We hit somefin in selection mode
+void CShaderAPIDx11::RegisterSelectionHit( float minz, float maxz )
+{
+	if (minz < 0)
+		minz = 0;
+	if (maxz > 1)
+		maxz = 1;
+	if (m_SelectionMinZ > minz)
+		m_SelectionMinZ = minz;
+	if (m_SelectionMaxZ < maxz)
+		m_SelectionMaxZ = maxz;
+}
+
+void CShaderAPIDx11::SetFlashlightState( const FlashlightState_t &state, const VMatrix &worldToTexture )
+{
+	LOCK_SHADERAPI();
+	SetFlashlightStateEx( state, worldToTexture, NULL );
+}
+
+void CShaderAPIDx11::SetFlashlightStateEx( const FlashlightState_t &state, const VMatrix &worldToTexture, ITexture *pFlashlightDepthTexture )
+{
+	LOCK_SHADERAPI();
+	// fixme: do a test here.
+	FlushBufferedPrimitives();
+	m_FlashlightState = state;
+	m_FlashlightWorldToTexture = worldToTexture;
+	m_pFlashlightDepthTexture = pFlashlightDepthTexture;
+
+	if ( !g_pHardwareConfig->SupportsPixelShaders_2_b() )
+	{
+		m_FlashlightState.m_bEnableShadows = false;
+		m_pFlashlightDepthTexture = NULL;
+	}
+}
+
+const FlashlightState_t &CShaderAPIDx11::GetFlashlightState( VMatrix &worldToTexture ) const
+{
+	worldToTexture = m_FlashlightWorldToTexture;
+	return m_FlashlightState;
+}
+
+const FlashlightState_t &CShaderAPIDx11::GetFlashlightStateEx( VMatrix &worldToTexture, ITexture **ppFlashlightDepthTexture ) const
+{
+	worldToTexture = m_FlashlightWorldToTexture;
+	*ppFlashlightDepthTexture = m_pFlashlightDepthTexture;
+	return m_FlashlightState;
+}
+
+//-----------------------------------------------------------------------------
+// Use this to get the mesh builder that allows us to modify vertex data
+//-----------------------------------------------------------------------------
+CMeshBuilder* CShaderAPIDx11::GetVertexModifyBuilder()
+{
+	return &m_ModifyBuilder;
+}
+
+bool CShaderAPIDx11::InFlashlightMode() const
+{
+	return ShaderUtil()->InFlashlightMode();
+}
+
+bool CShaderAPIDx11::InEditorMode() const
+{
+	return ShaderUtil()->InEditorMode();
+}
+
+//-----------------------------------------------------------------------------
+// Gets the bound morph's vertex format; returns 0 if no morph is bound
+//-----------------------------------------------------------------------------
+MorphFormat_t CShaderAPIDx11::GetBoundMorphFormat()
+{
+	return ShaderUtil()->GetBoundMorphFormat();
+}
+
+//-----------------------------------------------------------------------------
+// returns the current time in seconds...
+//-----------------------------------------------------------------------------
+double CShaderAPIDx11::CurrentTime() const
+{
+	// FIXME: Return game time instead of real time!
+	// Or eliminate this altogether and put it into a material var
+	// (this is used by vertex modifiers in shader code at the moment)
+	return Plat_FloatTime();
+}
+
+//-----------------------------------------------------------------------------
+// Some methods chaining vertex + pixel shaders through to the shader manager
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::SetVertexShaderIndex( int vshIndex )
+{
+	g_pShaderManagerDx11->SetVertexShaderIndex( vshIndex );
+}
+
+void CShaderAPIDx11::SetPixelShaderIndex( int pshIndex )
+{
+	g_pShaderManagerDx11->SetPixelShaderIndex( pshIndex );
+}
+
+void CShaderAPIDx11::SyncToken( const char *pToken )
+{
+	LOCK_SHADERAPI();
+}
+
+//-----------------------------------------------------------------------------
+// Deals with vertex buffers
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::DestroyVertexBuffers( bool bExitingLevel )
+{
+	LOCK_SHADERAPI();
+	MeshMgr()->DestroyVertexBuffers( );
+	// After a map is shut down, we switch to using smaller dynamic VBs
+	// (VGUI shouldn't need much), so that we have more memory free during map loading
+	m_nDynamicVBSize = bExitingLevel ? DYNAMIC_VERTEX_BUFFER_MEMORY_SMALL : DYNAMIC_VERTEX_BUFFER_MEMORY;
+}
+
+int CShaderAPIDx11::GetCurrentDynamicVBSize( void )
+{
+	return m_nDynamicVBSize;
+}
+
+void CShaderAPIDx11::SetStandardTextureHandle( StandardTextureId_t nId, ShaderAPITextureHandle_t nHandle )
+{
+	Assert( nId < ssize( m_StdTextureHandles ) );
+	m_StdTextureHandles[nId] = nHandle;
+}
+
+void CShaderAPIDx11::ClearStdTextureHandles( void )
+{
+	for( auto &&h : m_StdTextureHandles )
+		h = INVALID_SHADERAPI_TEXTURE_HANDLE;
+}
+
+// Get the currently bound material
+IMaterialInternal* CShaderAPIDx11::GetBoundMaterial()
+{
+	return m_pMaterial;
+}
+
+//-----------------------------------------------------------------------------
+// Gets the lightmap dimensions
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::GetLightmapDimensions( int *w, int *h )
+{
+	ShaderUtil()->GetLightmapDimensions( w, h );
+}
+
+void CShaderAPIDx11::GetStandardTextureDimensions( int *pWidth, int *pHeight, StandardTextureId_t id )
+{
+	ShaderUtil()->GetStandardTextureDimensions( pWidth, pHeight, id );
+}
+
+//-----------------------------------------------------------------------------
+// Binds a standard texture
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::BindStandardTexture( Sampler_t sampler, StandardTextureId_t id )
+{
+	if ( m_StdTextureHandles[id] != INVALID_SHADERAPI_TEXTURE_HANDLE )
+	{
+		BindTexture( sampler, m_StdTextureHandles[id] );
+	}
+	else
+	{
+		ShaderUtil()->BindStandardTexture( sampler, id );
+	}
+}
+
+void CShaderAPIDx11::BindStandardVertexTexture( VertexTextureSampler_t sampler, StandardTextureId_t id )
+{
+	ShaderUtil()->BindStandardVertexTexture( sampler, id );
+}
+
+//-----------------------------------------------------------------------------
+// Returns the number of vertices we can render using the dynamic mesh
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::GetMaxToRender( IMesh *pMesh, bool bMaxUntilFlush, int *pMaxVerts, int *pMaxIndices )
+{
+	LOCK_SHADERAPI();
+	MeshMgr()->GetMaxToRender( pMesh, bMaxUntilFlush, pMaxVerts, pMaxIndices );
+}
+
+int CShaderAPIDx11::GetMaxVerticesToRender( IMaterial *pMaterial )
+{
+	pMaterial = ((IMaterialInternal *)pMaterial)->GetRealTimeVersion(); //always work with the realtime version internally
+
+	LOCK_SHADERAPI();
+	return MeshMgr()->GetMaxVerticesToRender( pMaterial );
+}
+
+int CShaderAPIDx11::GetMaxIndicesToRender( )
+{
+	LOCK_SHADERAPI();
+	return MeshMgr()->GetMaxIndicesToRender( );
+}
+
+void CShaderAPIDx11::MarkUnusedVertexFields( unsigned int nFlags, int nTexCoordCount, bool *pUnusedTexCoords )
+{
+	LOCK_SHADERAPI();
+	MeshMgr()->MarkUnusedVertexFields( nFlags, nTexCoordCount, pUnusedTexCoords );
+}
+
+IMesh *CShaderAPIDx11::GetFlexMesh()
+{
+	LOCK_SHADERAPI();
+	return MeshMgr()->GetFlexMesh();
+}
+
+//-----------------------------------------------------------------------------
+// Gets the dynamic mesh
+//-----------------------------------------------------------------------------
+IMesh* CShaderAPIDx11::GetDynamicMesh( IMaterial* pMaterial, int nHWSkinBoneCount, bool buffered,
+								IMesh* pVertexOverride, IMesh* pIndexOverride )
+{
+	Assert( (pMaterial == NULL) || ((IMaterialInternal *)pMaterial)->IsRealTimeVersion() );
+
+	LOCK_SHADERAPI();
+	return MeshMgr()->GetDynamicMesh( pMaterial, 0, nHWSkinBoneCount, buffered, pVertexOverride, pIndexOverride );
+}
+
+IMesh* CShaderAPIDx11::GetDynamicMeshEx( IMaterial* pMaterial, VertexFormat_t vertexFormat, int nHWSkinBoneCount, 
+	bool bBuffered, IMesh* pVertexOverride, IMesh* pIndexOverride )
+{
+	Assert( (pMaterial == NULL) || ((IMaterialInternal *)pMaterial)->IsRealTimeVersion() );
+
+	LOCK_SHADERAPI();
+	return MeshMgr()->GetDynamicMesh( pMaterial, vertexFormat, nHWSkinBoneCount, bBuffered, pVertexOverride, pIndexOverride );
+}
+
+//-----------------------------------------------------------------------------
+// Discards the vertex buffers
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::DiscardVertexBuffers()
+{
+	MeshMgr()->DiscardVertexBuffers();
+}
+
+//-----------------------------------------------------------------------------
+// modifies the vertex data when necessary
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::ModifyVertexData( )
+{
+	// this should be a dead code path
+	Assert( 0 );
+#if 0
+	// We have to modulate the vertex color by the constant color sometimes
+	if (IsModulatingVertexColor())
+	{
+		m_ModifyBuilder.Reset();
+
+		float factor[4];
+		unsigned char* pColor = (unsigned char*)&m_DynamicState.m_ConstantColor;
+		factor[0] = pColor[0] / 255.0f;
+		factor[1] = pColor[1] / 255.0f;
+		factor[2] = pColor[2] / 255.0f;
+		factor[3] = pColor[3] / 255.0f;
+
+		for ( int i = 0; i < m_ModifyBuilder.VertexCount(); ++i )
+		{
+			unsigned int color = m_ModifyBuilder.Color();
+			unsigned char* pVertexColor = (unsigned char*)&color;
+
+			pVertexColor[0] = (unsigned char)((float)pVertexColor[0] * factor[0]);
+			pVertexColor[1] = (unsigned char)((float)pVertexColor[1] * factor[1]);
+			pVertexColor[2] = (unsigned char)((float)pVertexColor[2] * factor[2]);
+			pVertexColor[3] = (unsigned char)((float)pVertexColor[3] * factor[3]);
+			m_ModifyBuilder.Color4ubv( pVertexColor );
+
+			m_ModifyBuilder.AdvanceVertex();
+		}
+	}
+#endif
+}
+
+//-----------------------------------------------------------------------------
+// Binds a particular material to render with
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::Bind( IMaterial* pMaterial )
+{
+	LOCK_SHADERAPI();
+	IMaterialInternal* pMatInt = static_cast<IMaterialInternal*>( pMaterial );
+
+	bool bMaterialChanged;
+	if ( m_pMaterial && pMatInt && m_pMaterial->InMaterialPage() && pMatInt->InMaterialPage() )
+	{
+		bMaterialChanged = ( m_pMaterial->GetMaterialPage() != pMatInt->GetMaterialPage() );
+	}
+	else
+	{
+		bMaterialChanged = ( m_pMaterial != pMatInt ) || ( m_pMaterial && m_pMaterial->InMaterialPage() ) || ( pMatInt && pMatInt->InMaterialPage() );
+	}
+
+	if ( bMaterialChanged )
+	{
+		FlushBufferedPrimitives();
+#ifdef RECORDING
+		IShader *pShader = pMatInt->GetShader();
+		if( pShader && pShader->GetName() )
+		{
+		}
+		else
+		{
+		}
+#endif
+		m_pMaterial = pMatInt;
+
+#if ( defined( PIX_INSTRUMENTATION ) || defined( NVPERFHUD ) )
+		PIXifyName( s_pPIXMaterialName, sizeof( s_pPIXMaterialName ), m_pMaterial->GetName() );
+#endif
+	}
+}
+
+//-----------------------------------------------------------------------------
+// debug logging
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::PrintfVA( char *fmt, va_list vargs )
+{
+#ifdef DX_TO_GL_ABSTRACTION
+	#if GLMDEBUG
+		GLMPrintfVA( fmt, vargs );
+	#endif
+#else
+	AssertMsg( false, "Not implemented in native mode." );
+#endif
+}
+
+void CShaderAPIDx11::Printf( PRINTF_FORMAT_STRING const char *fmt, ... )
+{
+#ifdef DX_TO_GL_ABSTRACTION
+	#if GLMDEBUG
+		va_list	vargs;
+
+		va_start(vargs, fmt);
+
+		GLMPrintfVA( fmt, vargs );
+
+		va_end( vargs );
+	#endif
+#else
+	AssertMsg( false, "Not implemented in native mode." );
+#endif
+}
+
+float CShaderAPIDx11::Knob( char *knobname, float *setvalue )
+{
+#ifdef DX_TO_GL_ABSTRACTION
+	#if GLMDEBUG
+		return GLMKnob( knobname, setvalue );
+	#else
+		return 0.0f;
+	#endif
+#else
+	return 0.0f;
+#endif
+}
+
+void CShaderAPIDx11::ClearVertexAndPixelShaderRefCounts()
+{
+	LOCK_SHADERAPI();
+	g_pShaderManagerDx11->ClearVertexAndPixelShaderRefCounts();
+}
+
+void CShaderAPIDx11::PurgeUnusedVertexAndPixelShaders()
+{
+	LOCK_SHADERAPI();
+	g_pShaderManagerDx11->PurgeUnusedVertexAndPixelShaders();
+}
+
+bool CShaderAPIDx11::UsingSoftwareVertexProcessing() const
+{
+	return g_pHardwareConfig->Caps().m_bSoftwareVertexProcessing;
+}
+
+ITexture *CShaderAPIDx11::GetRenderTargetEx( int nRenderTargetID )
+{
+	return ShaderUtil()->GetRenderTargetEx( nRenderTargetID );
+}
+
+void CShaderAPIDx11::SetShadowDepthBiasFactors( float fShadowSlopeScaleDepthBias, float fShadowDepthBias )
+{
+	m_fShadowSlopeScaleDepthBias = fShadowSlopeScaleDepthBias;
+	m_fShadowDepthBias = fShadowDepthBias;
+}
+
+ImageFormat CShaderAPIDx11::GetShadowDepthTextureFormat( void )
+{
+	return g_pHardwareConfig->Caps().m_ShadowDepthTextureFormat;
+}
+
+ImageFormat CShaderAPIDx11::GetNullTextureFormat( void )
+{
+	return g_pHardwareConfig->Caps().m_NullTextureFormat;
+}
+
+//-----------------------------------------------------------------------------
+// Buffering 2 frames ahead
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::EnableBuffer2FramesAhead( bool bEnable )
+{
+}
+
+//-----------------------------------------------------------------------------
+// Lets the shader know about the full-screen texture so it can 
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::SetFullScreenTextureHandle( ShaderAPITextureHandle_t h )
+{
+	LOCK_SHADERAPI();
+	m_hFullScreenTexture = h;
+}
+
+//-----------------------------------------------------------------------------
+// Lets the shader know about the full-screen texture so it can 
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::SetLinearToGammaConversionTextures( ShaderAPITextureHandle_t hSRGBWriteEnabledTexture, ShaderAPITextureHandle_t hIdentityTexture )
+{
+	LOCK_SHADERAPI();
+
+	m_hLinearToGammaTableTexture = hSRGBWriteEnabledTexture;
+	m_hLinearToGammaTableIdentityTexture = hIdentityTexture;
+}
+
+//-----------------------------------------------------------------------------
+// Sets the default render state
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::SetDefaultState()
+{
+	LOCK_SHADERAPI();
+
+	// NOTE: This used to be in the material system, but I want to avoid all the per pass/batch
+	// virtual function calls.
+	int numTextureStages = g_pHardwareConfig->GetTextureStageCount();
+
+	// FIXME: This is a brutal hack. We only need to load these transforms for fixed-function
+	// hardware. Cap the max here to 4.
+	numTextureStages = min( numTextureStages, 4 );
+	int i;
+	for( i = 0; i < numTextureStages; i++ )
+	{
+		CShaderAPIDx11::DisableTextureTransform( (TextureStage_t)i );
+		CShaderAPIDx11::MatrixMode( (MaterialMatrixMode_t)(MATERIAL_TEXTURE0 + i) );
+		CShaderAPIDx11::LoadIdentity( );
+	}
+	CShaderAPIDx11::MatrixMode( MATERIAL_MODEL );
+
+	CShaderAPIDx11::Color4ub( 255, 255, 255, 255 );
+	CShaderAPIDx11::ShadeMode( SHADER_SMOOTH );
+	CShaderAPIDx11::SetVertexShaderIndex( );
+	CShaderAPIDx11::SetPixelShaderIndex( );
+
+	MeshMgr()->MarkUnusedVertexFields( 0, 0, NULL );
+}
+
+//-----------------------------------------------------------------------------
+// Called when the dx support level has changed
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::DXSupportLevelChanged()
+{
+	// dimhotepus: Direct3D 11 runs at one DX level (114), nothing to change.
+}
+
+//-----------------------------------------------------------------------------
+// FIXME: Remove! Backward compat only
+//-----------------------------------------------------------------------------
+int CShaderAPIDx11::GetActualTextureStageCount() const
+{
+	return g_pHardwareConfig->GetActualTextureStageCount();
+}
+
+int CShaderAPIDx11::GetActualSamplerCount() const
+{
+	return g_pHardwareConfig->GetActualSamplerCount();
+}
+
+//-----------------------------------------------------------------------------
+// Use this to begin and end the frame
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::BeginFrame()
+{
+	LOCK_SHADERAPI();
+
+	if ( m_bResetRenderStateNeeded )
+	{
+		ResetRenderState( false );
+		m_bResetRenderStateNeeded = false;
+	}
+
+
+	++m_CurrentFrame;
+	m_nTextureMemoryUsedLastFrame = 0;
+}
+
+void CShaderAPIDx11::EndFrame()
+{
+	LOCK_SHADERAPI();
+
+	MEMCHECK;
+
+	ExportTextureList();
+}
+
+//-----------------------------------------------------------------------------
+// Flushes buffered primitives
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::FlushBufferedPrimitives( )
+{
+	if ( ShaderUtil() )
+	{
+		if ( !ShaderUtil()->OnFlushBufferedPrimitives() )
+		{
+			return;
+		}
+	}
+	FlushBufferedPrimitivesInternal();
+}
+
+void CShaderAPIDx11::FlushBufferedPrimitivesInternal( )
+{
+	LOCK_SHADERAPI();
+	// This shouldn't happen in the inner rendering loop!
+	Assert( m_pRenderMesh == 0 );
+
+	// NOTE: We've gotta store off the matrix mode because
+	// it'll get reset by the default state application caused by the flush
+	int tempStack = m_CurrStack;
+	D3DTRANSFORMSTATETYPE tempMatrixMode = m_MatrixMode;
+
+	MeshMgr()->Flush();
+
+	m_CurrStack = tempStack;
+	m_MatrixMode = tempMatrixMode;
+}
+
+//-----------------------------------------------------------------------------
+// Can we download textures?
+//-----------------------------------------------------------------------------
+bool CShaderAPIDx11::CanDownloadTextures() const
+{
+	if ( IsDeactivated() )
+		return false;
+
+	return !!g_pShaderDeviceDx11->Device();
+}
+
+//-----------------------------------------------------------------------------
+// Draws the mesh
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::DrawMesh( CMeshBase *pMesh )
+{
+	VPROF("CShaderAPIDx11::DrawMesh");
+	if ( ShaderUtil()->GetConfig().m_bSuppressRendering )
+		return;
+
+#if defined( PIX_INSTRUMENTATION ) || defined( NVPERFHUD )
+	PIXifyName( s_pPIXMaterialName, sizeof( s_pPIXMaterialName ), m_pMaterial->GetName() );
+	BeginPIXEvent( PIX_VALVE_ORANGE, s_pPIXMaterialName );
+#endif
+
+	m_pRenderMesh = pMesh;
+	VertexFormat_t vertexFormat = m_pRenderMesh->GetVertexFormat();
+	SetVertexDecl( vertexFormat, m_pRenderMesh->HasColorMesh(), m_pRenderMesh->HasFlexMesh(), m_pMaterial->IsUsingVertexID() );
+	CommitStateChanges();
+	Assert( m_pRenderMesh && m_pMaterial );
+	m_pMaterial->DrawMesh( CompressionType( vertexFormat ) );
+	m_pRenderMesh = NULL;
+
+#if defined( PIX_INSTRUMENTATION ) || defined( NVPERFHUD )
+	EndPIXEvent();
+#endif
+}
+
+void CShaderAPIDx11::DrawWithVertexAndIndexBuffers( void )
+{
+	VPROF("CShaderAPIDx11::DrawWithVertexAndIndexBuffers");
+	if ( ShaderUtil()->GetConfig().m_bSuppressRendering )
+		return;
+
+#if defined( PIX_INSTRUMENTATION ) || defined( NVPERFHUD )
+	PIXifyName( s_pPIXMaterialName, sizeof( s_pPIXMaterialName ), m_pMaterial->GetName());
+	BeginPIXEvent( PIX_VALVE_ORANGE, s_pPIXMaterialName );
+#endif
+
+//	m_pRenderMesh = pMesh;
+	// FIXME: need to make this deal with multiple streams, etc.
+	VertexFormat_t vertexFormat = MeshMgr()->GetCurrentVertexFormat();
+	SetVertexDecl( vertexFormat, false /*m_pRenderMesh->HasColorMesh()*/, 
+		false /*m_pRenderMesh->HasFlexMesh()*/, false /*m_pRenderMesh->IsUsingMorphData()*/ );
+	CommitStateChanges();
+	if ( m_pMaterial )
+	{
+		m_pMaterial->DrawMesh( CompressionType( vertexFormat ) );
+	}
+	else
+	{
+		MeshMgr()->RenderPassWithVertexAndIndexBuffers();
+	}
+//	m_pRenderMesh = NULL;
+
+#if defined( PIX_INSTRUMENTATION ) || defined( NVPERFHUD )
+	EndPIXEvent();
+#endif
+}
+
+//-----------------------------------------------------------------------------
+// Begin a render pass
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::BeginPass( StateSnapshot_t snapshot )
+{
+	LOCK_SHADERAPI();
+	VPROF("CShaderAPIDx11::BeginPass");
+	if (IsDeactivated())
+		return;
+
+	m_nCurrentSnapshot = snapshot;
+//	Assert( m_pRenderMesh );
+	// FIXME: This only does anything with temp meshes, so don't bother yet for the new code.
+	if( m_pRenderMesh )
+	{
+		m_pRenderMesh->BeginPass( );
+	}
+}
+
+//-----------------------------------------------------------------------------
+// Render da polygon!
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::RenderPass( int nPass, int nPassCount )
+{
+	if ( IsDeactivated() )
+		return;
+
+	Assert( m_nCurrentSnapshot != -1 );
+//	Assert( m_pRenderMesh );  MESHFIXME
+
+	m_TransitionTable.UseSnapshot( m_nCurrentSnapshot );
+	CommitPerPassStateChanges( m_nCurrentSnapshot );
+
+	// Make sure that we bound a texture for every stage that is enabled
+	// NOTE: not enabled/finished yet... see comment in CShaderAPIDx11::ApplyTextureEnable
+//	int nSampler;
+//	for ( nSampler = 0; nSampler < g_pHardwareConfig->GetSamplerCount(); nSampler++ )
+//	{
+//		if ( SamplerState( nSampler ).m_TextureEnable )
+//		{
+//		}
+//	}
+	
+
+#ifdef TEST_CACHE_LOCKS
+	g_pDataCache->Flush();
+#endif
+
+//	Assert( m_pRenderMesh );  MESHFIXME
+	if ( m_pRenderMesh )
+	{
+		m_pRenderMesh->RenderPass();
+	}
+	else
+	{
+		MeshMgr()->RenderPassWithVertexAndIndexBuffers();
+	}
+	m_nCurrentSnapshot = -1;
+}
+
+// Converts the clear color to be appropriate for HDR
+D3DCOLOR CShaderAPIDx11::GetActualClearColor( D3DCOLOR clearColor )
+{
+	bool bConvert = m_TransitionTable.CurrentState().m_bLinearColorSpaceFrameBufferEnable;
+	if ( bConvert )
+	{
+		// HDRFIXME: need to make sure this works this way.
+		// HDRFIXME: Is there a helper function that'll do this easier?
+		// convert clearColor from gamma to linear since our frame buffer is linear.
+		Vector vecGammaColor;
+		vecGammaColor.x = ( 1.0f / 255.0f ) * ( ( clearColor >> 16 ) & 0xff );
+		vecGammaColor.y = ( 1.0f / 255.0f ) * ( ( clearColor >> 8 ) & 0xff );
+		vecGammaColor.z = ( 1.0f / 255.0f ) * ( clearColor & 0xff );
+		Vector vecLinearColor;
+		vecLinearColor.x = GammaToLinear( vecGammaColor.x );
+		vecLinearColor.y = GammaToLinear( vecGammaColor.y );
+		vecLinearColor.z = GammaToLinear( vecGammaColor.z );
+		clearColor &= D3DCOLOR_RGBA( 0, 0, 0, 255 );
+		clearColor |= D3DCOLOR_COLORVALUE( vecLinearColor.x, vecLinearColor.y, vecLinearColor.z, 0.0f );
+	}
+
+	return clearColor;
+}
+
+//-----------------------------------------------------------------------------
+// Buffer clear	color
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::ClearColor3ub( unsigned char r, unsigned char g, unsigned char b )
+{
+	LOCK_SHADERAPI();
+	float a = 255;//(r * 0.30f + g * 0.59f + b * 0.11f) / MAX_HDR_OVERBRIGHT;
+
+	// GR - need to force alpha to black for HDR
+	m_DynamicState.m_ClearColor = D3DCOLOR_ARGB((unsigned char)a,r,g,b);
+}
+
+void CShaderAPIDx11::ClearColor4ub( unsigned char r, unsigned char g, unsigned char b, unsigned char a )
+{
+	LOCK_SHADERAPI();
+	m_DynamicState.m_ClearColor = D3DCOLOR_ARGB(a,r,g,b);
+}
+
+//-----------------------------------------------------------------------------
+// Clear buffers while obeying stencil
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::ClearBuffersObeyStencil( bool bClearColor, bool bClearDepth )
+{
+	//copy the clear color bool into the clear alpha bool
+	ClearBuffersObeyStencilEx( bClearColor, bClearColor, bClearDepth );
+}
+
+void CShaderAPIDx11::ClearBuffersObeyStencilEx( bool bClearColor, bool bClearAlpha, bool bClearDepth )
+{
+	LOCK_SHADERAPI();
+
+	if ( !bClearColor && !bClearAlpha && !bClearDepth )
+		return;
+
+	FlushBufferedPrimitives();
+
+	// Before clearing can happen, user clip planes must be disabled
+
+	D3DCOLOR clearColor = GetActualClearColor( m_DynamicState.m_ClearColor );
+
+	unsigned char r, g, b, a;
+	b = clearColor& 0xFF;
+	g = ( clearColor >> 8 ) & 0xFF;
+	r = ( clearColor >> 16 ) & 0xFF;
+	a = ( clearColor >> 24 ) & 0xFF;
+
+	ShaderUtil()->DrawClearBufferQuad( r, g, b, a, bClearColor, bClearAlpha, bClearDepth );
+
+	// Reset user clip plane state
+	FlushBufferedPrimitives();
+}
+
+//-------------------------------------------------------------------------
+//Perform stencil operations to every pixel on the screen
+//-------------------------------------------------------------------------
+void CShaderAPIDx11::PerformFullScreenStencilOperation( void )
+{
+	LOCK_SHADERAPI();
+
+	FlushBufferedPrimitives();
+
+	// We'll be drawing a large quad in altered worldspace, user clip planes must be disabled
+
+	ShaderUtil()->DrawClearBufferQuad( 0, 0, 0, 0, false, false, false );
+
+	// Reset user clip plane state
+	FlushBufferedPrimitives();
+}
 }  // namespace s1::shaderapidx11

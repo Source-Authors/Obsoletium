@@ -101,7 +101,7 @@ sampler BaseTextureSampler		: register( s0 );	// Base map, selfillum in alpha
 sampler SpecularWarpSampler		: register( s1 );	// Specular warp sampler (for iridescence etc)
 sampler DiffuseWarpSampler		: register( s2 );	// Lighting warp sampler (1D texture for diffuse lighting modification)
 sampler NormalMapSampler		: register( s3 );	// Normal map, specular mask in alpha
-sampler ShadowDepthSampler		: register( s4 );	// Flashlight shadow depth map sampler
+SHADOW_DEPTH_SAMPLER_DECLARE( ShadowDepthSampler, 4 );	// Flashlight shadow depth map sampler
 sampler NormalizeRandRotSampler	: register( s5 );	// Normalization / RandomRotation samplers
 sampler FlashlightSampler		: register( s6 );	// Flashlight cookie
 sampler SpecExponentSampler		: register( s7 );	// Specular exponent map
@@ -292,7 +292,7 @@ float4 main( PS_INPUT i ) : COLOR
 
 		DoSpecularFlashlight( g_FlashlightPos, vWorldPos, flashlightSpacePosition, worldSpaceNormal, 
 			g_FlashlightAttenuationFactors.xyz, g_FlashlightAttenuationFactors.w,
-			FlashlightSampler, ShadowDepthSampler, NormalizeRandRotSampler, FLASHLIGHTDEPTHFILTERMODE, FLASHLIGHTSHADOWS, true, vProjPos.xy / vProjPos.z,
+			FlashlightSampler, SHADOW_DEPTH_SAMPLER_ARG( ShadowDepthSampler ), NormalizeRandRotSampler, FLASHLIGHTDEPTHFILTERMODE, FLASHLIGHTSHADOWS, true, vProjPos.xy / vProjPos.z,
 			fSpecExp, vEyeDir, bDoSpecularWarp, SpecularWarpSampler, fFresnelRanges, g_EnvmapTint_ShadowTweaks,
 
 			// These two values are output

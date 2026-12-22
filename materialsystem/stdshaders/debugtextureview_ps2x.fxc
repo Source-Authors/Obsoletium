@@ -19,7 +19,13 @@ const float3 g_vConst0 : register( c0 );
 
 float4 main( PS_INPUT i ) : COLOR
 {
+#if defined( SHADER_MODEL_PS_5_0 ) && ISCUBEMAP
+	// dimhotepus: SM4+ fxc aborts when one sampler is read both as 2D and CUBE.  In cube mode the
+	// 2D sample is overwritten below anyway.
+	float4 sample = float4( 0.0f, 0.0f, 0.0f, 1.0f );
+#else
 	float4 sample = tex2D( g_tSampler, i.texCoord );
+#endif
 	float4 result = { 0.0f, 0.0f, 0.0f, 1.0f };
 
 	result.rgb = sample.rgb;

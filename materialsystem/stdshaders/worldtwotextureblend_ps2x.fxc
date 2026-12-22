@@ -62,6 +62,16 @@ sampler DetailSampler				: register( s3 );
 sampler BumpmapSampler				: register( s4 );
 sampler NormalizeSampler			: register( s6 );
 
+#if defined( SHADER_MODEL_PS_5_0 )
+// dimhotepus: C++ binds the flashlight depth texture to s7, D3D9 shaders
+// sample the flashlight cookie (s2) as depth instead.  SM5 shadow depth
+// parameters are a texture + comparison sampler, use the real depth map.
+SHADOW_DEPTH_SAMPLER_DECLARE( ShadowDepthSampler, 7 );
+#define WORLDTWOTEXTUREBLEND_SHADOW_DEPTH_SAMPLER SHADOW_DEPTH_SAMPLER_ARG( ShadowDepthSampler )
+#else
+#define WORLDTWOTEXTUREBLEND_SHADOW_DEPTH_SAMPLER FlashlightSampler
+#endif
+
 struct PS_INPUT
 {
 	float2 baseTexCoord				: TEXCOORD0;
@@ -169,7 +179,7 @@ float4 main( PS_INPUT i ) : COLOR
 
 		diffuseLighting = DoFlashlight( g_FlashlightPos, i.worldPos_projPosZ.xyz, flashlightSpacePosition,
 			worldSpaceNormal, g_FlashlightAttenuationFactors.xyz, 
-			g_FlashlightAttenuationFactors.w, FlashlightSampler, FlashlightSampler, NormalizeSampler,
+			g_FlashlightAttenuationFactors.w, FlashlightSampler, WORLDTWOTEXTUREBLEND_SHADOW_DEPTH_SAMPLER, NormalizeSampler,
 			nShadowSampleLevel,	bDoShadows, false, float2(0, 0), false );
 	}
 	else

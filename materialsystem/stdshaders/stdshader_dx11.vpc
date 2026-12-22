@@ -35,7 +35,7 @@ $Configuration
 
 	$Resources
 	{
-		$AdditionalIncludeDirectories		"$BASE;.\dx9"
+		$AdditionalIncludeDirectories		"$BASE;.\dx11"
 	}
 }
 

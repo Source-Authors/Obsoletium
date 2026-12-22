@@ -56,6 +56,15 @@ sampler NormalizeSampler		: register( s5 );
 sampler SelfIllumMapSampler		: register( s6 );
 sampler FlashlightSampler		: register( s7 );
 
+#if defined( SHADER_MODEL_PS_5_0 )
+// dimhotepus: Never sampled (no flashlight shadows below), but SM5 shadow
+// depth parameters are a texture + comparison sampler.
+SHADOW_DEPTH_SAMPLER_DECLARE( UnusedShadowDepthSampler, 8 );
+#define VORTWARP_SHADOW_DEPTH_SAMPLER SHADOW_DEPTH_SAMPLER_ARG( UnusedShadowDepthSampler )
+#else
+#define VORTWARP_SHADOW_DEPTH_SAMPLER EnvmapMaskSampler
+#endif
+
 struct PS_INPUT
 {
 	float4 baseTexCoord2_tangentSpaceVertToEyeVectorXY			: TEXCOORD0;
@@ -133,7 +142,7 @@ float4 main( PS_INPUT i ) : COLOR
 		diffuseLighting = DoFlashlight( g_FlashlightPos, i.worldPos_projPosZ.xyz, flashlightSpacePosition,
 										worldSpaceNormal, g_FlashlightAttenuationFactors.xyz,
 										g_FlashlightAttenuationFactors.w, FlashlightSampler,
-										EnvmapMaskSampler, EnvmapMaskSampler, 0, false, false, float2(0, 0), true );
+										VORTWARP_SHADOW_DEPTH_SAMPLER, EnvmapMaskSampler, 0, false, false, float2(0, 0), true );
 	}
 #endif
 	

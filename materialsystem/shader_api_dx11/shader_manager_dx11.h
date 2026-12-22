@@ -10,8 +10,10 @@
 #ifndef SE_MATERIALSYSTEM_SHADERAPIDX11_SHADER_MANAGER_DX11_H_
 #define SE_MATERIALSYSTEM_SHADERAPIDX11_SHADER_MANAGER_DX11_H_
 
+#include <array>
 #include <cstdint>
 #include <map>
+#include <tuple>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -30,6 +32,8 @@
 #include <d3d11shader.h>
 #include "windows/com_ptr.h"
 
+#include "dxbc_linker_dx11.h"
+
 using VertexFormat_t = uint64_t;
 
 namespace s1::shaderapidx11 {
@@ -37,6 +41,13 @@ namespace s1::shaderapidx11 {
 // Index of a unique vertex shader input signature.
 using InputSignatureIndex_t = int;
 constexpr inline InputSignatureIndex_t kInvalidInputSignature{-1};
+
+// Texture registers t# tracked per pixel shader.
+constexpr inline size_t kMaxResourceDimensions{16};
+
+// Index of a unique vertex shader output signature.
+using OutputSignatureIndex_t = int;
+constexpr inline OutputSignatureIndex_t kInvalidOutputSignature{-1};
 
 class CShaderManagerDx11 {
  public:
@@ -69,15 +80,29 @@ class CShaderManagerDx11 {
   // Return nullptr for INVALID_SHADER or a skipped/failed combo.
   [[nodiscard]] ID3D11VertexShader *GetVertexShader(
       VertexShader_t shader, int dynamic_index,
-      InputSignatureIndex_t *signature) const;
-  [[nodiscard]] ID3D11PixelShader *GetPixelShader(PixelShader_t shader,
-                                                  int dynamic_index) const;
+      InputSignatureIndex_t *signature,
+      OutputSignatureIndex_t *output_signature = nullptr) const;
+  // |vs_outputs| is the output signature of the vertex shader drawn with.
+  // D3D11 links stages by register, not by semantic as D3D9: returns the
+  // pixel shader rewritten to read the vertex shader output registers when
+  // they differ (see dxbc_linker_dx11.h).  Rewritten shaders are cached per
+  // vertex shader output signature.
+  [[nodiscard]] ID3D11PixelShader *GetPixelShader(
+      PixelShader_t shader, int dynamic_index,
+      OutputSignatureIndex_t vs_outputs = kInvalidOutputSignature);
+
+  // Declared t# dimensions (dxbc::kResourceDimension*, 0 unused) of a pixel
+  // shader combo, kMaxResourceDimensions entries, or nullptr if unknown.
+  [[nodiscard]] const uint8_t *GetPixelShaderResourceDimensions(
+      PixelShader_t shader, int dynamic_index) const;
 
   // Finds or creates the input layout matching a vertex shader input
   // signature and a vertex format.  Input layouts are shared by all shaders
   // with the same input signature.
+  // |flags| are InputLayoutFlags_t.
   [[nodiscard]] ID3D11InputLayout *GetInputLayout(InputSignatureIndex_t signature,
-                                                  VertexFormat_t format);
+                                                  VertexFormat_t format,
+                                                  unsigned flags);
 
   // Reference counting / purging, see IShaderAPI.
   void ClearVertexAndPixelShaderRefCounts();
@@ -99,11 +124,24 @@ class CShaderManagerDx11 {
     [[nodiscard]] intp FindCombo(uint32 static_combo_id) const;
   };
 
+  struct LinkedPixelShader_t {
+    OutputSignatureIndex_t m_VertexOutputs{kInvalidOutputSignature};
+    // The original shader when it links as is or can't be rewritten.
+    win::com::com_ptr<ID3D11PixelShader> m_Shader;
+  };
+
   struct ShaderCombo_t {
     // One of them is set, depending on shader type.
     win::com::com_ptr<ID3D11VertexShader> m_VertexShader;
     win::com::com_ptr<ID3D11PixelShader> m_PixelShader;
     InputSignatureIndex_t m_Signature{kInvalidInputSignature};
+    // Vertex shaders.
+    OutputSignatureIndex_t m_OutputSignature{kInvalidOutputSignature};
+    // Pixel shaders: bytecode to link and shaders linked so far.
+    std::vector<uint8_t> m_ByteCode;
+    // Pixel shaders: declared t# dimensions, see dxbc::ReadResourceDimensions.
+    std::array<uint8_t, kMaxResourceDimensions> m_ResourceDimensions{};
+    std::vector<LinkedPixelShader_t> m_Linked;
 
     [[nodiscard]] bool IsValid() const {
       return !!m_VertexShader || !!m_PixelShader;
@@ -146,6 +184,11 @@ class CShaderManagerDx11 {
 
   [[nodiscard]] InputSignatureIndex_t FindOrAddInputSignature(
       const void *byte_code, size_t byte_code_size);
+  [[nodiscard]] OutputSignatureIndex_t FindOrAddOutputSignature(
+      const void *byte_code, size_t byte_code_size);
+  [[nodiscard]] ID3D11PixelShader *LinkPixelShader(
+      const ShaderLookup_t &lookup, int dynamic_index, ShaderCombo_t &combo,
+      OutputSignatureIndex_t vs_outputs);
 
   win::com::com_ptr<ID3D11Device> m_device;
 
@@ -155,7 +198,8 @@ class CShaderManagerDx11 {
   std::vector<std::unique_ptr<ShaderFileCache_t>> m_FileCache;
 
   std::vector<InputSignature_t> m_InputSignatures;
-  std::map<std::pair<InputSignatureIndex_t, VertexFormat_t>,
+  std::vector<dxbc::Signature> m_OutputSignatures;
+  std::map<std::tuple<InputSignatureIndex_t, VertexFormat_t, unsigned>,
            win::com::com_ptr<ID3D11InputLayout>>
       m_InputLayouts;
 

@@ -1,107 +1,370 @@
 // Copyright Valve Corporation, All rights reserved.
+//
+// Shader API on Direct3D 11.  Port of shaderapidx9/shaderapidx8.cpp.
+//
+// Design:
+// * Snapshot (shadow) and dynamic state are kept in Direct3D 9 terms, exactly
+//   like the D3D9 shader API, so the higher level code and the shaders see
+//   the same behavior.
+// * Right before every draw, CommitDrawState() turns that state into D3D11
+//   state objects (cached by description, see state_cache_dx11.h), binds
+//   shaders, input layout, textures, samplers, render targets and uploads
+//   the emulated D3D9 constant registers (constant_buffers_dx11.h).
+// * Methods are split over several files:
+//     shader_api_dx11.cpp            - lifetime, snapshots, draw, state.
+//     shader_api_dx11_transform.cpp  - matrices, lights, fog, constants.
+//     shader_api_dx11_texture.cpp    - textures, render targets, copies.
 
 #ifndef SE_MATERIALSYSTEM_SHADERAPIDX11_SHADER_API_DX11_H_
 #define SE_MATERIALSYSTEM_SHADERAPIDX11_SHADER_API_DX11_H_
 
 #define NOMINMAX
-#include <d3d11.h>
+#include <d3d11_4.h>
+
+#include <DirectXMath.h>
+
+#include <unordered_map>
+#include <unordered_set>
 
 #include "shaderapibase.h"
+#include "shader_api_dx11_global.h"
+#include "locald3dtypes.h"
+#include "hardwareconfig.h"
+#include "materialsystem/ishadersystem_declarations.h"
 #include "materialsystem/idebugtextureinfo.h"
+#include "materialsystem/imaterialsystem.h"
+#include "materialsystem/deformations.h"
+#include "meshbase.h"
+#include "renderparm.h"
+#include "tier1/utlstack.h"
+#include "tier1/utllinkedlist.h"
+#include "tier1/utlvector.h"
+#include "mathlib/vmatrix.h"
+#include "windows/com_ptr.h"
+
+#include "constant_buffers_dx11.h"
+#include "input_layout_dx11.h"
 #include "mesh_dx11.h"
+#include "shader_shadow_dx11.h"
+#include "state_cache_dx11.h"
+#include "texture_dx11.h"
+#include "utility_shaders_dx11.h"
 
-struct MaterialSystemHardwareIdentifier_t;
+namespace DirectX {
+class MatrixStack;
+}  // namespace DirectX
 
-// Dx11 enumerations that don't appear to exist.
-#define MAX_DX11_VIEWPORTS \
-  D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE
-#define MAX_DX11_STREAMS D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT
+class IMaterialInternal;
+class CMeshBase;
+class CMeshBuilder;
+
+// State that matters to buffered meshes... (for debugging only)
+struct BufferedState_t {
+  DirectX::XMMATRIX m_Transform[3];
+  D3DVIEWPORT9 m_Viewport;
+  ShaderAPITextureHandle_t m_BoundTexture[16];
+  void *m_VertexShader;
+  void *m_PixelShader;
+};
 
 namespace s1::shaderapidx11 {
 
-// A record describing the state on the board
-struct ShaderIndexBufferStateDx11_t {
-  s1::win::com::com_ptr<ID3D11Buffer> m_pBuffer;
-  DXGI_FORMAT m_Format;
-  UINT m_nOffset;
-
-  bool operator!=(const ShaderIndexBufferStateDx11_t &src) const {
-    return memcmp(this, &src, sizeof(ShaderIndexBufferStateDx11_t)) != 0;
-  }
+// Must match shaderapidx9/vertexshaderdx8.h.
+enum VertexShaderLightTypes_t {
+  LIGHT_NONE = -1,
+  LIGHT_SPOT = 0,
+  LIGHT_POINT = 1,
+  LIGHT_DIRECTIONAL = 2,
+  LIGHT_STATIC = 3,
+  LIGHT_AMBIENTCUBE = 4,
 };
 
-struct ShaderVertexBufferStateDx11_t {
-  s1::win::com::com_ptr<ID3D11Buffer> m_pBuffer;
-  UINT m_nStride;
-  UINT m_nOffset;
+struct TextureStageState_t {
+  D3DTEXTURETRANSFORMFLAGS m_TextureTransformFlags;
+  float m_BumpEnvMat00;
+  float m_BumpEnvMat01;
+  float m_BumpEnvMat10;
+  float m_BumpEnvMat11;
 };
 
-struct ShaderInputLayoutStateDx11_t {
-  VertexShaderHandle_t m_hVertexShader;
-  VertexFormat_t m_pVertexDecl[MAX_DX11_STREAMS];
+struct SamplerState_t {
+  ShaderAPITextureHandle_t m_BoundTexture;
+  D3DTEXTUREADDRESS m_UTexWrap;
+  D3DTEXTUREADDRESS m_VTexWrap;
+  D3DTEXTUREADDRESS m_WTexWrap;
+  D3DTEXTUREFILTERTYPE m_MagFilter;
+  D3DTEXTUREFILTERTYPE m_MinFilter;
+  D3DTEXTUREFILTERTYPE m_MipFilter;
+  int m_FinestMipmapLevel;
+  float m_LodBias;
+  int m_nAnisotropicLevel;
+  bool m_TextureEnable;
+  bool m_SRGBReadEnable;
 };
 
-struct ShaderStateDx11_t {
-  int m_nViewportCount;
-  D3D11_VIEWPORT m_pViewports[MAX_DX11_VIEWPORTS];
-  FLOAT m_ClearColor[4];
-  ShaderRasterState_t m_RasterState;
-  s1::win::com::com_ptr<ID3D11RasterizerState> m_pRasterState;
-  s1::win::com::com_ptr<ID3D11VertexShader> m_pVertexShader;
-  s1::win::com::com_ptr<ID3D11GeometryShader> m_pGeometryShader;
-  s1::win::com::com_ptr<ID3D11PixelShader> m_pPixelShader;
-  s1::win::com::com_ptr<ID3D11HullShader> m_pHullShader;
-  s1::win::com::com_ptr<ID3D11DomainShader> m_pDomainShader;
-  s1::win::com::com_ptr<ID3D11ComputeShader> m_pComputeShader;
-  ShaderVertexBufferStateDx11_t m_pVertexBuffer[MAX_DX11_STREAMS];
-  ShaderIndexBufferStateDx11_t m_IndexBuffer;
-  ShaderInputLayoutStateDx11_t m_InputLayout;
-  D3D11_PRIMITIVE_TOPOLOGY m_Topology;
+struct VertexTextureState_t {
+  ShaderAPITextureHandle_t m_BoundTexture;
+  D3DTEXTUREADDRESS m_UTexWrap;
+  D3DTEXTUREADDRESS m_VTexWrap;
+  D3DTEXTUREFILTERTYPE m_MagFilter;
+  D3DTEXTUREFILTERTYPE m_MinFilter;
+  D3DTEXTUREFILTERTYPE m_MipFilter;
 };
 
-// Commit function helper class
-using StateCommitFunc_t = void (*)(ID3D11Device *pDevice,
-                                   ID3D11DeviceContext *pDeviceContext,
-                                   const ShaderStateDx11_t &desiredState,
-                                   ShaderStateDx11_t &currentState,
-                                   bool bForce);
+enum TransformType_t {
+  TRANSFORM_IS_IDENTITY = 0,
+  TRANSFORM_IS_CAMERA_TO_WORLD,
+  TRANSFORM_IS_GENERAL,
+};
 
-class CFunctionCommit {
+enum TransformDirtyBits_t {
+  STATE_CHANGED_VERTEX_SHADER = 0x1,
+  STATE_CHANGED_FIXED_FUNCTION = 0x2,
+  STATE_CHANGED = 0x3
+};
+
+enum {
+  // D3D9 render states are recorded for the few code paths ported verbatim
+  // which still set them.  Draw state uses the typed fields below.
+  MAX_NUM_RENDERSTATES = (D3DRS_BLENDOPALPHA + 1),
+};
+
+#define MAX_DEFORMATION_PARAMETERS 16
+#define DEFORMATION_STACK_DEPTH 10
+
+struct Deformation_t {
+  int m_nDeformationType;
+  int m_nNumParameters;
+  float m_flDeformationParameters[MAX_DEFORMATION_PARAMETERS];
+};
+
+// Dynamic stencil state (IShaderDynamicAPI::SetStencil*).
+struct StencilState_t {
+  bool m_bEnable;
+  D3DSTENCILOP m_FailOp;
+  D3DSTENCILOP m_ZFailOp;
+  D3DSTENCILOP m_PassOp;
+  D3DCMPFUNC m_CompareFunc;
+  int m_nReferenceValue;
+  uint32 m_nTestMask;
+  uint32 m_nWriteMask;
+};
+
+struct DynamicState_t {
+  // Constant color
+  unsigned int m_ConstantColor;
+
+  // Normalize normals?
+  bool m_NormalizeNormals;
+
+  // Viewport state (D3D9 style, ~0u width / height when unset)
+  D3DVIEWPORT9 m_Viewport;
+
+  // Transform state
+  DirectX::XMMATRIX m_Transform[NUM_MATRIX_MODES];
+  unsigned char m_TransformType[NUM_MATRIX_MODES];
+  unsigned char m_TransformChanged[NUM_MATRIX_MODES];
+
+  // Ambient light color
+  D3DCOLOR m_Ambient;
+  D3DLIGHT m_Lights[MAX_NUM_LIGHTS];
+  LightDesc_t m_LightDescs[MAX_NUM_LIGHTS];
+  bool m_LightEnable[MAX_NUM_LIGHTS];
+  Vector4D m_AmbientLightCube[6];
+  unsigned char m_LightChanged[MAX_NUM_LIGHTS];
+  unsigned char m_LightEnableChanged[MAX_NUM_LIGHTS];
+  VertexShaderLightTypes_t m_LightType[MAX_NUM_LIGHTS];
+  Vector m_vLightingOrigin;
+  int m_NumLights;
+
+  // Shade mode
+  D3DSHADEMODE m_ShadeMode;
+
+  // Clear color
+  D3DCOLOR m_ClearColor;
+
+  // Fog
+  D3DCOLOR m_FogColor;
+  float m_PixelFogColor[4];
+  bool m_bFogGammaCorrectionDisabled;
+  bool m_FogEnable;
+  MaterialFogMode_t m_SceneFog;
+  D3DFOGMODE m_FogMode;
+  float m_FogStart;
+  float m_FogEnd;
+  float m_FogZ;
+  float m_FogMaxDensity;
+
+  float m_HeightClipZ;
+  MaterialHeightClipMode_t m_HeightClipMode;
+
+  // user clip planes (not supported, MaxUserClipPlanes is 0: fast clip only)
+  int m_UserClipPlaneEnabled;
+  int m_UserClipPlaneChanged;
+  DirectX::XMVECTOR m_UserClipPlaneWorld[MAXUSERCLIPPLANES];
+  DirectX::XMVECTOR m_UserClipPlaneProj[MAXUSERCLIPPLANES];
+  bool m_UserClipLastUpdatedUsingFixedFunction;
+
+  bool m_FastClipEnabled;
+  bool m_bFastClipPlaneChanged;
+  DirectX::XMVECTOR m_FastClipPlane;
+
+  // Used when overriding the user clip plane
+  bool m_bUserClipTransformOverride;
+  DirectX::XMMATRIX m_UserClipTransform;
+
+  // Cull mode
+  D3DCULL m_DesiredCullMode;
+  D3DCULL m_CullMode;
+  bool m_bCullEnabled;
+
+  // Skinning
+  D3DVERTEXBLENDFLAGS m_VertexBlend;
+  int m_NumBones;
+
+  // Pixel and vertex shader constants...
+  Vector4D *m_pVectorVertexShaderConstant;
+  BOOL *m_pBooleanVertexShaderConstant;
+  IntVector4D *m_pIntegerVertexShaderConstant;
+  Vector4D *m_pVectorPixelShaderConstant;
+  BOOL *m_pBooleanPixelShaderConstant;
+  IntVector4D *m_pIntegerPixelShaderConstant;
+
+  // Texture stage state
+  TextureStageState_t m_TextureStage[MAX_TEXTURE_STAGES];
+  SamplerState_t m_SamplerState[MAX_SAMPLERS];
+
+  // Vertex texture stage state
+  VertexTextureState_t m_VertexTextureState[SHADER_VERTEXTEXTURE_COUNT];
+
+  DWORD m_RenderState[MAX_NUM_RENDERSTATES];
+
+  RECT m_ScissorRect;
+  bool m_bScissorEnable;
+
+  bool m_bSRGBWritesEnabled;
+  bool m_bHWMorphingEnabled;
+
+  // Dest alpha writes compress the depth to get better results. This holds
+  // the default setting that can be overriden with r_destalpharange
+  float m_DestAlphaDepthRange;
+
+  // Depth bias computed by ApplyZBias, in D3D9 units (fraction of depth
+  // range, slope scale).
+  float m_flDepthBias;
+  float m_flSlopeScaleDepthBias;
+
+  bool m_bAlphaToCoverage;
+
+  StencilState_t m_Stencil;
+
+  DynamicState_t() = default;
+  DynamicState_t &operator=(DynamicState_t const &) = default;
+  DynamicState_t(DynamicState_t const &) = delete;
+};
+
+// Snapshot dictionary.  Stands in for the D3D9 CTransitionTable: D3D11 state
+// is rebuilt from the current snapshot before every draw so no transition
+// lists are needed.
+class CSnapshotTableDx11 {
  public:
-  CFunctionCommit();
-  ~CFunctionCommit();
+  struct CurrentState_t {
+    bool m_ForceDepthFuncEquals;
+    bool m_bOverrideDepthEnable;
+    bool m_OverrideZWriteEnable;
+    bool m_bOverrideAlphaWriteEnable;
+    bool m_bOverriddenAlphaWriteValue;
+    bool m_bOverrideColorWriteEnable;
+    bool m_bOverriddenColorWriteValue;
+    bool m_bLinearColorSpaceFrameBufferEnable;
+  };
 
-  void Init(int nFunctionCount);
+  CSnapshotTableDx11();
 
-  // Methods related to queuing functions to be called per-(pMesh->Draw call) or
-  // per-pass
-  void ClearAllCommitFuncs();
-  void CallCommitFuncs(bool bForce);
-  bool IsCommitFuncInUse(int nFunc) const;
-  void MarkCommitFuncInUse(int nFunc);
-  void AddCommitFunc(StateCommitFunc_t f);
-  void CallCommitFuncs(ID3D11Device *pDevice,
-                       ID3D11DeviceContext *pDeviceContext,
-                       const ShaderStateDx11_t &desiredState,
-                       ShaderStateDx11_t &currentState, bool bForce = false);
+  bool Init();
+  void Shutdown();
+  void Reset();
+
+  StateSnapshot_t TakeSnapshot();
+  void TakeDefaultStateSnapshot();
+
+  void UseSnapshot(StateSnapshot_t snapshotId);
+  void UseDefaultState();
+
+  // Overrides flush buffered primitives when they change, like D3D9.
+  void ForceDepthFuncEquals(bool bEnable);
+  void OverrideDepthEnable(bool bEnable, bool bDepthEnable);
+  void OverrideAlphaWriteEnable(bool bOverrideEnable, bool bAlphaWriteEnable);
+  void OverrideColorWriteEnable(bool bOverrideEnable, bool bColorWriteEnable);
+  void EnableLinearColorSpaceFrameBuffer(bool bEnable);
+  // Applies the sRGB write dependent state again (render target sRGB view is
+  // chosen at draw).
+  void ApplySRGBWriteEnable(const ShadowState_t &state);
+
+  const ShadowState_t &GetSnapshot(StateSnapshot_t snapshotId) const {
+    Assert(snapshotId >= 0 && snapshotId < m_Snapshots.Count());
+    return m_ShadowStates[m_Snapshots[snapshotId].m_ShadowStateId];
+  }
+  const ShadowShaderState_t &GetSnapshotShader(StateSnapshot_t snapshotId) const {
+    Assert(snapshotId >= 0 && snapshotId < m_Snapshots.Count());
+    return m_Snapshots[snapshotId].m_ShaderState;
+  }
+
+  const ShadowState_t *CurrentShadowState() const {
+    if (m_CurrentShadowId < 0) return nullptr;
+    return &m_ShadowStates[m_CurrentShadowId];
+  }
+  const ShadowShaderState_t *CurrentShadowShaderState() const {
+    if (m_CurrentSnapshotId < 0) return nullptr;
+    return &m_Snapshots[m_CurrentSnapshotId].m_ShaderState;
+  }
+  StateSnapshot_t CurrentSnapshot() const { return m_CurrentSnapshotId; }
+  CurrentState_t &CurrentState() { return m_CurrentState; }
+  const CurrentState_t &CurrentState() const { return m_CurrentState; }
+
+  // Default state snapshot (state when no snapshot is used).
+  StateSnapshot_t DefaultSnapshot() const { return m_DefaultSnapshotId; }
 
  private:
-  // A list of state commit functions to run as per-draw call commit time
-  unsigned char *m_pCommitFlags;
-  int m_nCommitBufferSize;
-  CUtlVector<StateCommitFunc_t> m_CommitFuncs;
+  struct Snapshot_t {
+    int m_ShadowStateId;
+    ShadowShaderState_t m_ShaderState;
+  };
+
+  int FindOrAddShadowState(const ShadowState_t &state);
+
+  CUtlVector<ShadowState_t> m_ShadowStates;
+  CUtlVector<Snapshot_t> m_Snapshots;
+  // Hash -> index, TakeSnapshot runs for every material pass at load.
+  std::unordered_multimap<uint64, int> m_ShadowStateLookup;
+  std::unordered_multimap<uint64, int> m_SnapshotLookup;
+  int m_CurrentShadowId;
+  StateSnapshot_t m_CurrentSnapshotId;
+  StateSnapshot_t m_DefaultSnapshotId;
+  CurrentState_t m_CurrentState;
 };
+
+// Value of a cached device context binding which is unknown (device context
+// state was changed outside of the shader API).  Never passed to D3D11.
+template <typename T>
+inline T *kUnknownBinding() {
+  return reinterpret_cast<T *>(~uintptr_t{0});
+}
 
 // Shader API on DirectX 11 hardware.
 class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   using BaseClass = CShaderAPIBase;
 
+  friend class CSnapshotTableDx11;
+
  public:
   CShaderAPIDx11();
   ~CShaderAPIDx11();
 
+  CShaderAPIDx11(const CShaderAPIDx11 &) = delete;
+  CShaderAPIDx11 &operator=(const CShaderAPIDx11 &) = delete;
+
   // Methods of IShaderAPI
-  // NOTE: These methods have been ported over
  public:
   void SetViewports(int nCount, const ShaderViewport_t *pViewports) override;
   int GetViewports(ShaderViewport_t *pViewports, int nMax) const override;
@@ -111,13 +374,16 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
                      unsigned char b) override;
   void ClearColor4ub(unsigned char r, unsigned char g, unsigned char b,
                      unsigned char a) override;
-  void SetRasterState(const ShaderRasterState_t &state) override;
   void BindVertexShader(VertexShaderHandle_t hVertexShader) override;
   void BindGeometryShader(GeometryShaderHandle_t hGeometryShader) override;
   void BindPixelShader(PixelShaderHandle_t hPixelShader) override;
-  void BindHullShader(HullShaderHandle_t hPixelShader) override;
-  void BindDomainShader(DomainShaderHandle_t hPixelShader) override;
-  void BindComputeShader(ComputeShaderHandle_t hPixelShader) override;
+  void BindHullShader(HullShaderHandle_t) override {}
+  void BindDomainShader(DomainShaderHandle_t) override {}
+  void BindComputeShader(ComputeShaderHandle_t) override {}
+  void SetRasterState(const ShaderRasterState_t &state) override;
+  void SetFlexWeights(int nFirstWeight, int nCount,
+                      const MorphWeight_t *pWeights) override;
+
   void BindVertexBuffer(int nStreamID, IVertexBuffer *pVertexBuffer,
                         int nOffsetInBytes, int nFirstVertex, int nVertexCount,
                         VertexFormat_t fmt, int nRepetitions = 1) override;
@@ -127,189 +393,171 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
 
   // Methods of IShaderDynamicAPI
  public:
-  void GetBackBufferDimensions(int &, int &) const override;
+  void GetBackBufferDimensions(int &nWidth, int &nHeight) const override;
+  void MarkUnusedVertexFields(unsigned int nFlags, int nTexCoordCount,
+                              bool *pUnusedTexCoords) override;
 
- public:
   // Methods of CShaderAPIBase
-  bool OnDeviceInit() override {
-    ResetRenderState();
-    return true;
-  }
-  void OnDeviceShutdown() override {}
+ public:
+  bool OnDeviceInit() override;
+  void OnDeviceShutdown() override;
   void ReleaseShaderObjects() override;
   void RestoreShaderObjects() override;
-  void BeginPIXEvent(unsigned long, const char *) override {}
-  void EndPIXEvent() override {}
-  void AdvancePIXFrame() override {}
+  void BeginPIXEvent(unsigned long color, const char *szName) override;
+  void EndPIXEvent() override;
+  void AdvancePIXFrame() override;
 
-  // NOTE: These methods have not been ported over.
-  // IDebugTextureInfo implementation.
+  // Methods of IDebugTextureInfo
  public:
-  bool IsDebugTextureListFresh(int numFramesAllowed = 1) override {
-    return false;
-  }
-  void EnableDebugTextureList(bool) override {}
-  void EnableGetAllTextures(bool) override {}
-  KeyValues *GetDebugTextureList() override { return NULL; }
-  int GetTextureMemoryUsed(TextureMemoryType) override { return 0; }
-  bool SetDebugTextureRendering(bool) override { return false; }
+  bool IsDebugTextureListFresh(int numFramesAllowed = 1) override;
+  void EnableDebugTextureList(bool bEnable) override;
+  void EnableGetAllTextures(bool bEnable) override;
+  KeyValues *GetDebugTextureList() override;
+  int GetTextureMemoryUsed(TextureMemoryType eTextureMemory) override;
+  bool SetDebugTextureRendering(bool bEnable) override;
 
  public:
-  // Other public methods
+  // Used by the mesh code.
+  void DrawMesh(CMeshBase *pMesh);
+  void DrawWithVertexAndIndexBuffers();
+  void ModifyVertexData();
+  void GetBufferedState(BufferedState_t &state);
+  D3DCULL GetCullMode() const;
+  bool IsInSelectionMode() const;
+  void RegisterSelectionHit(float minz, float maxz);
+  IMaterialInternal *GetBoundMaterial();
+  int GetCurrentFrameCounter() const { return m_CurrentFrame; }
+  void SetupSelectionModeVisualizationState();
+  bool UsingSoftwareVertexProcessing() const;
+  bool IsRenderingMesh() const { return m_pRenderMesh != nullptr; }
+
+  // D3D9 style low level draw interface used by the mesh code.
+  void SetStreamSource(int nStream, ID3D11Buffer *pBuffer, UINT nOffset,
+                       UINT nStride);
+  void SetIndexBuffer(ID3D11Buffer *pBuffer, DXGI_FORMAT format);
+  void SetZeroVertexBuffer(ID3D11Buffer *pBuffer);
+  void DrawPrimitive(D3DPRIMITIVETYPE mode, int nStartVertex,
+                     int nPrimitiveCount);
+  void DrawIndexedPrimitive(D3DPRIMITIVETYPE mode, int nBaseVertexIndex,
+                            int nMinIndex, int nNumVertices, int nStartIndex,
+                            int nPrimitiveCount);
+  void UnbindVertexBuffer(ID3D11Buffer *pBuffer);
+  void UnbindIndexBuffer(ID3D11Buffer *pBuffer);
+
+  // Shader handle destruction.
   void Unbind(VertexShaderHandle_t hShader);
   void Unbind(GeometryShaderHandle_t hShader);
   void Unbind(PixelShaderHandle_t hShader);
   void Unbind(HullShaderHandle_t hShader);
   void Unbind(DomainShaderHandle_t hShader);
   void Unbind(ComputeShaderHandle_t hShader);
-  void UnbindVertexBuffer(ID3D11Buffer *pBuffer);
-  void UnbindIndexBuffer(ID3D11Buffer *pBuffer);
 
-  // Device context state was changed outside of state tracking (present
-  // pass, swap chain resize).  Next commit re-applies all state.
+  // Device context state was changed outside of the shader API (present
+  // pass, device reset).
   void InvalidateDeviceState();
 
-  void PrintfVA(char *fmt, va_list vargs) override {}
-  void Printf(PRINTF_FORMAT_STRING const char *fmt, ...) override {}
-  float Knob(char *knobname, float *setvalue = nullptr) override {
-    return 0.0f;
+  // Fog methods...
+  void FogMode(MaterialFogMode_t fogMode);
+
+  // Methods called by the shadow state / per pass.
+  void ApplyZBias(const ShadowState_t &shaderState);
+  void ApplyCullEnable(bool bEnable);
+  void SetVertexBlendState(int numBones);
+  void ApplyFogMode(ShaderFogMode_t fogMode, bool bSRGBWritesEnabled,
+                    bool bDisableGammaCorrection);
+  void EnabledSRGBWrite(bool bEnabled);
+  void ApplyAlphaToCoverage(bool bEnable);
+
+  int GetActualTextureStageCount() const;
+  int GetActualSamplerCount() const;
+
+  void PrintfVA(char *fmt, va_list vargs) override;
+  void Printf(PRINTF_FORMAT_STRING const char *fmt, ...) override;
+  float Knob(char *knobname, float *setvalue = nullptr) override;
+
+  // Gets the current color mesh vertex format etc. for the input layout.
+  Texture_t &GetTexture(ShaderAPITextureHandle_t hTexture) {
+    return m_Textures[hTexture];
+  }
+  void AssertValidTextureHandle([[maybe_unused]] ShaderAPITextureHandle_t h) {
+    Assert(TextureIsAllocated(h));
+  }
+  SamplerState_t &SamplerState(int nSampler) {
+    return m_DynamicState.m_SamplerState[nSampler];
+  }
+  const SamplerState_t &SamplerState(int nSampler) const {
+    return m_DynamicState.m_SamplerState[nSampler];
+  }
+  TextureStageState_t &TextureStage(int stage) {
+    return m_DynamicState.m_TextureStage[stage];
+  }
+  bool TextureIsAllocated(ShaderAPITextureHandle_t hTexture) {
+    return m_Textures.IsValidIndex(hTexture) &&
+           (GetTexture(hTexture).m_Flags & Texture_t::IS_ALLOCATED);
   }
 
- private:
-  // Returns a d3d texture associated with a texture handle
-  IDirect3DBaseTexture *GetD3DTexture(
-      ShaderAPITextureHandle_t hTexture) override {
+ public:
+  // Methods of IShaderAPI / IShaderDynamicAPI, grouped like shaderapidx8.cpp.
+  IDirect3DBaseTexture *GetD3DTexture(ShaderAPITextureHandle_t) override {
     Assert(0);
     return nullptr;
   }
-
-  void QueueResetRenderState() override {}
-
-  void SetTopology(MaterialPrimitiveType_t topology);
-
+  void QueueResetRenderState() override;
   bool DoRenderTargetsNeedSeparateDepthBuffer() const override;
-
-  void SetHardwareGammaRamp(float) {}
-
-  // Used to clear the transition table when we know it's become invalid.
   void ClearSnapshots() override;
-
-  // Sets the mode...
   bool SetMode(void *hwnd, unsigned nAdapter,
                const ShaderDeviceInfo_t &info) override;
-
-  // Queued, applied at the end of the next Present.
   void ChangeVideoMode(const ShaderDeviceInfo_t &info) override;
-
-  // Called when the dx support level has changed
-  void DXSupportLevelChanged() override {}
-
-  void EnableUserClipTransformOverride(bool) override {}
-  void UserClipTransform(const VMatrix &) override {}
-  virtual bool GetUserClipTransform(VMatrix &) { return false; }
-
-  // Sets the default *dynamic* state
+  void DXSupportLevelChanged() override;
+  void EnableUserClipTransformOverride(bool bEnable) override;
+  void UserClipTransform(const VMatrix &worldToProjection) override;
   void SetDefaultState() override;
-
-  // Returns the snapshot id for the shader state
   StateSnapshot_t TakeSnapshot() override;
-
-  // Returns true if the state snapshot is transparent
   bool IsTranslucent(StateSnapshot_t id) const override;
   bool IsAlphaTested(StateSnapshot_t id) const override;
   bool UsesVertexAndPixelShaders(StateSnapshot_t id) const override;
   bool IsDepthWriteEnabled(StateSnapshot_t id) const override;
-
-  // Gets the vertex format for a set of snapshot ids
   VertexFormat_t ComputeVertexFormat(int numSnapshots,
                                      StateSnapshot_t *pIds) const override;
-
-  // Gets the vertex format for a set of snapshot ids
   VertexFormat_t ComputeVertexUsage(int numSnapshots,
                                     StateSnapshot_t *pIds) const override;
-
-  // Begins a rendering pass that uses a state snapshot
+  MorphFormat_t ComputeMorphFormat(int numSnapshots,
+                                   StateSnapshot_t *pIds) const override;
   void BeginPass(StateSnapshot_t snapshot) override;
-
-  // Uses a state snapshot
   void UseSnapshot(StateSnapshot_t snapshot);
-
-  // Use this to get the mesh builder that allows us to modify vertex data
   CMeshBuilder *GetVertexModifyBuilder() override;
-
-  // Sets the color to modulate by
   void Color3f(float r, float g, float b) override;
   void Color3fv(float const *pColor) override;
   void Color4f(float r, float g, float b, float a) override;
   void Color4fv(float const *pColor) override;
-
-  // Faster versions of color
   void Color3ub(unsigned char r, unsigned char g, unsigned char b) override;
   void Color3ubv(unsigned char const *rgb) override;
   void Color4ub(unsigned char r, unsigned char g, unsigned char b,
                 unsigned char a) override;
   void Color4ubv(unsigned char const *rgba) override;
-
-  // Sets the lights
   void SetLight(int lightNum, const LightDesc_t &desc) override;
   void SetAmbientLight(float r, float g, float b) override;
   void SetAmbientLightCube(Vector4D cube[6]) override;
-  void SetLightingOrigin(Vector) override {}
-
-  // Get the lights
-  int GetMaxLights(void) const override;
+  void SetLightingOrigin(Vector vLightingOrigin) override;
+  int GetMaxLights() const override;
   const LightDesc_t &GetLight(int lightNum) const override;
-
-  // Render state for the ambient light cube (vertex shaders)
   void SetVertexShaderStateAmbientLightCube() override;
-  void SetPixelShaderStateAmbientLightCube(
-      int pshReg, bool bForceToBlack = false) override {}
-  void SetPixelShaderStateAmbientLightCube(int pshReg) {}
-  void GetDX9LightState(LightState_t *state) const override {}
-
-  float GetAmbientLightCubeLuminance(void) override { return 0.0f; }
-
+  void SetPixelShaderStateAmbientLightCube(int pshReg,
+                                           bool bForceToBlack = false) override;
+  void GetDX9LightState(LightState_t *state) const override;
+  float GetAmbientLightCubeLuminance() override;
   void SetSkinningMatrices() override;
-
-  // Lightmap texture binding
-  void BindLightmap(TextureStage_t stage);
-  void BindLightmapAlpha(TextureStage_t stage) {}
-  void BindBumpLightmap(TextureStage_t stage);
-  void BindFullbrightLightmap(TextureStage_t stage);
-  void BindWhite(TextureStage_t stage);
-  void BindBlack(TextureStage_t stage);
-  void BindGrey(TextureStage_t stage);
-  void BindFBTexture(TextureStage_t stage, int textureIdex);
-  void CopyRenderTargetToTexture(ShaderAPITextureHandle_t texID) override {}
-
+  void CopyRenderTargetToTexture(ShaderAPITextureHandle_t texID) override;
   void CopyRenderTargetToTextureEx(ShaderAPITextureHandle_t texID,
                                    int nRenderTargetID, Rect_t *pSrcRect,
-                                   Rect_t *pDstRect) override {}
-
+                                   Rect_t *pDstRect) override;
   void CopyTextureToRenderTargetEx(int nRenderTargetID,
                                    ShaderAPITextureHandle_t textureHandle,
-                                   Rect_t *pSrcRect = NULL,
-                                   Rect_t *pDstRect = NULL) override {}
-
-  // Special system flat normal map binding.
-  void BindFlatNormalMap(TextureStage_t stage);
-  void BindNormalizationCubeMap(TextureStage_t stage);
-  void BindSignedNormalizationCubeMap(TextureStage_t stage);
-
-  // Set the number of bone weights
+                                   Rect_t *pSrcRect = nullptr,
+                                   Rect_t *pDstRect = nullptr) override;
   void SetNumBoneWeights(int numBones) override;
-
-  // Flushes any primitives that are buffered
+  void EnableHWMorphing(bool bEnable) override;
   void FlushBufferedPrimitives() override;
-
-  // Creates/destroys Mesh
-  IMesh *CreateStaticMesh(VertexFormat_t fmt, const char *pTextureBudgetGroup,
-                          IMaterial *pMaterial = NULL);
-  void DestroyStaticMesh(IMesh *mesh);
-
-  // Gets the dynamic mesh; note that you've got to render the mesh
-  // before calling this function a second time. Clients should *not*
-  // call DestroyStaticMesh on the mesh returned by this call.
   IMesh *GetDynamicMesh(IMaterial *pMaterial, int nHWSkinBoneCount,
                         bool buffered, IMesh *pVertexOverride,
                         IMesh *pIndexOverride) override;
@@ -317,32 +565,20 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
                           int nHWSkinBoneCount, bool buffered,
                           IMesh *pVertexOverride,
                           IMesh *pIndexOverride) override;
-  IVertexBuffer *GetDynamicVertexBuffer(IMaterial *pMaterial, bool buffered) {
-    Assert(0);
-    return NULL;
-  }
-  IIndexBuffer *GetDynamicIndexBuffer(IMaterial *pMaterial, bool buffered) {
-    Assert(0);
-    return NULL;
-  }
   IMesh *GetFlexMesh() override;
-
-  // Renders a single pass of a material
   void RenderPass(int nPass, int nPassCount) override;
-
-  // stuff related to matrix stacks
   void MatrixMode(MaterialMatrixMode_t matrixMode) override;
   void PushMatrix() override;
   void PopMatrix() override;
   void LoadMatrix(float *m) override;
-  void LoadBoneMatrix(int boneIndex, const float *m) override {}
+  void LoadBoneMatrix(int boneIndex, const float *m) override;
   void MultMatrix(float *m) override;
   void MultMatrixLocal(float *m) override;
   void GetMatrix(MaterialMatrixMode_t matrixMode, float *dst) override;
-  void LoadIdentity(void) override;
-  void LoadCameraToWorld(void) override;
-  void Ortho(double left, double top, double right, double bottom, double zNear,
-             double zFar) override;
+  void LoadIdentity() override;
+  void LoadCameraToWorld() override;
+  void Ortho(double left, double top, double right, double bottom,
+             double zNear, double zFar) override;
   void PerspectiveX(double fovx, double aspect, double zNear,
                     double zFar) override;
   void PerspectiveOffCenterX(double fovx, double aspect, double zNear,
@@ -353,144 +589,78 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   void Translate(float x, float y, float z) override;
   void Scale(float x, float y, float z) override;
   void ScaleXY(float x, float y) override;
-
-  void Viewport(int x, int y, int width, int height);
-  void GetViewport(int &x, int &y, int &width, int &height) const;
-
-  // Fog methods...
-  void FogMode(MaterialFogMode_t fogMode);
   void FogStart(float fStart) override;
   void FogEnd(float fEnd) override;
   void SetFogZ(float fogZ) override;
   void FogMaxDensity(float flMaxDensity) override;
   void GetFogDistances(float *fStart, float *fEnd, float *fFogZ) override;
-  void FogColor3f(float r, float g, float b);
-  void FogColor3fv(float const *rgb);
-  void FogColor3ub(unsigned char r, unsigned char g, unsigned char b);
-  void FogColor3ubv(unsigned char const *rgb);
-
   void SceneFogColor3ub(unsigned char r, unsigned char g,
                         unsigned char b) override;
   void SceneFogMode(MaterialFogMode_t fogMode) override;
   void GetSceneFogColor(unsigned char *rgb) override;
+  void GetSceneFogColor(unsigned char *r, unsigned char *g, unsigned char *b);
   MaterialFogMode_t GetSceneFogMode() override;
+  MaterialFogMode_t GetPixelFogMode();
   int GetPixelFogCombo() override;
-  int GetPixelFogCombo1(bool bRadial) override;
-
+  int GetPixelFogCombo1(bool bSupportsRadial) override;
+  bool ShouldUsePixelFogForMode(MaterialFogMode_t fogMode);
   void SetHeightClipZ(float z) override;
   void SetHeightClipMode(enum MaterialHeightClipMode_t heightClipMode) override;
-
   void SetClipPlane(int index, const float *pPlane) override;
   void EnableClipPlane(int index, bool bEnable) override;
-
   void SetFastClipPlane(const float *pPlane) override;
   void EnableFastClip(bool bEnable) override;
-
-  // We use smaller dynamic VBs during level transitions, to free up memory
-  int GetCurrentDynamicVBSize(void) override;
+  int GetCurrentDynamicVBSize() override;
   void DestroyVertexBuffers(bool bExitingLevel = false) override;
-
-  // Sets the vertex and pixel shaders
-  void SetVertexShaderIndex(int vshIndex) override;
-  void SetPixelShaderIndex(int pshIndex) override;
-
-  // Sets the constant register for vertex and pixel shaders
+  void SetVertexShaderIndex(int vshIndex = -1) override;
+  void SetPixelShaderIndex(int pshIndex = 0) override;
   void SetVertexShaderConstant(int var, float const *pVec, int numConst = 1,
                                bool bForce = false) override;
   void SetPixelShaderConstant(int var, float const *pVec, int numConst = 1,
                               bool bForce = false) override;
-
   void SetBooleanVertexShaderConstant(int var, BOOL const *pVec,
                                       int numBools = 1,
-                                      bool bForce = false) override {
-    Assert(0);
-  }
-
+                                      bool bForce = false) override;
   void SetIntegerVertexShaderConstant(int var, int const *pVec,
                                       int numIntVecs = 1,
-                                      bool bForce = false) override {
-    Assert(0);
-  }
-
+                                      bool bForce = false) override;
   void SetBooleanPixelShaderConstant(int var, BOOL const *pVec,
                                      int numBools = 1,
-                                     bool bForce = false) override {
-    Assert(0);
-  }
-
+                                     bool bForce = false) override;
   void SetIntegerPixelShaderConstant(int var, int const *pVec,
                                      int numIntVecs = 1,
-                                     bool bForce = false) override {
-    Assert(0);
-  }
-
-  bool ShouldWriteDepthToDestAlpha(void) const override {
-    Assert(0);
-    return false;
-  }
-
-  void InvalidateDelayedShaderConstants(void) override;
-
-  // Gamma<->Linear conversions according to the video hardware we're running on
-  float GammaToLinear_HardwareSpecific(float fGamma) const override {
-    return 0.;
-  }
-
-  float LinearToGamma_HardwareSpecific(float fLinear) const override {
-    return 0.;
-  }
-
-  // Set's the linear->gamma conversion textures to use for this hardware for
-  // both srgb writes enabled and disabled(identity)
+                                     bool bForce = false) override;
+  bool ShouldWriteDepthToDestAlpha() const override;
+  void InvalidateDelayedShaderConstants() override;
+  float GammaToLinear_HardwareSpecific(float fGamma) const override;
+  float LinearToGamma_HardwareSpecific(float fLinear) const override;
   void SetLinearToGammaConversionTextures(
       ShaderAPITextureHandle_t hSRGBWriteEnabledTexture,
       ShaderAPITextureHandle_t hIdentityTexture) override;
-
-  // Cull mode
   void CullMode(MaterialCullMode_t cullMode) override;
-
-  // Force writes only when z matches. . . useful for stenciling things out
-  // by rendering the desired Z values ahead of time.
   void ForceDepthFuncEquals(bool bEnable) override;
-
-  // Forces Z buffering on or off
   void OverrideDepthEnable(bool bEnable, bool bDepthEnable) override;
-  // Forces alpha writes on or off
   void OverrideAlphaWriteEnable(bool bOverrideEnable,
                                 bool bAlphaWriteEnable) override;
-  // forces color writes on or off
   void OverrideColorWriteEnable(bool bOverrideEnable,
                                 bool bColorWriteEnable) override;
-
-  // Sets the shade mode
   void ShadeMode(ShaderShadeMode_t mode) override;
-
-  // Binds a particular material to render with
   void Bind(IMaterial *pMaterial) override;
-
-  // Returns the nearest supported format
   ImageFormat GetNearestSupportedFormat(
       ImageFormat fmt, bool bFilteringRequired = true) const override;
   ImageFormat GetNearestRenderTargetFormat(ImageFormat fmt) const override;
-
-  // Sets the texture state
   void BindTexture(Sampler_t stage,
                    ShaderAPITextureHandle_t textureHandle) override;
-
-  void SetRenderTarget(ShaderAPITextureHandle_t colorTextureHandle,
-                       ShaderAPITextureHandle_t depthTextureHandle) override {}
-
-  void SetRenderTargetEx(int nRenderTargetID,
-                         ShaderAPITextureHandle_t colorTextureHandle,
-                         ShaderAPITextureHandle_t depthTextureHandle) override {
-  }
-
-  // Indicates we're going to be modifying this texture
-  // TexImage2D, TexSubImage2D, TexWrap, TexMinFilter, and TexMagFilter
-  // all use the texture specified by this function.
+  void SetRenderTarget(
+      ShaderAPITextureHandle_t colorTextureHandle = SHADER_RENDERTARGET_BACKBUFFER,
+      ShaderAPITextureHandle_t depthTextureHandle =
+          SHADER_RENDERTARGET_DEPTHBUFFER) override;
+  void SetRenderTargetEx(
+      int nRenderTargetID,
+      ShaderAPITextureHandle_t colorTextureHandle = SHADER_RENDERTARGET_BACKBUFFER,
+      ShaderAPITextureHandle_t depthTextureHandle =
+          SHADER_RENDERTARGET_DEPTHBUFFER) override;
   void ModifyTexture(ShaderAPITextureHandle_t textureHandle) override;
-
-  // Texture management methods
   void TexImage2D(int level, int cubeFace, ImageFormat dstFormat, int zOffset,
                   int width, int height, ImageFormat srcFormat,
                   bool bSrcIsTiled, void *imageData) override;
@@ -498,18 +668,16 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
                      int zOffset, int width, int height, ImageFormat srcFormat,
                      int srcStride, bool bSrcIsTiled, void *imageData) override;
   void TexImageFromVTF(IVTFTexture *pVTF, int iVTFFrame) override;
-
   bool TexLock(int level, int cubeFaceID, int xOffset, int yOffset, int width,
                int height, CPixelWriter &writer) override;
   void TexUnlock() override;
-
-  // These are bound to the texture, not the texture environment
   void TexMinFilter(ShaderTexFilterMode_t texFilterMode) override;
   void TexMagFilter(ShaderTexFilterMode_t texFilterMode) override;
   void TexWrap(ShaderTexCoordComponent_t coord,
                ShaderTexWrapMode_t wrapMode) override;
   void TexSetPriority(int priority) override;
-
+  void TexLodClamp(int finest) override;
+  void TexLodBias(float bias) override;
   ShaderAPITextureHandle_t CreateTexture(
       int width, int height, int depth, ImageFormat dstImageFormat,
       int numMipLevels, int numCopies, int flags, const char *pDebugName,
@@ -526,363 +694,519 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   void DeleteTexture(ShaderAPITextureHandle_t textureHandle) override;
   bool IsTexture(ShaderAPITextureHandle_t textureHandle) override;
   bool IsTextureResident(ShaderAPITextureHandle_t textureHandle) override;
-
-  // stuff that isn't to be used from within a shader
   void ClearBuffersObeyStencil(bool bClearColor, bool bClearDepth) override;
   void ClearBuffersObeyStencilEx(bool bClearColor, bool bClearAlpha,
                                  bool bClearDepth) override;
-  void PerformFullScreenStencilOperation(void) override;
+  void PerformFullScreenStencilOperation() override;
   void ReadPixels(int x, int y, int width, int height, unsigned char *data,
                   ImageFormat dstFormat) override;
   void ReadPixels(Rect_t *pSrcRect, Rect_t *pDstRect, unsigned char *data,
                   ImageFormat dstFormat, int nDstStride) override;
-
-  // Selection mode methods
   int SelectionMode(bool selectionMode) override;
   void SelectionBuffer(unsigned int *pBuffer, int size) override;
   void ClearSelectionNames() override;
   void LoadSelectionName(int name) override;
   void PushSelectionName(int name) override;
   void PopSelectionName() override;
-
   void FlushHardware() override;
   void ResetRenderState(bool bFullReset = true) override;
-
-  // Can we download textures?
   bool CanDownloadTextures() const override;
-
-  // Board-independent calls, here to unify how shaders set state
-  // Implementations should chain back to IShaderUtil->BindTexture(), etc.
-
-  // Use this to begin and end the frame
   void BeginFrame() override;
   void EndFrame() override;
-
-  // returns current time
   double CurrentTime() const override;
-
-  // Get the current camera position in world space.
   void GetWorldSpaceCameraPosition(float *pPos) const override;
-
-  void ForceHardwareSync(void) override;
-
-  int GetCurrentNumBones(void) const override;
+  void ForceHardwareSync() override;
+  int GetCurrentNumBones() const override;
   bool IsHWMorphingEnabled() const override;
-  int GetCurrentLightCombo(void) const override;
-  int MapLightComboToPSLightCombo(int nLightCombo) const;
-  MaterialFogMode_t GetCurrentFogType(void) const override;
-
+  int GetCurrentLightCombo() const override;
+  MaterialFogMode_t GetCurrentFogType() const override;
   void RecordString(const char *pStr);
-
   void EvictManagedResources() override;
-
   void SetTextureTransformDimension(TextureStage_t textureStage, int dimension,
                                     bool projected) override;
-  void DisableTextureTransform(TextureStage_t textureStage) override {}
+  void DisableTextureTransform(TextureStage_t textureStage) override;
   void SetBumpEnvMatrix(TextureStage_t textureStage, float m00, float m01,
                         float m10, float m11) override;
-
-  // Gets the lightmap dimensions
   void GetLightmapDimensions(int *w, int *h) override;
-
   void SyncToken(const char *pToken) override;
-
-  // Setup standard vertex shader constants (that don't change)
-  // This needs to be called anytime that overbright changes.
-  void SetStandardVertexShaderConstants(float fOverbright) override {}
-
-  // Scissor Rect
+  void SetStandardVertexShaderConstants(float fOverbright) override;
   void SetScissorRect(const int nLeft, const int nTop, const int nRight,
-                      const int nBottom, const bool bEnableScissor) override {}
-
-  // Reports support for a given CSAA mode
-  bool SupportsCSAAMode(int nNumSamples, int nQualityLevel) override {
-    return false;
-  }
-
-  // Level of anisotropic filtering
-  void SetAnisotropicLevel(int nAnisotropyLevel) override {}
-
-  void SetDefaultDynamicState() {}
-  void CommitPixelShaderLighting(int pshReg) override {}
-
-  void MarkUnusedVertexFields(unsigned int nFlags, int nTexCoordCount,
-                              bool *pUnusedTexCoords) override {}
-
-  ShaderAPIOcclusionQuery_t CreateOcclusionQueryObject(void) override {
-    return INVALID_SHADERAPI_OCCLUSION_QUERY_HANDLE;
-  }
-
-  void DestroyOcclusionQueryObject(ShaderAPIOcclusionQuery_t handle) override {}
-
-  void BeginOcclusionQueryDrawing(ShaderAPIOcclusionQuery_t handle) override {}
-
-  void EndOcclusionQueryDrawing(ShaderAPIOcclusionQuery_t handle) override {}
-
+                      const int nBottom, const bool bEnableScissor) override;
+  bool SupportsCSAAMode(int nNumSamples, int nQualityLevel) override;
+  bool SupportsMSAAMode(int nMSAAMode) override;
+  void SetAnisotropicLevel(int nAnisotropyLevel) override;
+  void CommitPixelShaderLighting(int pshReg) override;
+  ShaderAPIOcclusionQuery_t CreateOcclusionQueryObject() override;
+  void DestroyOcclusionQueryObject(ShaderAPIOcclusionQuery_t handle) override;
+  void BeginOcclusionQueryDrawing(ShaderAPIOcclusionQuery_t handle) override;
+  void EndOcclusionQueryDrawing(ShaderAPIOcclusionQuery_t handle) override;
   int OcclusionQuery_GetNumPixelsRendered(ShaderAPIOcclusionQuery_t handle,
-                                          bool bFlush) override {
-    return 0;
-  }
-
-  void AcquireThreadOwnership() override {}
-  void ReleaseThreadOwnership() override {}
-
-  virtual bool SupportsBorderColor() const { return false; }
-  virtual bool SupportsFetch4() const { return false; }
-  void EnableBuffer2FramesAhead(bool bEnable) override {}
-
+                                          bool bFlush) override;
+  void AcquireThreadOwnership() override;
+  void ReleaseThreadOwnership() override;
+  bool SupportsBorderColor() const;
+  bool SupportsFetch4() const;
+  void EnableBuffer2FramesAhead(bool bEnable) override;
   void SetDepthFeatheringPixelShaderConstant(int iConstant,
-                                             float fDepthBlendScale) override {}
-
-  void SetPixelShaderFogParams(int reg) override {}
-
-  bool InFlashlightMode() const override { return false; }
-
-  bool InEditorMode() const override { return false; }
-
-  // What fields in the morph do we actually use?
-  MorphFormat_t ComputeMorphFormat(int numSnapshots,
-                                   StateSnapshot_t *pIds) const override {
-    return 0;
-  }
-
-  // Gets the bound morph's vertex format; returns 0 if no morph is bound
-  MorphFormat_t GetBoundMorphFormat() override { return 0; }
-
+                                             float fDepthBlendScale) override;
+  void SetPixelShaderFogParams(int reg) override;
+  void SetPixelShaderFogParams(int reg, ShaderFogMode_t fogMode);
+  bool InFlashlightMode() const override;
+  bool InEditorMode() const override;
+  MorphFormat_t GetBoundMorphFormat() override;
   void GetStandardTextureDimensions(int *pWidth, int *pHeight,
                                     StandardTextureId_t id) override;
-
-  // Binds a standard texture
-  void BindStandardTexture(Sampler_t stage, StandardTextureId_t id) override {}
-
+  void BindStandardTexture(Sampler_t stage, StandardTextureId_t id) override;
   void BindStandardVertexTexture(VertexTextureSampler_t stage,
-                                 StandardTextureId_t id) override {}
-
+                                 StandardTextureId_t id) override;
   void SetFlashlightState(const FlashlightState_t &state,
-                          const VMatrix &worldToTexture) override {}
-
+                          const VMatrix &worldToTexture) override;
   void SetFlashlightStateEx(const FlashlightState_t &state,
                             const VMatrix &worldToTexture,
-                            ITexture *pFlashlightDepthTexture) override {}
-
+                            ITexture *pFlashlightDepthTexture) override;
   const FlashlightState_t &GetFlashlightState(
-      VMatrix &worldToTexture) const override {
-    static FlashlightState_t blah;
-    return blah;
-  }
-
+      VMatrix &worldToTexture) const override;
   const FlashlightState_t &GetFlashlightStateEx(
       VMatrix &worldToTexture,
-      ITexture **pFlashlightDepthTexture) const override {
-    static FlashlightState_t blah;
-    return blah;
-  }
-
-  virtual void SetModeChangeCallback(ModeChangeCallbackFunc_t func) {}
-
+      ITexture **pFlashlightDepthTexture) const override;
   void ClearVertexAndPixelShaderRefCounts() override;
-
   void PurgeUnusedVertexAndPixelShaders() override;
-
-  // Binds a vertex texture to a particular texture stage in the vertex pipe
   void BindVertexTexture(VertexTextureSampler_t nStage,
-                         ShaderAPITextureHandle_t hTexture) override {}
-
-  // Sets morph target factors
-  void SetFlexWeights(int nFirstWeight, int nCount,
-                      const MorphWeight_t *pWeights) override {}
-
-  // NOTE: Stuff after this is added after shipping HL2.
-  ITexture *GetRenderTargetEx(int nRenderTargetID) override { return NULL; }
-
-  void SetToneMappingScaleLinear(const Vector &scale) override {}
-
-  const Vector &GetToneMappingScaleLinear(void) const override {
-    static Vector dummy;
-    return dummy;
-  }
-
-  float GetLightMapScaleFactor(void) const override { return 1.0; }
-
-  // For dealing with device lost in cases where SwapBuffers isn't called all
-  // the time (Hammer)
-  void HandleDeviceLost() override {}
-
-  void EnableLinearColorSpaceFrameBuffer(bool bEnable) override {}
-
-  // Lets the shader know about the full-screen texture so it can
-  void SetFullScreenTextureHandle(ShaderAPITextureHandle_t h) override {}
-
-  void SetFloatRenderingParameter(int parm_number, float value) override {}
-
-  void SetIntRenderingParameter(int parm_number, int value) override {}
+                         ShaderAPITextureHandle_t hTexture) override;
+  ITexture *GetRenderTargetEx(int nRenderTargetID) override;
+  void SetToneMappingScaleLinear(const Vector &scale) override;
+  const Vector &GetToneMappingScaleLinear() const override;
+  float GetLightMapScaleFactor() const override;
+  void HandleDeviceLost() override;
+  void EnableLinearColorSpaceFrameBuffer(bool bEnable) override;
+  void SetFullScreenTextureHandle(ShaderAPITextureHandle_t h) override;
+  void SetFloatRenderingParameter(int parm_number, float value) override;
+  void SetIntRenderingParameter(int parm_number, int value) override;
   void SetVectorRenderingParameter(int parm_number,
-                                   Vector const &value) override {}
-
-  float GetFloatRenderingParameter(int parm_number) const override { return 0; }
-
-  int GetIntRenderingParameter(int parm_number) const override { return 0; }
-
-  Vector GetVectorRenderingParameter(int parm_number) const override {
-    return Vector(0, 0, 0);
-  }
-
-  // Methods related to stencil
-  void SetStencilEnable(bool onoff) override {}
-
-  void SetStencilFailOperation(StencilOperation_t op) override {}
-
-  void SetStencilZFailOperation(StencilOperation_t op) override {}
-
-  void SetStencilPassOperation(StencilOperation_t op) override {}
-
-  void SetStencilCompareFunction(StencilComparisonFunction_t cmpfn) override {}
-
-  void SetStencilReferenceValue(int ref) override {}
-
-  void SetStencilTestMask(uint32 msk) override {}
-
-  void SetStencilWriteMask(uint32 msk) override {}
-
+                                   Vector const &value) override;
+  float GetFloatRenderingParameter(int parm_number) const override;
+  int GetIntRenderingParameter(int parm_number) const override;
+  Vector GetVectorRenderingParameter(int parm_number) const override;
+  void SetStencilEnable(bool onoff) override;
+  void SetStencilFailOperation(StencilOperation_t op) override;
+  void SetStencilZFailOperation(StencilOperation_t op) override;
+  void SetStencilPassOperation(StencilOperation_t op) override;
+  void SetStencilCompareFunction(StencilComparisonFunction_t cmpfn) override;
+  void SetStencilReferenceValue(int ref) override;
+  void SetStencilTestMask(uint32 msk) override;
+  void SetStencilWriteMask(uint32 msk) override;
   void ClearStencilBufferRectangle(int xmin, int ymin, int xmax, int ymax,
-                                   int value) override {}
-
-  void GetDXLevelDefaults(uint &max_dxlevel,
-                          uint &recommended_dxlevel) override {
-    // DirectX 11.4.
-    max_dxlevel = recommended_dxlevel = 114;
-  }
-
+                                   int value) override;
+  void GetDXLevelDefaults(uint &max_dxlevel, uint &recommended_dxlevel) override;
   void GetMaxToRender(IMesh *pMesh, bool bMaxUntilFlush, int *pMaxVerts,
-                      int *pMaxIndices) override {
-    *pMaxVerts = 32768;
-    *pMaxIndices = 32768;
-  }
-
-  // Returns the max possible vertices + indices to render in a single draw call
-  int GetMaxVerticesToRender(IMaterial *pMaterial) override { return 32768; }
-
-  int GetMaxIndicesToRender() override { return 32768; }
+                      int *pMaxIndices) override;
+  int GetMaxVerticesToRender(IMaterial *pMaterial) override;
+  int GetMaxIndicesToRender() override;
   int CompareSnapshots(StateSnapshot_t snapshot0,
-                       StateSnapshot_t snapshot1) override {
-    return 0;
-  }
-
-  void DisableAllLocalLights() override {}
-
-  bool SupportsMSAAMode(int nMSAAMode) override { return false; }
-
-  // Hooks for firing PIX events from outside the Material System...
-  void SetPIXMarker(unsigned long color, const char *szName) override {}
-
+                       StateSnapshot_t snapshot1) override;
+  void DisableAllLocalLights() override;
+  void SetPIXMarker(unsigned long color, const char *szName) override;
   void ComputeVertexDescription(unsigned char *pBuffer,
                                 VertexFormat_t vertexFormat,
-                                MeshDesc_t &desc) const override {}
-
-  bool SupportsShadowDepthTextures() override { return false; }
-
-  int NeedsShaderSRGBConversion(void) const { return 1; }
-
-  bool SupportsFetch4() override { return false; }
-
+                                MeshDesc_t &desc) const override {
+    return MeshMgr()->ComputeVertexDescription(pBuffer, vertexFormat, desc);
+  }
+  bool SupportsShadowDepthTextures() override;
+  bool SupportsFetch4() override;
   void SetShadowDepthBiasFactors(float fShadowSlopeScaleDepthBias,
-                                 float fShadowDepthBias) override {}
-
-  void SetDisallowAccess(bool) override {}
-  void EnableShaderShaderMutex(bool) override {}
-  void ShaderLock() override {}
-  void ShaderUnlock() override {}
-  void EnableHWMorphing(bool bEnable) override {}
-  ImageFormat GetNullTextureFormat(void) override {
-    return IMAGE_FORMAT_ABGR8888;
-  }  // stub
-  void PushDeformation(DeformationBase_t const *Deformation) override {}
-
-  void PopDeformation() override {}
-
-  intp GetNumActiveDeformations() const override { return 0; }
-
-  void ExecuteCommandBuffer(uint8 *pBuf) override {}
-
-  void SetStandardTextureHandle(StandardTextureId_t,
-                                ShaderAPITextureHandle_t) override {}
-
-  void SetPSNearAndFarZ(int pshReg) override {}
-
+                                 float fShadowDepthBias) override;
+  void SetDisallowAccess(bool b) override { g_bShaderAccessDisallowed = b; }
+  void EnableShaderShaderMutex(bool b) override {
+    Assert(g_ShaderMutex.GetOwnerId() == 0);
+    g_bUseShaderMutex = b;
+  }
+  void ShaderLock() override { g_ShaderMutex.Lock(); }
+  void ShaderUnlock() override { g_ShaderMutex.Unlock(); }
+  ImageFormat GetNullTextureFormat() override;
+  void PushDeformation(DeformationBase_t const *Deformation) override;
+  void PopDeformation() override;
+  intp GetNumActiveDeformations() const override;
+  void ExecuteCommandBuffer(uint8 *pBuf) override;
+  void SetStandardTextureHandle(StandardTextureId_t nId,
+                                ShaderAPITextureHandle_t) override;
+  void SetPSNearAndFarZ(int pshReg) override;
   void CopyRenderTargetToScratchTexture(ShaderAPITextureHandle_t srcRt,
                                         ShaderAPITextureHandle_t dstTex,
-                                        Rect_t *pSrcRect = NULL,
-                                        Rect_t *pDstRect = NULL) override {
-    Assert(0);
-  }
-
+                                        Rect_t *pSrcRect = nullptr,
+                                        Rect_t *pDstRect = nullptr) override;
   void LockRect(void **pOutBits, int *pOutPitch,
                 ShaderAPITextureHandle_t texHandle, int mipmap, int x, int y,
-                int w, int h, bool bWrite, bool bRead) override {
-    Assert(0);
-  }
-
-  void UnlockRect(ShaderAPITextureHandle_t texHandle, int mipmap) override {
-    Assert(0);
-  }
-
-  // Set the finest mipmap that can be used for the texture which is currently
-  // being modified.
-  void TexLodClamp(int finest) override { Assert(0); }
-
-  // Set the Lod Bias for the texture which is currently being modified.
-  void TexLodBias(float bias) override { Assert(0); }
-
+                int w, int h, bool bWrite, bool bRead) override;
+  void UnlockRect(ShaderAPITextureHandle_t texHandle, int mipmap) override;
   void CopyTextureToTexture(ShaderAPITextureHandle_t srcTex,
-                            ShaderAPITextureHandle_t dstTex) override {
-    Assert(0);
-  }
-
+                            ShaderAPITextureHandle_t dstTex) override;
   int GetPackedDeformationInformation(int nMaskOfUnderstoodDeformations,
                                       float *pConstantValuesOut,
                                       int nBufferSize, int nMaximumDeformations,
-                                      int *pNumDefsOut) const override {
-    *pNumDefsOut = 0;
-    return 0;
-  }
-
-  bool OwnGPUResources(bool bEnable) override { return false; }
+                                      int *pNumDefsOut) const override;
+  bool OwnGPUResources(bool bEnable) override;
+  void EnableAlphaToCoverage() override;
+  void DisableAlphaToCoverage() override;
+  ImageFormat GetShadowDepthTextureFormat() override;
 
  private:
   enum {
-    TRANSLUCENT = 0x1,
-    ALPHATESTED = 0x2,
-    VERTEX_AND_PIXEL_SHADERS = 0x4,
-    DEPTHWRITE = 0x8,
+    INVALID_TRANSITION_OP = 0xFFFF,
   };
-  void EnableAlphaToCoverage() override {}
-  void DisableAlphaToCoverage() override {}
 
-  ImageFormat GetShadowDepthTextureFormat() override {
-    return IMAGE_FORMAT_UNKNOWN;
+  // Device deactivated (removed, or not yet created).
+  bool IsDeactivated() const;
+
+  // Applies dynamic state which depends on the shadow state, when the
+  // shadow state changes (D3D9 transition table callbacks).
+  void ApplyShadowState(const ShadowState_t &state);
+
+  // Internal render state.
+  void InitRenderState();
+  void InitVertexAndPixelShaders();
+  void CreateMatrixStacks();
+  void FreeMatrixStacks();
+  void ClearStdTextureHandles();
+  void SetDefaultMaterial() {}
+  void SetCullModeState(bool bEnable, D3DCULL nDesiredCullMode);
+  void SetRenderState(D3DRENDERSTATETYPE state, DWORD val,
+                      bool bFlushBufferedPrimitivesIfChanged = false);
+  void SetRenderStateForce(D3DRENDERSTATETYPE state, DWORD val) {
+    m_DynamicState.m_RenderState[state] = val;
   }
+  void SetTextureStageState(int, D3DTEXTURESTAGESTATETYPE, DWORD) {}
+  void DiscardVertexBuffers();
+  D3DCOLOR GetActualClearColor(D3DCOLOR clearColor);
+  void FlushBufferedPrimitivesInternal();
 
-  //
-  // NOTE: Under here are real methods being used by Dx11 implementation
-  // above is stuff I still have to port over.
-  //
- private:
-  void ClearShaderState(ShaderStateDx11_t *pState);
-  void CommitStateChanges(bool bForce = false);
+  // Matrices.
+  int GetMatrixStack(MaterialMatrixMode_t mode) const;
+  bool MatrixIsChanging(TransformType_t transform = TRANSFORM_IS_GENERAL);
+  void UpdateMatrixTransform(TransformType_t transform = TRANSFORM_IS_GENERAL);
+  const DirectX::XMMATRIX &GetProjectionMatrix();
+  const DirectX::XMMATRIX &GetTransform(int i);
+  void SetVertexShaderViewProj();
+  void SetVertexShaderModelViewProjAndModelView();
+  void XM_CALLCONV XMMatrixToVMatrix(DirectX::FXMMATRIX in, VMatrix &out);
+  DirectX::XMMATRIX XM_CALLCONV VMatrixToXMMatrix(const VMatrix &in);
+  void UpdateFastClipUserClipPlane();
+  void MarkAllUserClipPlanesDirty();
+  DirectX::XMMATRIX XM_CALLCONV GetUserClipTransform();
+  bool VertexShaderTransformChanged(int i);
+  void UpdateVertexShaderMatrix(int iMatrix);
+  void SetVertexShaderStateSkinningMatrices();
+  void CommitVertexShaderTransforms();
+  void CommitPerPassVertexShaderTransforms();
+  void CommitFastClipPlane();
+  void XM_CALLCONV ComputePolyOffsetMatrix(DirectX::FXMMATRIX matProjection,
+                                           DirectX::XMMATRIX &matProjectionOffset);
+  void CacheWorldSpaceCameraPosition();
+  void CachePolyOffsetProjectionMatrix();
+  void UpdateVertexShaderFogParams();
 
- private:
-  CMeshDx11 m_Mesh;
+  // Lighting.
+  bool VertexShaderLightingChanged(int i);
+  bool VertexShaderLightingEnableChanged(int i);
+  VertexShaderLightTypes_t ComputeLightType(int i) const;
+  void SortLights(int *index);
+  void CommitVertexShaderLighting();
 
-  bool m_bResettingRenderState : 1;
-  // Re-apply all state on next commit.
-  bool m_bForceStateCommit : 1;
-  CFunctionCommit m_Commit;
-  ShaderStateDx11_t m_DesiredState;
-  ShaderStateDx11_t m_CurrentState;
+  // Per draw / per pass commits.
+  void CommitStateChanges();
+  void CommitPerPassStateChanges(StateSnapshot_t id);
+  void CommitPerPassFogMode(bool bUsingVertexAndPixelShaders);
+  void UpdatePixelFogColorConstant();
+  D3DCOLOR ComputeGammaCorrectedFogColor(unsigned char r, unsigned char g,
+                                         unsigned char b,
+                                         bool bSRGBWritesEnabled);
+  void SetVertexDecl(VertexFormat_t vertexFormat, bool bHasColorMesh,
+                     bool bUsingFlex, bool bUsingMorph);
+
+  // Builds D3D11 state from the current snapshot + dynamic state and binds
+  // everything needed to draw.  Returns false if the draw must be skipped.
+  bool CommitDrawState(D3DPRIMITIVETYPE mode);
+  void CommitShaders(const ShadowState_t &shadow,
+                     const ShadowShaderState_t &shader);
+  void CommitPipelineState(const ShadowState_t &shadow);
+  void CommitTextures(const ShadowState_t &shadow);
+  void CommitRenderTargets(const ShadowState_t &shadow);
+  void CommitViewportsAndScissor();
+  void CommitVertexStreams();
+  void CommitConstants(const ShadowState_t &shadow);
+  void ResetDeviceContextState();
+
+  // Textures.
+  ShaderAPITextureHandle_t CreateTextureHandle();
+  void CreateTextureHandles(ShaderAPITextureHandle_t *handles, int count);
+  void SetupTextureGroup(ShaderAPITextureHandle_t hTexture,
+                         const char *pTextureGroupName);
+  void ComputeStatsInfo(ShaderAPITextureHandle_t hTexture, bool isCubeMap,
+                        bool isVolumeTexture);
+  void AdvanceCurrentCopy(ShaderAPITextureHandle_t hTexture);
+  void DeleteD3DTexture(ShaderAPITextureHandle_t hTexture);
+  void UnbindTexture(ShaderAPITextureHandle_t hTexture);
+  void ReleaseAllTextures();
+  void DeleteAllTextures();
+  ShaderAPITextureHandle_t GetModifyTextureHandle() const;
+  ShaderAPITextureHandle_t GetBoundTextureBindId(Sampler_t sampler) const;
+  bool WouldBeOverTextureLimit(ShaderAPITextureHandle_t hTexture);
+  void SetTextureState(Sampler_t sampler, ShaderAPITextureHandle_t hTexture,
+                       bool force = false);
+  bool IsModulatingVertexColor() const;
+  void AddBufferToTextureList(const char *pName, int width, int height,
+                              ImageFormat format);
+  void ExportTextureList();
+
+  // Render targets.
+  // Depth buffer to use with a color render target of a different size than
+  // the back buffer when the default depth buffer is asked for.
+  ID3D11DepthStencilView *GetPooledDepthBuffer(UINT width, UINT height,
+                                               UINT samples);
+  void ReleasePooledDepthBuffers();
+  // Description of the current render target 0.
+  struct RenderTargetInfo_t {
+    ID3D11Resource *m_pResource;
+    UINT m_nWidth;
+    UINT m_nHeight;
+    UINT m_nSamples;
+    DXGI_FORMAT m_Format;
+    bool m_bBackBuffer;
+  };
+  bool GetRenderTargetInfo(int nRenderTargetID, RenderTargetInfo_t &info);
+  // Copies |srcRect| of |src| to |dstRect| of |dst| (StretchRect).
+  void StretchRect(ID3D11Resource *pSrc, UINT srcSubresource,
+                   ID3D11ShaderResourceView *pSrcSRV, UINT srcWidth,
+                   UINT srcHeight, UINT srcSamples, DXGI_FORMAT srcFormat,
+                   const RECT &srcRect, ID3D11Resource *pDst,
+                   UINT dstSubresource, ID3D11RenderTargetView *pDstRTV,
+                   UINT dstWidth, UINT dstHeight, DXGI_FORMAT dstFormat,
+                   const RECT &dstRect, bool bLinearFilter);
+  // Single sample, shader readable copy of the back buffer scene target.
+  ID3D11ShaderResourceView *GetResolvedBackBufferSRV(UINT &width,
+                                                      UINT &height);
+  bool ReadRenderTargetPixels(const RECT &srcRect, unsigned char *pData,
+                              ImageFormat dstFormat, int nDstStride,
+                              int dstWidth, int dstHeight);
+
+  // Selection.
+  void WriteHitRecord();
+
+  // State.
+  CSnapshotTableDx11 m_TransitionTable;
+  StateSnapshot_t m_nCurrentSnapshot;
+
+  ShaderAPITextureHandle_t m_hFullScreenTexture;
+  ShaderAPITextureHandle_t m_hLinearToGammaTableTexture;
+  ShaderAPITextureHandle_t m_hLinearToGammaTableIdentityTexture;
+
+  // Matrix stacks.
+  DirectX::MatrixStack *m_pMatrixStack[NUM_MATRIX_MODES];
+  matrix3x4_t m_boneMatrix[NUM_MODEL_TRANSFORMS];
+  int m_maxBoneLoaded;
+  D3DTRANSFORMSTATETYPE m_MatrixMode;
+  int m_CurrStack;
+
+  Vector4D m_WorldSpaceCameraPositon;
+
+  DirectX::XMMATRIX m_CachedPolyOffsetProjectionMatrix;
+  DirectX::XMMATRIX m_CachedFastClipProjectionMatrix;
+  DirectX::XMMATRIX m_CachedFastClipPolyOffsetProjectionMatrix;
+
+  // State the shader API asks for.  There is no D3D9 style "desired vs
+  // current device" split: D3D11 state is rebuilt at draw.
+  DynamicState_t m_DynamicState;
+
+  // Render data
+  CMeshBase *m_pRenderMesh;
+  int m_nDynamicVBSize;
+  IMaterialInternal *m_pMaterial;
+
+  // Shadow depth bias
+  float m_fShadowSlopeScaleDepthBias;
+  float m_fShadowDepthBias;
+
+  bool m_bReadPixelsEnabled;
+
+  // Render-to-texture stuff...
+  bool m_UsingTextureRenderTarget;
+  int m_ViewportMaxWidth;
+  int m_ViewportMaxHeight;
+
+  int m_CachedAmbientLightCube;
+
+  int m_CurrentFrame;
+
+  // The texture handle being modified, locked level and face.
+  ShaderAPITextureHandle_t m_ModifyTextureHandle;
+  char m_ModifyTextureLockedLevel;
+  unsigned char m_ModifyTextureLockedFace;
+
+  // Stores all textures
+  CUtlFixedLinkedList<Texture_t> m_Textures;
+
+  // Mesh builder used to modify vertex data
+  CMeshBuilder m_ModifyBuilder;
+
+  float m_VertexShaderFogParams[2];
+  float m_flFogMaxDensity;
+
+  bool m_bOverrideMaterialIgnoreZ;
+  bool m_bIgnoreZValue;
+  bool m_bResettingRenderState;
+  bool m_bBuffer2FramesAhead;
+  bool m_bResetRenderStateNeeded;
+
+  // Selection name stack
+  CUtlStack<int> m_SelectionNames;
+  bool m_InSelectionMode;
+  unsigned int *m_pSelectionBufferEnd;
+  unsigned int *m_pSelectionBuffer;
+  unsigned int *m_pCurrSelectionRecord;
+  float m_SelectionMinZ;
+  float m_SelectionMaxZ;
+  int m_NumHits;
+
+  // fog
+  unsigned char m_SceneFogColor[3];
+  MaterialFogMode_t m_SceneFogMode;
+
+  // Tone Mapping state ( w is gamma scale )
+  Vector4D m_ToneMappingScale;
+
+  Deformation_t m_DeformationStack[DEFORMATION_STACK_DEPTH];
+  Deformation_t *m_pDeformationStackPtr;
+
+  // Render parameters
+  int IntRenderingParameters[MAX_INT_RENDER_PARMS];
+  float FloatRenderingParameters[MAX_FLOAT_RENDER_PARMS];
+  Vector VectorRenderingParameters[MAX_VECTOR_RENDER_PARMS];
+
+  ShaderAPITextureHandle_t m_StdTextureHandles[TEXTURE_MAX_STD_TEXTURES];
+
+  FlashlightState_t m_FlashlightState;
+  VMatrix m_FlashlightWorldToTexture;
+  ITexture *m_pFlashlightDepthTexture;
+
+  // Debug texture list
+  bool m_bEnableDebugTextureList;
+  bool m_bDebugGetAllTextures;
+  bool m_bDebugTexturesRendering;
+  KeyValues *m_pDebugTextureList;
+  intp m_nTextureMemoryUsedLastFrame, m_nTextureMemoryUsedTotal;
+  intp m_nTextureMemoryUsedPicMip1, m_nTextureMemoryUsedPicMip2;
+  int m_nDebugDataExportFrame;
+
+  struct DelayedConstants_t {
+    int iPixelShaderFogParams;
+
+    void Invalidate() { iPixelShaderFogParams = -1; }
+    DelayedConstants_t() { this->Invalidate(); }
+  };
+  DelayedConstants_t m_DelayedShaderConstants;
+
+  bool m_bGPUOwned;
+
+  // Raw shader binds (BindVertexShader / BindPixelShader), override the
+  // snapshot shaders when set.
+  VertexShaderHandle_t m_hBoundVertexShader;
+  PixelShaderHandle_t m_hBoundPixelShader;
+
+  // Vertex declaration of the current draw.
+  VertexFormat_t m_VertexFormat;
+  unsigned m_nInputLayoutFlags;
+
+  // t# dimensions the bound stdshader pixel shader declares (see
+  // dxbc::ReadResourceDimensions), all 0 when unknown.  D3D9 samples a
+  // texture of another type than the shader declares (undefined result),
+  // D3D11 fails the draw: such textures are not bound, see CommitTextures.
+  uint8_t m_PSResourceDimensions[MAX_SAMPLERS]{};
+  // Texture handle / sampler / dimension mismatches already reported.
+  std::unordered_set<uint64> m_ReportedDimensionMismatches;
+
+  // Render targets.  Index 0 color may be the back buffer.
+  ShaderAPITextureHandle_t m_hRenderTargets[4];
+  ShaderAPITextureHandle_t m_hDepthTarget;
+  bool m_bUsingBackBuffer;
+  bool m_bUsingDefaultDepth;
+
+  struct PooledDepth_t {
+    UINT m_nWidth;
+    UINT m_nHeight;
+    UINT m_nSamples;
+    s1::win::com::com_ptr<ID3D11Texture2D> m_pTexture;
+    s1::win::com::com_ptr<ID3D11DepthStencilView> m_pDSV;
+  };
+  CUtlVector<PooledDepth_t> m_PooledDepthBuffers;
+
+  // Back buffer resolved copy for sampling.
+  s1::win::com::com_ptr<ID3D11Texture2D> m_pBackBufferCopy;
+  s1::win::com::com_ptr<ID3D11ShaderResourceView> m_pBackBufferCopySRV;
+
+  // Vertex streams.
+  struct StreamState_t {
+    ID3D11Buffer *m_pBuffer;
+    UINT m_nOffset;
+    UINT m_nStride;
+  };
+  StreamState_t m_Streams[kInputSlotZero + 1];
+  ID3D11Buffer *m_pZeroVertexBuffer;
+  ID3D11Buffer *m_pIndexBuffer;
+  DXGI_FORMAT m_IndexFormat;
+
+  // Device context bound state, to skip redundant calls.
+  struct BoundState_t {
+    ID3D11VertexShader *m_pVertexShader;
+    ID3D11PixelShader *m_pPixelShader;
+    ID3D11InputLayout *m_pInputLayout;
+    ID3D11BlendState *m_pBlendState;
+    ID3D11DepthStencilState *m_pDepthStencilState;
+    UINT m_nStencilRef;
+    ID3D11RasterizerState *m_pRasterizerState;
+    D3D11_PRIMITIVE_TOPOLOGY m_Topology;
+    ID3D11ShaderResourceView *m_pPSResources[MAX_SAMPLERS];
+    ID3D11SamplerState *m_pPSSamplers[MAX_SAMPLERS];
+    ID3D11ShaderResourceView *m_pVSResources[SHADER_VERTEXTEXTURE_COUNT];
+    ID3D11SamplerState *m_pVSSamplers[SHADER_VERTEXTEXTURE_COUNT];
+    ID3D11RenderTargetView *m_pRTVs[4];
+    ID3D11DepthStencilView *m_pDSV;
+    D3D11_VIEWPORT m_Viewport;
+    D3D11_RECT m_ScissorRect;
+    StreamState_t m_Streams[kInputSlotZero + 1];
+    ID3D11Buffer *m_pIndexBuffer;
+    DXGI_FORMAT m_IndexFormat;
+    bool m_bViewportValid;
+    bool m_bScissorValid;
+  };
+  BoundState_t m_Bound;
+
+  // D3D9 shader constant register files (m_DynamicState points to them).
+  static constexpr int kMaxBoolIntConstants{16};
+  Vector4D m_VSFloatConstants[kVSFloatRegisters];
+  Vector4D m_PSFloatConstants[kPSFloatRegisters];
+  IntVector4D m_VSIntConstants[kMaxBoolIntConstants];
+  BOOL m_VSBoolConstants[kMaxBoolIntConstants];
+  IntVector4D m_PSIntConstants[kMaxBoolIntConstants];
+  BOOL m_PSBoolConstants[kMaxBoolIntConstants];
+  bool m_bConstantsDirty[kConstantBlockCount];
+  // Alpha test: x = ref, y/z/w = pass if less / equal / greater.
+  float m_AlphaTestParams[4];
+
+  CStateCacheDx11 m_StateCache;
+  CConstantBuffersDx11 m_ConstantBuffers;
+  CUtilityShadersDx11 m_UtilityShaders;
+
+  // Occlusion queries.
+  CUtlVector<s1::win::com::com_ptr<ID3D11Query>> m_OcclusionQueries;
+  // Event query for ForceHardwareSync.
+  s1::win::com::com_ptr<ID3D11Query> m_pSyncQuery;
+
+  // PIX
+  s1::win::com::com_ptr<ID3DUserDefinedAnnotation> m_pAnnotation;
 };
 
-// Singleton global
 extern CShaderAPIDx11 *g_pShaderAPIDx11;
+
+inline CShaderAPIDx11 *ShaderAPI() { return g_pShaderAPIDx11; }
 
 }  // namespace s1::shaderapidx11
 

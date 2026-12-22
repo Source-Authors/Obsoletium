@@ -38,7 +38,7 @@ PixelShaderLightInfo cLightInfo[3]			: register( PSREG_LIGHT_INFO_ARRAY );				//
 #define g_FlashlightPos					g_FlashlightPos_RimBoost.xyz
 
 sampler BaseTextureSampler		: register( s0 );	// Base map, selfillum in alpha
-sampler ShadowDepthSampler		: register( s4 );	// Flashlight shadow depth map sampler
+SHADOW_DEPTH_SAMPLER_DECLARE( ShadowDepthSampler, 4 );	// Flashlight shadow depth map sampler
 sampler NormalizeRandRotSampler	: register( s5 );	// Normalization / RandomRotation samplers
 sampler FlashlightSampler		: register( s6 );	// Flashlight cookie
 
@@ -62,7 +62,7 @@ float4 main( PS_INPUT i ) : COLOR
 
 		diffuseLighting = DoFlashlight( g_FlashlightPos, i.worldPos, flashlightSpacePosition,
 			i.worldNormal, g_FlashlightAttenuationFactors.xyz, 
-			g_FlashlightAttenuationFactors.w, FlashlightSampler, ShadowDepthSampler,
+			g_FlashlightAttenuationFactors.w, FlashlightSampler, SHADOW_DEPTH_SAMPLER_ARG( ShadowDepthSampler ),
 			NormalizeRandRotSampler, FLASHLIGHTDEPTHFILTERMODE, FLASHLIGHTSHADOWS, true, i.projPos, false, g_ShadowTweaks );
 	}
 	else // non-flashlight path

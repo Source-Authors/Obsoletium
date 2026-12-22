@@ -102,7 +102,7 @@ sampler DetailSampler			: register( s2 );
 sampler EnvmapMaskSampler		: register( s4 );
 sampler RandRotSampler			: register( s6 );	// RandomRotation sampler
 sampler FlashlightSampler		: register( s7 );
-sampler ShadowDepthSampler		: register( s8 );	// Flashlight shadow depth map sampler
+SHADOW_DEPTH_SAMPLER_DECLARE( ShadowDepthSampler, 8 );	// Flashlight shadow depth map sampler
 sampler DepthSampler			: register( s10 );	//depth buffer sampler for depth blending
 sampler SelfIllumMaskSampler	: register( s11 );	// selfillummask
 
@@ -382,7 +382,7 @@ float4 main( PS_INPUT i ) : COLOR
 #endif
 		float3 flashlightColor = DoFlashlight( g_FlashlightPos, i.worldPos_projPosZ.xyz, flashlightSpacePosition,
 			i.worldSpaceNormal, g_FlashlightAttenuationFactors.xyz, 
-			g_FlashlightAttenuationFactors.w, FlashlightSampler, ShadowDepthSampler,
+			g_FlashlightAttenuationFactors.w, FlashlightSampler, SHADOW_DEPTH_SAMPLER_ARG( ShadowDepthSampler ),
 			RandRotSampler, nShadowSampleLevel, bDoShadows, false, i.projPos.xy / i.projPos.w, false, g_EnvmapContrast_ShadowTweaks, bUseWorldNormal );
 
 #if defined ( _X360 )

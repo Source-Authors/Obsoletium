@@ -3,7 +3,11 @@
 #include "common_vs_fxc.h"
 
 static const int g_FogType = FOGTYPE;
+// dimhotepus: Unused.  SM4+ puts all globals into one constant buffer and
+// doesn't allow them to overlap (the light constants below), SM2/3 did.
+#if !defined( SHADER_MODEL_VS_5_0 )
 const float4 cCustomConstants[6]	:  register( SHADER_SPECIFIC_CONST_0 );
+#endif
 
 
 const float4 g_vLightPosition : register( SHADER_SPECIFIC_CONST_0 );

@@ -49,7 +49,10 @@ struct VS_INPUT
 	float4 vTexCoord1				: TEXCOORD1;
 	float4 vTexCoord2				: TEXCOORD2;
 	float4 vTexCoord3				: TEXCOORD3;
+#if !defined( SHADER_MODEL_VS_5_0 )
+	// dimhotepus: SM4+ forbids a second TANGENT input of another type; only vUserData is read.
 	float3 vTangentS				: TANGENT;
+#endif
 	float3 vTangentT				: BINORMAL;
 	float4 vUserData				: TANGENT;
 

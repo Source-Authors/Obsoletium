@@ -291,6 +291,14 @@ InitReturnVal_t CShaderDeviceMgrDx11::Init() {
 void CShaderDeviceMgrDx11::Shutdown() {
   LOCK_SHADERAPI();
 
+  // Same as DX9: the shader API releases its D3D objects (state, constant
+  // and dynamic buffers, utility shaders, queries, ...) before the device
+  // goes away.  SetMode does this on device recreation, but nothing did on
+  // final shutdown, so they were reported as live objects.
+  if (g_pShaderAPI) {
+    g_pShaderAPI->OnDeviceShutdown();
+  }
+
   if (g_pShaderDevice) {
     g_pShaderDevice->ShutdownDevice();
     g_pShaderDevice = nullptr;
@@ -410,7 +418,9 @@ bool CShaderDeviceMgrDx11::ComputeCapsFromD3D(HardwareCaps_t *caps,
   caps->m_bSupportsStaticControlFlow = true;
 
   caps->m_SupportsCompressedTextures = COMPRESSED_TEXTURES_ON;
-  caps->m_SupportsCompressedVertices = VERTEX_COMPRESSION_ON;
+  // D3D11 has no UBYTE4 as float vertex format: compressed normals and
+  // tangents can't be decoded by the input assembler like D3D9 does.
+  caps->m_SupportsCompressedVertices = VERTEX_COMPRESSION_NONE;
   caps->m_bSupportsAnisotropicFiltering = true;
   caps->m_bSupportsMagAnisotropicFiltering = true;
   caps->m_bSupportsVertexTextures = true;
@@ -446,8 +456,9 @@ bool CShaderDeviceMgrDx11::ComputeCapsFromD3D(HardwareCaps_t *caps,
   caps->m_SupportsNonPow2Textures = true;
   caps->m_PreferDynamicTextures = false;
   caps->m_HasProjectedBumpEnv = true;
-  // SV_ClipDistance supports 8 planes.
-  caps->m_MaxUserClipPlanes = D3D11_CLIP_OR_CULL_DISTANCE_COUNT;
+  // No user clip planes: stdshaders don't write SV_ClipDistance.  The engine
+  // uses fast clip (oblique projection) instead.
+  caps->m_MaxUserClipPlanes = 0;
   caps->m_HDRType = HDR_TYPE_FLOAT;
   caps->m_MaxHDRType = HDR_TYPE_FLOAT;
   caps->m_SupportsSRGB = true;
@@ -455,7 +466,7 @@ bool CShaderDeviceMgrDx11::ComputeCapsFromD3D(HardwareCaps_t *caps,
   caps->m_FakeSRGBWrite = false;
   caps->m_CanDoSRGBReadFromRTs = true;
   caps->m_bSupportsSpheremapping = true;
-  caps->m_UseFastClipping = false;
+  caps->m_UseFastClipping = true;
   caps->m_pShaderDLL[0] = 0;
   caps->m_bNeedsATICentroidHack = false;
   caps->m_bDisableShaderOptimizations = false;
@@ -472,8 +483,14 @@ bool CShaderDeviceMgrDx11::ComputeCapsFromD3D(HardwareCaps_t *caps,
   caps->m_AlphaToCoverageEnableValue = 0;
   caps->m_AlphaToCoverageDisableValue = 0;
   // Depth textures are sampled natively, with comparison samplers.
+  // Depth textures are sampled with comparison samplers (bilinear PCF, like
+  // D3D9 NVIDIA drivers), see SHADOW_DEPTH_COMPARE in common_flashlight_fxc.h.
   caps->m_bSupportsShadowDepthTextures = true;
+  // NVIDIA style 24 bit shadow depth: selects NVIDIA_PCF_POISSON filtering in
+  // stdshaders (hardware compare + bilinear filter).
   caps->m_ShadowDepthTextureFormat = IMAGE_FORMAT_NV_DST24;
+  // Depth only rendering needs no color buffer in D3D11: NV_NULL render
+  // targets get no D3D11 resource.
   caps->m_NullTextureFormat = IMAGE_FORMAT_NV_NULL;
   // No ATI Fetch4 in D3D11, Gather is different.
   caps->m_bSupportsFetch4 = false;
@@ -1007,6 +1024,15 @@ void CShaderDeviceDx11::ShutdownDevice() {
 
   UnregisterDeviceRemovedEvent();
 
+  // Objects released above (swap chain, shaders, scene targets) are destroyed
+  // lazily by the immediate context and keep the device referenced until
+  // then.  ClearState + Flush destroys them now, before the live object report
+  // and the final device release.
+  if (m_d3d11_immediate_context) {
+    m_d3d11_immediate_context->ClearState();
+    m_d3d11_immediate_context->Flush();
+  }
+
   SafeRelease(m_d3d11_immediate_context);
   SafeRelease(m_dxgi_output);
 
@@ -1015,13 +1041,22 @@ void CShaderDeviceDx11::ShutdownDevice() {
   if (m_d3d11_device) {
     s1::win::com::com_ptr<ID3D11Debug> d3d11_debug;
     if (SUCCEEDED(m_d3d11_device.QueryInterface(IID_PPV_ARGS(&d3d11_debug)))) {
+      // The device refcount includes this ID3D11Debug and m_d3d11_device.
       d3d11_debug->ReportLiveDeviceObjects(D3D11_RLDO_SUMMARY |
                                            D3D11_RLDO_IGNORE_INTERNAL);
     }
   }
 #endif
 
-  SafeRelease(m_d3d11_device);
+  // Last reference: anything left means leaked D3D objects or references.
+  if (m_d3d11_device) {
+    const ULONG references{m_d3d11_device.Detach()->Release()};
+    if (references) {
+      Warning("DirectX 11 device still has %lu reference(s) after shutdown, "
+              "D3D objects or references leaked.\n",
+              references);
+    }
+  }
 
   m_hWnd = nullptr;
   m_nAdapter = UINT_MAX;
@@ -1244,6 +1279,11 @@ void CShaderDeviceDx11::Present() {
 
   if (m_is_device_removed || !m_dxgi_swap_chain) return;
 
+  // Draw buffered primitives first.
+  if (g_pShaderAPIDx11) {
+    g_pShaderAPIDx11->FlushBufferedPrimitives();
+  }
+
   ID3D11DeviceContext4 *context{m_d3d11_immediate_context};
 
   if (!m_is_rendering_occluded) {
@@ -1294,6 +1334,10 @@ void CShaderDeviceDx11::Present() {
     Warning("IDXGISwapChain1::Present1 failed w/e %s.\n",
             s1::win::com::com_error_category().message(hr).c_str());
   }
+
+  // Dynamic buffers start from the beginning (discard) each frame, like
+  // D3D9.
+  MeshMgr()->DiscardVertexBuffers();
 
   // Present pass changed render targets and pipeline state.
   BindSceneRenderTargets();
@@ -1581,7 +1625,7 @@ ID3D11InputLayout *CShaderDeviceDx11::GetInputLayout(
 
   VertexShader_t &shader = m_VertexShaderDict[i];
   insert.m_pInputLayout =
-      std::move(CreateInputLayout(format, m_d3d11_device, shader.m_pInfo,
+      std::move(CreateInputLayout(format, 0, m_d3d11_device, shader.m_pInfo,
                                   shader.m_pByteCode, shader.m_nByteCodeLen));
   dict.Insert(insert);
   return insert.m_pInputLayout;
@@ -1592,10 +1636,13 @@ IMesh *CShaderDeviceDx11::CreateStaticMesh(VertexFormat_t vertexFormat,
                                            const char *pBudgetGroup,
                                            IMaterial *pMaterial) {
   LOCK_SHADERAPI();
-  return new CMeshDx11();
+  return MeshMgr()->CreateStaticMesh(vertexFormat, pBudgetGroup, pMaterial);
 }
 
-void CShaderDeviceDx11::DestroyStaticMesh(IMesh *pMesh) { LOCK_SHADERAPI(); }
+void CShaderDeviceDx11::DestroyStaticMesh(IMesh *pMesh) {
+  LOCK_SHADERAPI();
+  MeshMgr()->DestroyStaticMesh(pMesh);
+}
 
 // Creates/destroys vertex buffers + index buffers
 IVertexBuffer *CShaderDeviceDx11::CreateVertexBuffer(ShaderBufferType_t type,
@@ -1603,17 +1650,12 @@ IVertexBuffer *CShaderDeviceDx11::CreateVertexBuffer(ShaderBufferType_t type,
                                                      int nVertexCount,
                                                      const char *pBudgetGroup) {
   LOCK_SHADERAPI();
-  return new CVertexBufferDx11(m_d3d11_device, m_d3d11_immediate_context, type,
-                               fmt, nVertexCount, pBudgetGroup);
+  return MeshMgr()->CreateVertexBuffer(type, fmt, nVertexCount, pBudgetGroup);
 }
 
 void CShaderDeviceDx11::DestroyVertexBuffer(IVertexBuffer *vertex_buffer) {
   LOCK_SHADERAPI();
-  if (vertex_buffer) {
-    auto *buffer_dx11 = assert_cast<CVertexBufferDx11 *>(vertex_buffer);
-    g_pShaderAPIDx11->UnbindVertexBuffer(buffer_dx11->GetDx11Buffer());
-    delete buffer_dx11;
-  }
+  MeshMgr()->DestroyVertexBuffer(vertex_buffer);
 }
 
 IIndexBuffer *CShaderDeviceDx11::CreateIndexBuffer(ShaderBufferType_t type,
@@ -1621,29 +1663,24 @@ IIndexBuffer *CShaderDeviceDx11::CreateIndexBuffer(ShaderBufferType_t type,
                                                    int nIndexCount,
                                                    const char *pBudgetGroup) {
   LOCK_SHADERAPI();
-  return new CIndexBufferDx11(m_d3d11_device, m_d3d11_immediate_context, type,
-                              fmt, nIndexCount, pBudgetGroup);
+  return MeshMgr()->CreateIndexBuffer(type, fmt, nIndexCount, pBudgetGroup);
 }
 
 void CShaderDeviceDx11::DestroyIndexBuffer(IIndexBuffer *index_buffer) {
   LOCK_SHADERAPI();
-  if (index_buffer) {
-    auto *buffer_dx11 = assert_cast<CIndexBufferDx11 *>(index_buffer);
-    g_pShaderAPIDx11->UnbindIndexBuffer(buffer_dx11->GetDx11Buffer());
-    delete buffer_dx11;
-  }
+  MeshMgr()->DestroyIndexBuffer(index_buffer);
 }
 
 IVertexBuffer *CShaderDeviceDx11::GetDynamicVertexBuffer(
     int nStreamID, VertexFormat_t vertexFormat, bool bBuffered) {
   LOCK_SHADERAPI();
-  return nullptr;
+  return MeshMgr()->GetDynamicVertexBuffer(nStreamID, vertexFormat, bBuffered);
 }
 
 IIndexBuffer *CShaderDeviceDx11::GetDynamicIndexBuffer(
     MaterialIndexFormat_t fmt, bool bBuffered) {
   LOCK_SHADERAPI();
-  return nullptr;
+  return MeshMgr()->GetDynamicIndexBuffer(fmt, bBuffered);
 }
 
 const char *CShaderDeviceDx11::GetDisplayDeviceName() {

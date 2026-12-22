@@ -102,7 +102,10 @@ float4 main( PS_INPUT i ) : COLOR
 		// Sample Texture
 		// Sample Mask
 		//float4 patternTexel = tex2D( EnvmapSampler, temp );
+#if !defined( SHADER_MODEL_PS_5_0 )
+		// dimhotepus: Unused, and SM4+ fxc aborts when EnvmapSampler is read both as 2D and CUBE.
 		float4 patternTexel = tex2D( EnvmapSampler, i.vTexCoord0.xy );
+#endif
 		float4 maskTexel = tex2D( EnvmapMaskSampler, i.vTexCoord0.xy );
 
 		//result.rgba = float4( patternTexel.xyz * 1.0, maskTexel.x * 1.0);		// 0.3 is a hack to preserve rimlight

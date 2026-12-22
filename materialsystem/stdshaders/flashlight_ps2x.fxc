@@ -50,7 +50,7 @@ sampler DetailSampler						: register( s8 );
 
 #if FLASHLIGHTSHADOWS && ( defined( SHADER_MODEL_PS_2_B ) || defined( SHADER_MODEL_PS_3_0 ) )
 sampler RandomRotationSampler				: register( s5 );	//  Random rotation sampler
-sampler FlashlightDepthSampler				: register( s7 );
+SHADOW_DEPTH_SAMPLER_DECLARE( FlashlightDepthSampler, 7 );
 #endif
 
 struct PS_INPUT
@@ -183,7 +183,7 @@ float4 main( PS_INPUT i ) : COLOR
 	float flAtten = saturate(endFalloffFactor * dot( g_FlashlightAttenuation.xyz, float3( 1.0f, 1.0f/dist, 1.0f/distSquared ) ) );
 
 #if FLASHLIGHTSHADOWS && ( defined( SHADER_MODEL_PS_2_B ) || defined( SHADER_MODEL_PS_3_0 ) )
-	float flShadow = DoFlashlightShadow( FlashlightDepthSampler, RandomRotationSampler, vProjCoords, i.projPos.xy / i.projPos.z, FLASHLIGHTDEPTHFILTERMODE, g_vShadowTweaks, false );
+	float flShadow = DoFlashlightShadow( SHADOW_DEPTH_SAMPLER_ARG( FlashlightDepthSampler ), RandomRotationSampler, vProjCoords, i.projPos.xy / i.projPos.z, FLASHLIGHTDEPTHFILTERMODE, g_vShadowTweaks, false );
 	float flAttenuated = lerp( flShadow, 1.0f, g_vShadowTweaks.y );	// Blend between fully attenuated and not attenuated
 	flShadow = saturate(lerp( flAttenuated, flShadow, flAtten ));	// Blend between shadow and above, according to light attenuation
 	spotColor *= flShadow;

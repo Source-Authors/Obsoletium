@@ -93,7 +93,19 @@ int g_DirectXLevels[] =
 	92,
 #endif
 	95,
+#if !DX_TO_GL_ABSTRACTION
+	// dimhotepus: DirectX 11.4 shader API (-shaderapi shaderapidx11).
+	114,
+#endif
 };
+
+//-----------------------------------------------------------------------------
+// Purpose: is |dxlevel| a Direct3D 10+ (shaderapidx11) one?
+//-----------------------------------------------------------------------------
+static constexpr bool IsDirectX11Level(int dxlevel)
+{
+	return dxlevel >= 110;
+}
 
 //-----------------------------------------------------------------------------
 // Purpose: returns the string name of a given dxlevel
@@ -104,6 +116,11 @@ static const char* GetNameForDXLevel(int dxlevel, char (&name)[bufferSize])
 	if ( dxlevel >= 92 && dxlevel <= 95 )
 	{
 		V_sprintf_safe( name, "DirectX 9.0+" );
+	}
+	else if ( IsDirectX11Level( dxlevel ) )
+	{
+		// dimhotepus: 114 -> DirectX 11.4.
+		V_sprintf_safe( name, "DirectX %d.%d", dxlevel / 10, dxlevel % 10 );
 	}
 	else
 	{
@@ -743,7 +760,9 @@ public:
 
 		SetComboItemAsRecommended( m_pMotionBlur, nMotionBlur );
 
-		SetComboItemAsRecommended(m_pD3D9Ex, nSupportD3d9ex ? 1 : 0);
+		// dimhotepus: Direct3D 9Ex is not used by the DirectX 11 shader API.
+		SetComboItemAsRecommended(m_pD3D9Ex,
+			nSupportD3d9ex && !IsDirectX11Level( nDXLevel ) ? 1 : 0);
 	}
 
 	void ApplyChangesToConVar( const char *pConVarName, int value )
@@ -906,8 +925,9 @@ public:
 		m_pShaderDetail->ActivateItem( mat_reducefillrate.GetBool() ? 0 : 1 );
 		// dimhotepus: Allow extended float HDR (2 -> 3).
 		m_pHDR->ActivateItem( clamp( mat_hdr_level.GetInt(), 0, 3 ) );
-		// dimhotepus: Always enabled since Windows 7
-		m_pD3D9Ex->ActivateItem( 1 );
+		// dimhotepus: Always enabled since Windows 7.  Not used by the DirectX 11
+		// shader API.
+		m_pD3D9Ex->ActivateItem( IsDirectX11Level( mat_dxlevel.GetInt() ) ? 0 : 1 );
 
 		switch (mat_forceaniso.GetInt())
 		{

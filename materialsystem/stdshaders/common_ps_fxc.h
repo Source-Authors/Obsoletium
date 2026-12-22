@@ -344,6 +344,29 @@ float DepthToDestAlpha( const float flProjZ )
 }
 
 
+#if defined( SHADER_MODEL_SM5 )
+// dimhotepus: Direct3D 10+ has no fixed function alpha test.  shaderapidx11
+// fills this from the snapshot alpha test state (see
+// CShaderAPIDx11::CommitConstants), FinalOutput applies it.
+cbuffer D3D9AlphaTestConstants : register( b2 )
+{
+	// x = reference alpha (0..1), y / z / w = pass (1) or fail (0) when
+	// alpha is less / equal / greater than the reference.  Alpha test off:
+	// all pass.
+	float4 g_D3D9AlphaTest;
+};
+
+void D3D9AlphaTest( const float flAlpha )
+{
+	// D3D9 compares 8 bit alpha with the 8 bit reference.
+	const float flAlpha8 = floor( saturate( flAlpha ) * 255.0f + 0.5f );
+	const float flRef8 = floor( g_D3D9AlphaTest.x * 255.0f + 0.5f );
+	const float flPass = ( flAlpha8 < flRef8 ) ? g_D3D9AlphaTest.y :
+		( ( flAlpha8 > flRef8 ) ? g_D3D9AlphaTest.w : g_D3D9AlphaTest.z );
+	clip( flPass - 0.5f );
+}
+#endif
+
 float4 FinalOutput( const float4 vShaderColor, float pixelFogFactor, const int iPIXELFOGTYPE, const int iTONEMAP_SCALE_TYPE, const bool bWriteDepthToDestAlpha = false, const float flProjZ = 1.0f )
 {
 	float4 result;
@@ -369,6 +392,11 @@ float4 FinalOutput( const float4 vShaderColor, float pixelFogFactor, const int i
 	
 #if !(defined(SHADER_MODEL_PS_1_1) || defined(SHADER_MODEL_PS_1_4) || defined(SHADER_MODEL_PS_2_0)) //Minimum requirement of ps2b
 	result.rgb = SRGBOutput( result.rgb ); //SRGB in pixel shader conversion
+#endif
+
+#if defined( SHADER_MODEL_SM5 )
+	// D3D9 alpha test tests the alpha written to the render target.
+	D3D9AlphaTest( result.a );
 #endif
 
 	return result;

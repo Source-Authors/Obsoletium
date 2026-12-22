@@ -1,138 +1,166 @@
 // Copyright Valve Corporation, All rights reserved.
+//
+// Shadow (snapshot) state on Direct3D 11.  The state is described with D3D9
+// enumerations exactly like shaderapidx9/shadershadowdx8.h, and is turned into
+// D3D11 state objects when a snapshot is used (state_dx11.cpp).
 
 #ifndef SE_MATERIALSYSTEM_SHADERAPIDX11_SHADER_SHADOW_DX11_H_
 #define SE_MATERIALSYSTEM_SHADERAPIDX11_SHADER_SHADOW_DX11_H_
 
-#include "shaderapi/ishaderapi.h"
+#include "locald3dtypes.h"
 #include "shaderapi/ishadershadow.h"
+
+//-----------------------------------------------------------------------------
+// Important enumerations
+//-----------------------------------------------------------------------------
+enum
+{
+	MAX_SAMPLERS = 16,
+	MAX_TEXTURE_STAGES = 16,
+};
+
+
+//-----------------------------------------------------------------------------
+// A structure maintaining the shadowed board state
+//-----------------------------------------------------------------------------
+struct TextureStageShadowState_t
+{
+	// State shadowing affects these
+	D3DTEXTUREOP	m_ColorOp;
+	int				m_ColorArg1;
+	int				m_ColorArg2;
+	D3DTEXTUREOP	m_AlphaOp;
+	int				m_AlphaArg1;
+	int				m_AlphaArg2;
+	int				m_TexCoordIndex;
+};
+
+struct SamplerShadowState_t
+{
+	bool	m_TextureEnable : 1;
+	bool	m_SRGBReadEnable : 1;
+	bool	m_Fetch4Enable : 1;
+	bool	m_ShadowFilterEnable : 1;
+};
+
+struct ShadowState_t
+{
+	// Depth buffering state
+	D3DCMPFUNC		m_ZFunc;
+	D3DZBUFFERTYPE	m_ZEnable;
+
+	// Write enable
+	DWORD			m_ColorWriteEnable;
+
+	// Fill mode
+	D3DFILLMODE		m_FillMode;
+
+	// Alpha state
+	D3DBLEND		m_SrcBlend;
+	D3DBLEND		m_DestBlend;
+	D3DBLENDOP		m_BlendOp;
+
+	// Separate alpha blend state
+	D3DBLEND		m_SrcBlendAlpha;
+	D3DBLEND		m_DestBlendAlpha;
+	D3DBLENDOP		m_BlendOpAlpha;
+
+	D3DCMPFUNC		m_AlphaFunc;
+	int				m_AlphaRef;
+
+	// Texture stage state
+	TextureStageShadowState_t m_TextureStage[MAX_TEXTURE_STAGES];
+
+	// Sampler state
+	SamplerShadowState_t	m_SamplerState[MAX_SAMPLERS];
+
+	ShaderFogMode_t			m_FogMode;
+
+	D3DMATERIALCOLORSOURCE	m_DiffuseMaterialSource;
+
+	unsigned char			m_ZWriteEnable:1;
+	unsigned char			m_ZBias:2;
+	// Cull State?
+	unsigned char			m_CullEnable:1;
+	// Lighting in hardware?
+	unsigned char			m_Lighting:1;
+	unsigned char			m_SpecularEnable:1;
+	unsigned char			m_AlphaBlendEnable:1;
+	unsigned char			m_AlphaTestEnable:1;
+
+	// Fixed function?
+	unsigned char			m_UsingFixedFunction:1;
+	// Vertex blending?
+	unsigned char			m_VertexBlendEnable:1;
+	// Auto-convert from linear to gamma upon writing to the frame buffer?
+	unsigned char			m_SRGBWriteEnable:1;
+	// Seperate Alpha Blend?
+	unsigned char			m_SeparateAlphaBlendEnable:1;
+	// Stencil?
+	unsigned char			m_StencilEnable:1;
+
+	unsigned char			m_bDisableFogGammaCorrection:1;
+
+	unsigned char			m_EnableAlphaToCoverage:1;
+
+	unsigned char			m_Reserved : 1;
+	unsigned short			m_nReserved2;
+};
+
+
+//-----------------------------------------------------------------------------
+// These are part of the "shadow" since they describe the shading algorithm
+// but aren't actually captured in the state transition table 
+// because it would produce too many transitions
+//-----------------------------------------------------------------------------
+struct ShadowShaderState_t
+{
+	// The vertex + pixel shader group to use...
+	VertexShader_t	m_VertexShader;
+	PixelShader_t	m_PixelShader;
+
+	// The static vertex + pixel shader indices
+	int				m_nStaticVshIndex;
+	int				m_nStaticPshIndex;
+
+	// Vertex data used by this snapshot
+	// Note that the vertex format actually used will be the
+	// aggregate of the vertex formats used by all snapshots in a material
+	VertexFormat_t	m_VertexUsage;
+
+	// Morph data used by this snapshot
+	// Note that the morph format actually used will be the
+	// aggregate of the morph formats used by all snapshots in a material
+	MorphFormat_t	m_MorphUsage;
+
+	// Modulate constant color into the vertex color
+	bool			m_ModulateConstantColor;
+
+	bool			m_nReserved[3];
+};
+
+
+//-----------------------------------------------------------------------------
+// The shader setup API
+//-----------------------------------------------------------------------------
+abstract_class IShaderShadowDX11 : public IShaderShadow
+{
+public:
+	// Initializes it
+	virtual void Init() = 0;
+
+	// Gets at the shadow state
+	virtual ShadowState_t const& GetShadowState() = 0;
+	virtual ShadowShaderState_t const& GetShadowShaderState() = 0;
+
+	// This must be called right before taking a snapshot
+	virtual void ComputeAggregateShadowState( ) = 0;
+
+};
 
 namespace s1::shaderapidx11 {
 
-// Shader shadow on DirectX 11 hardware.
-class CShaderShadowDx11 final : public IShaderShadow {
- public:
-  CShaderShadowDx11();
-  ~CShaderShadowDx11();
-
-  // Sets the default *shadow* state
-  void SetDefaultState();
-
-  // Methods related to depth buffering
-  void DepthFunc(ShaderDepthFunc_t depthFunc);
-  void EnableDepthWrites(bool bEnable);
-  void EnableDepthTest(bool bEnable);
-  void EnablePolyOffset(PolygonOffsetMode_t nOffsetMode);
-
-  // Suppresses/activates color writing
-  void EnableColorWrites(bool bEnable);
-  void EnableAlphaWrites(bool bEnable);
-
-  // Methods related to alpha blending
-  void EnableBlending(bool bEnable);
-  void BlendFunc(ShaderBlendFactor_t srcFactor, ShaderBlendFactor_t dstFactor);
-
-  // Alpha testing
-  void EnableAlphaTest(bool bEnable);
-  void AlphaFunc(ShaderAlphaFunc_t alphaFunc, float alphaRef /* [0-1] */);
-
-  // Wireframe/filled polygons
-  void PolyMode(ShaderPolyModeFace_t face, ShaderPolyMode_t polyMode);
-
-  // Back face culling
-  void EnableCulling(bool bEnable);
-
-  // constant color + transparency
-  void EnableConstantColor(bool bEnable);
-
-  // Indicates the vertex format for use with a vertex shader
-  // The flags to pass in here come from the VertexFormatFlags_t enum
-  // If pTexCoordDimensions is *not* specified, we assume all coordinates
-  // are 2-dimensional
-  void VertexShaderVertexFormat(unsigned int flags, int numTexCoords,
-                                int* pTexCoordDimensions, int userDataSize);
-
-  // Indicates we're going to light the model
-  void EnableLighting(bool bEnable);
-  void EnableSpecular(bool bEnable);
-
-  // vertex blending
-  void EnableVertexBlend(bool bEnable);
-
-  // per texture unit stuff
-  void OverbrightValue(TextureStage_t stage, float value);
-  void EnableTexture(Sampler_t stage, bool bEnable);
-  void EnableTexGen(TextureStage_t stage, bool bEnable);
-  void TexGen(TextureStage_t stage, ShaderTexGenParam_t param);
-
-  // alternate method of specifying per-texture unit stuff, more flexible and
-  // more complicated Can be used to specify different operation per channel
-  // (alpha/color)...
-  void EnableCustomPixelPipe(bool bEnable);
-  void CustomTextureStages(int stageCount);
-  void CustomTextureOperation(TextureStage_t stage, ShaderTexChannel_t channel,
-                              ShaderTexOp_t op, ShaderTexArg_t arg1,
-                              ShaderTexArg_t arg2);
-
-  // indicates what per-vertex data we're providing
-  void DrawFlags(unsigned int drawFlags);
-
-  // A simpler method of dealing with alpha modulation
-  void EnableAlphaPipe(bool bEnable);
-  void EnableConstantAlpha(bool bEnable);
-  void EnableVertexAlpha(bool bEnable);
-  void EnableTextureAlpha(TextureStage_t stage, bool bEnable);
-
-  // GR - Separate alpha blending
-  void EnableBlendingSeparateAlpha(bool bEnable);
-  void BlendFuncSeparateAlpha(ShaderBlendFactor_t srcFactor,
-                              ShaderBlendFactor_t dstFactor);
-
-  // Sets the vertex and pixel shaders
-  void SetVertexShader(const char* pFileName, int vshIndex);
-  void SetPixelShader(const char* pFileName, int pshIndex);
-
-  // Convert from linear to gamma color space on writes to frame buffer.
-  void EnableSRGBWrite(bool) {}
-
-  void EnableSRGBRead(Sampler_t, bool) {}
-
-  virtual void FogMode(ShaderFogMode_t) {}
-  virtual void SetDiffuseMaterialSource(ShaderMaterialSource_t) {}
-
-  virtual void SetMorphFormat(MorphFormat_t) {}
-
-  virtual void EnableStencil(bool) {}
-  virtual void StencilFunc(ShaderStencilFunc_t) {}
-  virtual void StencilPassOp(ShaderStencilOp_t) {}
-  virtual void StencilFailOp(ShaderStencilOp_t) {}
-  virtual void StencilDepthFailOp(ShaderStencilOp_t) {}
-  virtual void StencilReference(int) {}
-  virtual void StencilMask(int) {}
-  virtual void StencilWriteMask(int) {}
-
-  virtual void DisableFogGammaCorrection(bool) {
-    // FIXME: empty for now.
-  }
-  virtual void FogMode(ShaderFogMode_t, bool) {
-    // FIXME: empty for now.
-  }
-
-  // Alpha to coverage
-  void EnableAlphaToCoverage(bool bEnable);
-
-  void SetShadowDepthFiltering(Sampler_t stage);
-
-  // More alpha blending state
-  void BlendOp(ShaderBlendOp_t blendOp);
-  void BlendOpSeparateAlpha(ShaderBlendOp_t blendOp);
-
-  bool m_IsTranslucent;
-  bool m_IsAlphaTested;
-  bool m_bIsDepthWriteEnabled;
-  bool m_bUsesVertexAndPixelShaders;
-};
-
-extern CShaderShadowDx11* g_pShaderShadowDx11;
+extern IShaderShadowDX11 *g_pShaderShadowDx11;
 
 }  // namespace s1::shaderapidx11
 

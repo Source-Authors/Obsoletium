@@ -20,7 +20,11 @@ const float4 g_FlashlightAttenuationFactors				: register( SHADER_SPECIFIC_CONST
 const float4 SeamlessScale : register( SHADER_SPECIFIC_CONST_6 );
 #define SEAMLESS_SCALE (SeamlessScale.x)
 #endif
+// dimhotepus: Only read when !SEAMLESS.  SM4+ puts all globals into one
+// constant buffer and doesn't allow them to overlap (SeamlessScale), SM2/3 did.
+#if !SEAMLESS || !defined( SHADER_MODEL_VS_5_0 )
 const float4 cBaseTexCoordTransform[2]					:  register( SHADER_SPECIFIC_CONST_6 );
+#endif
 const float4 cNormalMapOrDetailTexCoordTransform[2]		:  register( SHADER_SPECIFIC_CONST_8 );
 
 static const int g_FogType					= DOWATERFOG;

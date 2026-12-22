@@ -194,6 +194,15 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
     return m_d3d11_immediate_context;
   }
 
+  // Non owning accessors for hot paths (no AddRef / Release).  Valid while
+  // the device exists.
+  [[nodiscard]] ID3D11Device5 *Device() const {
+    return m_d3d11_device.GetInterfacePtr();
+  }
+  [[nodiscard]] ID3D11DeviceContext4 *Context() const {
+    return m_d3d11_immediate_context.GetInterfacePtr();
+  }
+
   // Scene (engine back buffer) color view.  Engine renders here, Present
   // copies it to the swap chain.
   inline ID3D11RenderTargetView *D3D11RenderTargetView(
@@ -210,6 +219,18 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   // Scene color texture (multisampled when AA is enabled).
   inline ID3D11Texture2D *SceneColorTexture() const {
     return m_scene_color.GetInterfacePtr();
+  }
+
+  // Scene target size and sample count.
+  [[nodiscard]] unsigned SceneWidth() const { return m_scene_width; }
+  [[nodiscard]] unsigned SceneHeight() const { return m_scene_height; }
+  [[nodiscard]] UINT SceneSampleCount() const { return m_scene_samples.Count; }
+  [[nodiscard]] UINT SceneSampleQuality() const {
+    return m_scene_samples.Quality;
+  }
+  // Scene color format (UNORM view).
+  [[nodiscard]] static constexpr DXGI_FORMAT SceneColorFormat() {
+    return DXGI_FORMAT_B8G8R8A8_UNORM;
   }
 
   [[nodiscard]] bool IsHdrOutputActive() const {

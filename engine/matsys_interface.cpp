@@ -550,12 +550,21 @@ static void WriteMaterialSystemConfigToRegistry( const MaterialSystem_Config_t &
 // shaderapidx9 (95) is loaded under shaderapidx11 (114) and vice versa.
 // DirectX 10+ shader APIs have no fallbacks to older DX levels.
 //-----------------------------------------------------------------------------
-static void ClampMaterialSystemConfigDXLevel( MaterialSystem_Config_t &config )
+static int ClampDXLevelConVar()
 {
 	uint max_dxlevel, recommended_dxlevel;
 	materials->GetDXLevelDefaults( max_dxlevel, recommended_dxlevel );
 
-	int dxlevel = config.dxSupportLevel;
+	// dimhotepus: mat_dxlevel holds the level to use: ReadMaterialSystemConfigFromRegistry
+	// sets only the ConVar, and UpdateMaterialSystemConfig takes the level from
+	// it (CMaterialSystem::ReadConfigFromConVars).
+	ConVarRef conVar( "mat_dxlevel" );
+	if ( !conVar.IsValid() )
+		return static_cast<int>( recommended_dxlevel );
+
+	const int current = conVar.GetInt();
+
+	int dxlevel = current;
 	if ( max_dxlevel >= 100 && dxlevel < 100 )
 	{
 		dxlevel = static_cast<int>( recommended_dxlevel );
@@ -565,20 +574,21 @@ static void ClampMaterialSystemConfigDXLevel( MaterialSystem_Config_t &config )
 		dxlevel = static_cast<int>( max_dxlevel );
 	}
 
-	if ( dxlevel == config.dxSupportLevel )
-		return;
-
-	DevMsg( "DX level %d is not supported by current shader API, using %d.\n",
-		config.dxSupportLevel, dxlevel );
-
-	config.dxSupportLevel = dxlevel;
-
-	// mat_dxlevel is saved in the registry, keep it in sync.
-	ConVarRef conVar( "mat_dxlevel" );
-	if ( conVar.IsValid() )
+	if ( dxlevel != current )
 	{
+		DevMsg( "DX level %d is not supported by current shader API, using %d.\n",
+			current, dxlevel );
+
+		// mat_dxlevel is saved in the registry, keep it in sync.
 		conVar.SetValue( dxlevel );
 	}
+
+	return dxlevel;
+}
+
+static void ClampMaterialSystemConfigDXLevel( MaterialSystem_Config_t &config )
+{
+	config.dxSupportLevel = ClampDXLevelConVar();
 }
 
 //-----------------------------------------------------------------------------
@@ -835,6 +845,10 @@ void UpdateMaterialSystemConfig( void )
 		mat_fullbright.SetValue( 1 );
 	}
 	
+	// dimhotepus: mat_dxlevel set later (console, options) must stay in what
+	// the shader API runs at, too.
+	ClampDXLevelConVar();
+
 	// apply the settings in the material system
 	bool bLightmapsNeedReloading = materials->UpdateConfig( false );
 	if ( bLightmapsNeedReloading )

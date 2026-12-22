@@ -3,10 +3,24 @@
 #include "common_vs_fxc.h"
 
 // This could be packed more efficiently if needed.
+#if !defined( SHADER_MODEL_VS_5_0 )
 const float4x2 cXformTexCoord0			: register( c2  );
 const float4x2 cXformTexCoord1			: register( c4  );
 const float4x2 cXformTexCoord2			: register( c6  );
 const float4x2 cXformTexCoord3			: register( c8  );
+#else
+// dimhotepus: c2..c9 are also common_vs_fxc.h constants this shader doesn't
+// use.  SM4+ puts all globals into one constant buffer and doesn't allow them
+// to overlap, so read the same registers through those.  Matrices are column
+// major: register cN + k holds column k.
+//   c2, c3: cEyePosWaterZ, cFlexScale
+//   c4..c7: cModelViewProj columns 0..3
+//   c8..c9: cViewProj columns 0..1
+#define cXformTexCoord0		transpose( float2x4( cEyePosWaterZ, cFlexScale ) )
+#define cXformTexCoord1		( (float4x2)cModelViewProj )
+#define cXformTexCoord2		transpose( float2x4( transpose( cModelViewProj )[2], transpose( cModelViewProj )[3] ) )
+#define cXformTexCoord3		( (float4x2)cViewProj )
+#endif
 
 struct VS_INPUT
 {

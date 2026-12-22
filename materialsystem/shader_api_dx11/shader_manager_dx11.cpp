@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <string>
 
 #include "tier0/dbg.h"
 #include "tier0/scope_guard.h"
@@ -29,6 +30,31 @@ using s1::shaderapidx11::SafeRelease;
 namespace {
 
 s1::shaderapidx11::CShaderManagerDx11 s_shader_manager_dx11;
+
+ConVar mat_dx11_ps_link_spew("mat_dx11_ps_link_spew", "0", FCVAR_NONE,
+                             "Spew pixel shaders rewritten to link to vertex "
+                             "shader output registers.");
+
+// "TEXCOORD0 v1.yz, COLOR0 v2" for link diagnostics.
+[[nodiscard]] std::string DescribeSignature(
+    const s1::shaderapidx11::dxbc::Signature &signature, char register_prefix) {
+  std::string out;
+  for (const auto &e : signature.m_Elements) {
+    if (!out.empty()) out += ", ";
+    out += e.m_SemanticName;
+    out += std::to_string(e.m_SemanticIndex);
+    out += ' ';
+    out += register_prefix;
+    out += std::to_string(e.m_Register);
+    if (e.m_Mask != 0xf) {
+      out += '.';
+      for (int c{0}; c < 4; ++c) {
+        if (e.m_Mask & (1u << c)) out += "xyzw"[c];
+      }
+    }
+  }
+  return out;
+}
 
 constexpr char kShaderDirectory[]{"shaders\\fxc\\"};
 constexpr char kShaderExtension[]{".vcs"};
@@ -430,6 +456,21 @@ bool CShaderManagerDx11::CreateCombo(ShaderLookup_t &lookup, int dynamic_index,
 
   ShaderCombo_t &combo{lookup.m_Combos[dynamic_index]};
 
+  // FXC /Gec keeps D3D9 POSITION / COLOR outputs as user semantics.
+  std::vector<uint8_t> fixed;
+  {
+    std::string error;
+    const dxbc::LinkResult result{dxbc::FixLegacySystemValues(
+        byte_code, byte_code_size, lookup.m_bVertexShader, fixed, error)};
+    if (result == dxbc::LinkResult::kRewritten) {
+      byte_code = fixed.data();
+      byte_code_size = fixed.size();
+    } else if (result == dxbc::LinkResult::kFailed) {
+      Warning("Shader %s combo %d/%d: can't fix D3D9 output semantics: %s\n",
+              name, lookup.m_nStaticIndex, dynamic_index, error.c_str());
+    }
+  }
+
   HRESULT hr;
   if (lookup.m_bVertexShader) {
     win::com::com_ptr<ID3D11VertexShader> shader;
@@ -439,13 +480,24 @@ bool CShaderManagerDx11::CreateCombo(ShaderLookup_t &lookup, int dynamic_index,
       combo.m_Signature = FindOrAddInputSignature(byte_code, byte_code_size);
       if (combo.m_Signature == kInvalidInputSignature) return false;
 
+      combo.m_OutputSignature = FindOrAddOutputSignature(byte_code, byte_code_size);
       combo.m_VertexShader = std::move(shader);
     }
   } else {
     win::com::com_ptr<ID3D11PixelShader> shader;
     hr = m_device->CreatePixelShader(byte_code, byte_code_size, nullptr,
                                      &shader);
-    if (SUCCEEDED(hr)) combo.m_PixelShader = std::move(shader);
+    if (SUCCEEDED(hr)) {
+      combo.m_PixelShader = std::move(shader);
+      // Kept to link to vertex shaders with other output registers.
+      combo.m_ByteCode.assign(byte_code, byte_code + byte_code_size);
+      if (!dxbc::ReadResourceDimensions(byte_code, byte_code_size,
+                                        combo.m_ResourceDimensions.data(),
+                                        combo.m_ResourceDimensions.size())) {
+        Warning("Shader %s combo %d/%d: can't read texture declarations.\n",
+                name, lookup.m_nStaticIndex, dynamic_index);
+      }
+    }
   }
 
   if (FAILED(hr)) {
@@ -511,10 +563,91 @@ InputSignatureIndex_t CShaderManagerDx11::FindOrAddInputSignature(
   return static_cast<InputSignatureIndex_t>(m_InputSignatures.size() - 1);
 }
 
+OutputSignatureIndex_t CShaderManagerDx11::FindOrAddOutputSignature(
+    const void *byte_code, size_t byte_code_size) {
+  dxbc::Signature signature;
+  if (!dxbc::ReadSignature(byte_code, byte_code_size, true, signature)) {
+    Warning("Unable to read vertex shader output signature.\n");
+    return kInvalidOutputSignature;
+  }
+
+  for (size_t i{0}; i < m_OutputSignatures.size(); ++i) {
+    if (m_OutputSignatures[i].m_Elements == signature.m_Elements)
+      return static_cast<OutputSignatureIndex_t>(i);
+  }
+
+  m_OutputSignatures.emplace_back(std::move(signature));
+  return static_cast<OutputSignatureIndex_t>(m_OutputSignatures.size() - 1);
+}
+
+ID3D11PixelShader *CShaderManagerDx11::LinkPixelShader(
+    const ShaderLookup_t &lookup, int dynamic_index, ShaderCombo_t &combo,
+    OutputSignatureIndex_t vs_outputs) {
+  for (const LinkedPixelShader_t &linked : combo.m_Linked) {
+    if (linked.m_VertexOutputs == vs_outputs)
+      return linked.m_Shader.GetInterfacePtr();
+  }
+
+  LinkedPixelShader_t entry;
+  entry.m_VertexOutputs = vs_outputs;
+  entry.m_Shader = combo.m_PixelShader;
+
+  const char *name{m_SymbolTable.String(lookup.m_Name)};
+
+  std::vector<uint8_t> linked;
+  std::string error;
+  const dxbc::LinkResult result{dxbc::LinkPixelShader(
+      combo.m_ByteCode.data(), combo.m_ByteCode.size(),
+      m_OutputSignatures[vs_outputs], linked, error)};
+
+  if (result == dxbc::LinkResult::kRewritten) {
+    win::com::com_ptr<ID3D11PixelShader> shader;
+    const HRESULT hr{
+        m_device->CreatePixelShader(linked.data(), linked.size(), nullptr, &shader)};
+    if (SUCCEEDED(hr)) {
+      entry.m_Shader = std::move(shader);
+
+      if (mat_dx11_ps_link_spew.GetBool()) {
+        Msg("Pixel shader %s [%d:%d] relinked to vertex shader outputs #%d.\n",
+            name, lookup.m_nStaticIndex, dynamic_index, vs_outputs);
+      }
+
+#ifndef NDEBUG
+      char debug_name[256];
+      V_sprintf_safe(debug_name, "%s [%d:%d] linked #%d", name,
+                     lookup.m_nStaticIndex, dynamic_index, vs_outputs);
+      SetDebugName(entry.m_Shader.GetInterfacePtr(), std::string_view{debug_name});
+#endif
+    } else {
+      Warning("Pixel shader %s [%d:%d] relinked to vertex shader outputs #%d "
+              "creation failed w/e %s.\n",
+              name, lookup.m_nStaticIndex, dynamic_index, vs_outputs,
+              win::com::com_error_category().message(hr).c_str());
+    }
+  } else if (result == dxbc::LinkResult::kFailed) {
+    dxbc::Signature ps_inputs;
+    if (!dxbc::ReadSignature(combo.m_ByteCode.data(), combo.m_ByteCode.size(),
+                             false, ps_inputs))
+      ps_inputs.m_Elements.clear();
+
+    Warning("Pixel shader %s [%d:%d] can't be relinked to vertex shader "
+            "outputs #%d: %s\n  VS outputs: %s\n  PS inputs: %s\n",
+            name, lookup.m_nStaticIndex, dynamic_index, vs_outputs,
+            error.c_str(),
+            DescribeSignature(m_OutputSignatures[vs_outputs], 'o').c_str(),
+            DescribeSignature(ps_inputs, 'v').c_str());
+  }
+
+  combo.m_Linked.emplace_back(std::move(entry));
+  return combo.m_Linked.back().m_Shader.GetInterfacePtr();
+}
+
 ID3D11VertexShader *CShaderManagerDx11::GetVertexShader(
     VertexShader_t shader, int dynamic_index,
-    InputSignatureIndex_t *signature) const {
+    InputSignatureIndex_t *signature,
+    OutputSignatureIndex_t *output_signature) const {
   if (signature) *signature = kInvalidInputSignature;
+  if (output_signature) *output_signature = kInvalidOutputSignature;
   if (shader == INVALID_SHADER) return nullptr;
 
   const ShaderLookup_t &lookup{m_VertexShaders[static_cast<LookupIndex_t>(shader)]};
@@ -533,14 +666,15 @@ ID3D11VertexShader *CShaderManagerDx11::GetVertexShader(
             dynamic_index);
 
   if (signature) *signature = combo.m_Signature;
+  if (output_signature) *output_signature = combo.m_OutputSignature;
   return combo.m_VertexShader.GetInterfacePtr();
 }
 
-ID3D11PixelShader *CShaderManagerDx11::GetPixelShader(PixelShader_t shader,
-                                                      int dynamic_index) const {
+ID3D11PixelShader *CShaderManagerDx11::GetPixelShader(
+    PixelShader_t shader, int dynamic_index, OutputSignatureIndex_t vs_outputs) {
   if (shader == INVALID_SHADER) return nullptr;
 
-  const ShaderLookup_t &lookup{m_PixelShaders[static_cast<LookupIndex_t>(shader)]};
+  ShaderLookup_t &lookup{m_PixelShaders[static_cast<LookupIndex_t>(shader)]};
   if (dynamic_index < 0 ||
       dynamic_index >= static_cast<int>(lookup.m_Combos.size())) {
     AssertMsg(false, "Pixel shader '%s' dynamic index %d out of range [0, %zu).",
@@ -549,29 +683,46 @@ ID3D11PixelShader *CShaderManagerDx11::GetPixelShader(PixelShader_t shader,
     return nullptr;
   }
 
-  const ShaderCombo_t &combo{lookup.m_Combos[dynamic_index]};
+  ShaderCombo_t &combo{lookup.m_Combos[dynamic_index]};
   AssertMsg(!!combo.m_PixelShader,
             "Pixel shader '%s' combo %d:%d was skipped at compile time.",
             m_SymbolTable.String(lookup.m_Name), lookup.m_nStaticIndex,
             dynamic_index);
 
-  return combo.m_PixelShader.GetInterfacePtr();
+  if (!combo.m_PixelShader || vs_outputs < 0 ||
+      vs_outputs >= static_cast<OutputSignatureIndex_t>(m_OutputSignatures.size()))
+    return combo.m_PixelShader.GetInterfacePtr();
+
+  return LinkPixelShader(lookup, dynamic_index, combo, vs_outputs);
+}
+
+const uint8_t *CShaderManagerDx11::GetPixelShaderResourceDimensions(
+    PixelShader_t shader, int dynamic_index) const {
+  if (shader == INVALID_SHADER) return nullptr;
+
+  const ShaderLookup_t &lookup{m_PixelShaders[static_cast<LookupIndex_t>(shader)]};
+  if (dynamic_index < 0 ||
+      dynamic_index >= static_cast<int>(lookup.m_Combos.size()))
+    return nullptr;
+
+  const ShaderCombo_t &combo{lookup.m_Combos[dynamic_index]};
+  return combo.m_PixelShader ? combo.m_ResourceDimensions.data() : nullptr;
 }
 
 ID3D11InputLayout *CShaderManagerDx11::GetInputLayout(
-    InputSignatureIndex_t signature, VertexFormat_t format) {
+    InputSignatureIndex_t signature, VertexFormat_t format, unsigned flags) {
   if (signature < 0 ||
       signature >= static_cast<InputSignatureIndex_t>(m_InputSignatures.size()))
     return nullptr;
 
-  const auto key = std::make_pair(signature, format);
+  const auto key = std::make_tuple(signature, format, flags);
   if (auto it = m_InputLayouts.find(key); it != m_InputLayouts.end())
     return it->second;
 
   InputSignature_t &entry{m_InputSignatures[signature]};
 
   win::com::com_ptr<ID3D11InputLayout> layout{CreateInputLayout(
-      format, m_device, entry.m_Reflection, entry.m_Blob->GetBufferPointer(),
+      format, flags, m_device, entry.m_Reflection, entry.m_Blob->GetBufferPointer(),
       entry.m_Blob->GetBufferSize())};
 
   // Cache failures too, to not spam CreateInputLayout every draw.
@@ -609,6 +760,7 @@ void CShaderManagerDx11::DestroyAllShaders() {
   m_PixelShaders.Purge();
   m_InputLayouts.clear();
   m_InputSignatures.clear();
+  m_OutputSignatures.clear();
   m_FileCache.clear();
 }
 
@@ -619,13 +771,17 @@ void CShaderManagerDx11::SpewVertexAndPixelShaders() const {
     for (auto i = dict.Head(); i != dict.InvalidIndex(); i = dict.Next(i)) {
       const ShaderLookup_t &lookup{dict[i]};
 
-      int combos{0};
-      for (const auto &combo : lookup.m_Combos) combos += combo.IsValid();
+      int combos{0}, linked{0};
+      for (const auto &combo : lookup.m_Combos) {
+        combos += combo.IsValid();
+        for (const auto &l : combo.m_Linked)
+          linked += l.m_Shader.GetInterfacePtr() != combo.m_PixelShader.GetInterfacePtr();
+      }
       total_combos += combos;
 
-      Msg("  %s %s static %d: %d combos, refcount %d%s\n", kind,
+      Msg("  %s %s static %d: %d combos, %d relinked, refcount %d%s\n", kind,
           m_SymbolTable.String(lookup.m_Name), lookup.m_nStaticIndex, combos,
-          lookup.m_nRefCount, lookup.m_bFailed ? " (FAILED)" : "");
+          linked, lookup.m_nRefCount, lookup.m_bFailed ? " (FAILED)" : "");
     }
     Msg("%s shaders: %d static combos, %d dynamic combos.\n", kind,
         dict.Count(), total_combos);
@@ -633,8 +789,9 @@ void CShaderManagerDx11::SpewVertexAndPixelShaders() const {
 
   spew("Vertex", m_VertexShaders);
   spew("Pixel", m_PixelShaders);
-  Msg("Input signatures: %zu, input layouts: %zu.\n", m_InputSignatures.size(),
-      m_InputLayouts.size());
+  Msg("Input signatures: %zu, input layouts: %zu, vertex output signatures: "
+      "%zu.\n",
+      m_InputSignatures.size(), m_InputLayouts.size(), m_OutputSignatures.size());
 }
 
 }  // namespace s1::shaderapidx11

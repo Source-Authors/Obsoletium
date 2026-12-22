@@ -38,10 +38,22 @@
 //                  N * 16 bytes in $Globals, one buffer per shader stage.
 //   b1:            vertex shader integer (i0..i15) and boolean (b0..b15)
 //                  registers, see D3D9_INT_BOOL_CONSTANTS below.
+//   b2:            pixel shader alpha test emulation, see FinalOutput in
+//                  common_ps_fxc.h.
 // Float registers hold floats: declare int / bool values living in "c"
 // registers as float and convert, D3D9 converted them implicitly.
 #define D3D9_FLOAT_CONSTANT_BUFFER_SLOT		0
 #define D3D9_INT_BOOL_CONSTANT_BUFFER_SLOT	1
+#define D3D9_ALPHA_TEST_CONSTANT_BUFFER_SLOT	2
+
+// Source has no 1D textures: tex1D samples Wx1 2D textures (lightwarp, gamma
+// table, color ramps).  D3D9 accepts a 2D texture on a 1D sampler, D3D11
+// fails the draw when the bound view's type differs from the declared one,
+// so sample them as 2D.
+#if defined( SHADER_MODEL_PS_5_0 )
+	#define sampler1D sampler2D
+	#define tex1D( s, t ) tex2D( s, float2( ( t ), 0.5f ) )
+#endif
 
 #define D3D9_INT_BOOL_CONSTANTS \
 	cbuffer D3D9IntBoolConstants : register( b1 ) \
