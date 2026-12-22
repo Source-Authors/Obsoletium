@@ -206,7 +206,7 @@ inline void C_AnimationLayer::BlendWeight()
 		}
 	}
 
-	m_flWeight = 3.0f * static_cast<float>(m_flWeight) * static_cast<float>(m_flWeight) * ( 3.0f - 2.0f * static_cast<float>(m_flWeight) );
+	m_flWeight = ( 3.0f - 2.0f * m_flWeight ) * m_flWeight * m_flWeight;
 	if (m_nSequence == 0)
 		m_flWeight = 0;
 }
