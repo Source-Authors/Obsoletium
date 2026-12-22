@@ -595,7 +595,7 @@ int Q_UTF16ToUChar32( IN_Z const uchar16 *pUTF16, uchar32 &uValueOut, bool &bErr
 constexpr inline char CORRECT_PATH_SEPARATOR{'\\'};
 #define CORRECT_PATH_SEPARATOR_S "\\"
 constexpr inline char INCORRECT_PATH_SEPARATOR{'/'};
-#define INCORRECT_PATH_SEPARATOR_S "/";
+#define INCORRECT_PATH_SEPARATOR_S "/"
 #elif POSIX
 constexpr inline char CORRECT_PATH_SEPARATOR{'/'};
 #define CORRECT_PATH_SEPARATOR_S "/"
