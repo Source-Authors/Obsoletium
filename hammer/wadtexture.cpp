@@ -571,7 +571,7 @@ void CWADTexture::DrawNoImage(CDC *pDC, RECT& rect, int iFontHeight)
 	RunCodeAtScopeExit(pDC->SetTextColor(cr));
 
 	COLORREF cr2 = pDC->SetBkColor(RGB(0, 0, 0));
-	RunCodeAtScopeExit(pDC->SetTextColor(cr2));
+	RunCodeAtScopeExit(pDC->SetBkColor(cr2));
 
 	// draw black rect first
 	pDC->FillRect(&rect, CBrush::FromHandle(HBRUSH(GetStockObject(BLACK_BRUSH))));
