@@ -87,7 +87,7 @@ bool CMySqlDatabase::Initialize()
 void CMySqlDatabase::RunThread()
 {
 	::EnterCriticalSection(m_pcsThread);
-	while (m_bRunThread.load(std::memory_order_acq_rel))
+	while (m_bRunThread.load(std::memory_order_acquire))
 	{
 		if (m_InQueue.Count() > 0)
 		{

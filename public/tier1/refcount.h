@@ -185,7 +185,7 @@ public:
 	int Decrement() { return m_Ref.fetch_sub(1, std::memory_order_acq_rel) - 1; }
 	
 	// Acquire-release because destructor in some smart pointer impl depends on it.
-	[[nodiscard]] int Counter() const { return m_Ref.load(std::memory_order_acq_rel); }
+	[[nodiscard]] int Counter() const { return m_Ref.load(std::memory_order_acquire); }
 
 private:
 	std::atomic_int m_Ref;

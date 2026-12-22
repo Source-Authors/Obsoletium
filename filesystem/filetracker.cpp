@@ -28,7 +28,7 @@ unsigned CFileTracker2::ThreadedProcessMD5Requests()
 	// dimhotepus: Add thread name to aid debugging.
 	ThreadSetDebugName( "MD5Calculator" );
 
-	while ( m_bThreadShouldRun.load(std::memory_order_acq_rel) )
+	while ( m_bThreadShouldRun.load(std::memory_order_acquire) )
 	{
 		StuffToMD5_t stuff;
 
