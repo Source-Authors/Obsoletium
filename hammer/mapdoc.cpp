@@ -3231,7 +3231,7 @@ BOOL CMapDoc::OnSaveDocument(LPCTSTR lpszPathName)
 			char szError[MAX_PATH];
 			V_sprintf_safe(szError, "Hammer was unable to backup the existing file \"%s\".\nThe error is '%s'.\n\n"
 				"Please verify that the there is storage space and that the path still exists.",
-				std::system_category().message(::GetLastError()).c_str(), lpszPathName);
+				lpszPathName, std::system_category().message(::GetLastError()).c_str());
 			AfxMessageBox(szError, MB_ICONERROR);
 			return(FALSE);
 		}
