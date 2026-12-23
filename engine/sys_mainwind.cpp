@@ -771,7 +771,7 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 								// Ok, less than 3 minutes left.
 								if (power_status.BatteryLifeTime < 180)
 								{
-									Cbuf_AddText( "save low-battery-auto-save" );
+									Cbuf_AddText( "save low-battery-auto-save\n" );
 								}
 							}
 						}
@@ -819,7 +819,7 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 				// time allotment has expired, the system may interrupt the
 				// application.
 				DevMsg("System is about to enter suspended state. Saving the game...\n");
-				Cbuf_AddText( "save suspend-auto-save" );
+				Cbuf_AddText( "save suspend-auto-save\n" );
 				break;
 
 			case PBT_POWERSETTINGCHANGE:
