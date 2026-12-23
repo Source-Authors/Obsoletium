@@ -6,6 +6,8 @@
 
 #include "matsys_controls/QCGenerator.h"
 
+#include <memory>
+
 #include "filesystem.h"
 #include "filesystem_init.h"
 #include "appframework/IAppSystemGroup.h"
@@ -346,10 +348,17 @@ CQCGenerator::CQCGenerator( vgui::Panel *pParent, const char *pszPath, const cha
 		// dimhotepus: Check file is opened.
 		if ( fp )
 		{
-			int len = g_pFullFileSystem->Size( fp );
+			// dimhotepus: Close file, it was leaked.
+			RunCodeAtScopeExit( g_pFullFileSystem->Close( fp ) );
 
-			const char *szSurfacePropContents = new char[len+1];
-			g_pFullFileSystem->Read( (void *)szSurfacePropContents, len, fp );
+			const int len = g_pFullFileSystem->Size( fp );
+
+			// dimhotepus: Free buffer (it was leaked) and zero-terminate it, ParseFile ran past the end.
+			std::unique_ptr<char[]> surfacePropBuffer = std::make_unique<char[]>( len + 1 );
+			const int read = g_pFullFileSystem->Read( surfacePropBuffer.get(), len, fp );
+			surfacePropBuffer[ read > 0 ? read : 0 ] = '\0';
+
+			const char *szSurfacePropContents = surfacePropBuffer.get();
 
 			char key[1024], value[1024];
 			vgui::Panel *pSurfacePropDropDown = FindChildByName( "surfacePropertyDropDown" );
@@ -637,9 +646,14 @@ void CQCGenerator::InitializeSMDPaths( const char *pszPath, const char *pszScene
 	V_strcpy_safe( m_QCInfo_t.pszSceneName, pszScene );
 
 	g_pFullFileSystem->AddSearchPath( pszPath, "SMD_DIR" );
+	// dimhotepus: Do not grow search paths with every scene.
+	RunCodeAtScopeExit( g_pFullFileSystem->RemoveSearchPath( pszPath, "SMD_DIR" ) );
 
 	FileFindHandle_t pFileHandle = FILESYSTEM_INVALID_FIND_HANDLE;
-	const char *filename = g_pFullFileSystem->FindFirst( "*.smd", &pFileHandle );	
+	// dimhotepus: Search only in SMD_DIR, results are prefixed with pszPath below.
+	const char *filename = g_pFullFileSystem->FindFirstEx( "*.smd", "SMD_DIR", &pFileHandle );
+	// dimhotepus: Close find handle, it was leaked.
+	RunCodeAtScopeExit( g_pFullFileSystem->FindClose( pFileHandle ) );
 
 	bool bFoundReference = false;
 	bool bFoundCollision = false;
