@@ -398,19 +398,26 @@ bool ScrollBar::HasFullRange()
 //-----------------------------------------------------------------------------
 // Purpose: Setup the indexed scroll bar button with the input params.
 //-----------------------------------------------------------------------------
-//LEAK: new and old slider will leak
-void ScrollBar::SetButton(Button *button, int index)
+void ScrollBar::SetButton( Button *button, int index )
 {
-	if(_button[index]!=nullptr)
+	// dimhotepus: Same button again, nothing to do (and do not delete it).
+	if ( _button[index] == button )
+		return;
+
+	if ( _button[index] != nullptr )
 	{
-		_button[index]->SetParent((Panel *)NULL);
+		_button[index]->SetParent( (Panel *)nullptr );
 		// dimhotepus: Try to not leak button.
 		_button[index]->MarkForDeletion();
 	}
-	_button[index]=button;
-	_button[index]->SetParent(this);
-	_button[index]->AddActionSignalTarget(this);
-	_button[index]->SetCommand(new KeyValues("ScrollButtonPressed", "index", index));
+
+	_button[index] = button;
+	if ( !_button[index] )
+		return;
+
+	_button[index]->SetParent( this );
+	_button[index]->AddActionSignalTarget( this );
+	_button[index]->SetCommand( new KeyValues( "ScrollButtonPressed", "index", index ) );
 
 	Validate();
 }
@@ -428,16 +435,20 @@ Button* ScrollBar::GetButton(int index)
 //-----------------------------------------------------------------------------
 // Purpose: Set up the slider.
 //-----------------------------------------------------------------------------
-//LEAK: new and old slider will leak
 void ScrollBar::SetSlider(ScrollBarSlider *slider)
 {
-	if(_slider!=nullptr)
+	// dimhotepus: Same slider again, nothing to do (and do not delete it).
+	if ( _slider == slider )
+		return;
+
+	if ( _slider != nullptr )
 	{
-		_slider->SetParent((Panel *)NULL);
+		_slider->SetParent( (Panel *)nullptr );
 		// dimhotepus: Try not to leak slider.
 		_slider->MarkForDeletion();
 	}
-	_slider=slider;
+
+	_slider = slider;
 	_slider->AddActionSignalTarget(this);
 	_slider->SetParent(this);
 
