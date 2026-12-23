@@ -46,6 +46,17 @@ constexpr uint32_t kNameSampleIndex{10};
 
 // Opcodes.
 constexpr uint32_t kOpCustomData{0x35};
+constexpr uint32_t kOpSample{0x45};
+constexpr uint32_t kOpSampleC{0x46};
+constexpr uint32_t kOpSampleCLz{0x47};
+constexpr uint32_t kOpSampleL{0x48};
+constexpr uint32_t kOpSampleD{0x49};
+constexpr uint32_t kOpSampleB{0x4a};
+constexpr uint32_t kOpLod{0x6c};
+constexpr uint32_t kOpGather4{0x6d};
+constexpr uint32_t kOpGather4C{0x7e};
+constexpr uint32_t kOpGather4Po{0x7f};
+constexpr uint32_t kOpGather4PoC{0x80};
 constexpr uint32_t kOpDclResource{0x58};
 constexpr uint32_t kOpDclConstantBuffer{0x59};
 constexpr uint32_t kOpDclSampler{0x5a};
@@ -1508,6 +1519,55 @@ bool ReadShaderBindings(const void *byte_code, size_t byte_code_size,
     return true;
   };
 
+  // Skips the operand at |pos| (< |end|), false when malformed.
+  const auto skip_operand = [&](auto &self, size_t &pos, size_t end) -> bool {
+    if (pos >= end) return false;
+    const uint32_t operand{token(pos++)};
+    for (bool more{(operand >> 31) != 0}; more;) {
+      if (pos >= end) return false;
+      more = (token(pos++) >> 31) != 0;
+    }
+    const uint32_t type{(operand >> 12) & 0xff};
+    if (type == kOperandImmediate32 || type == kOperandImmediate64) {
+      const uint32_t components{operand & 3};
+      size_t n{components == kComponents1 ? 1u
+               : components == kComponents4 ? 4u
+                                            : 0u};
+      if (type == kOperandImmediate64) n *= 2;
+      if (end - pos < n) return false;
+      pos += n;
+    }
+    const uint32_t dimension{(operand >> 20) & 3};
+    for (uint32_t i{0}; i < dimension; ++i) {
+      switch ((operand >> (22 + 3 * i)) & 7) {
+        case kIndexImm32:
+          if (end - pos < 1) return false;
+          pos += 1;
+          break;
+        case kIndexImm64:
+          if (end - pos < 2) return false;
+          pos += 2;
+          break;
+        case kIndexRelative:
+          if (!self(self, pos, end)) return false;
+          break;
+        case kIndexImm32PlusRelative:
+          if (end - pos < 1) return false;
+          pos += 1;
+          if (!self(self, pos, end)) return false;
+          break;
+        case kIndexImm64PlusRelative:
+          if (end - pos < 2) return false;
+          pos += 2;
+          if (!self(self, pos, end)) return false;
+          break;
+        default:
+          return false;
+      }
+    }
+    return true;
+  };
+
   for (size_t at{2}; at < program_size;) {
     const uint32_t opcode_token{token(at)};
     const uint32_t opcode{opcode_token & 0x7ff};
@@ -1515,6 +1575,40 @@ bool ReadShaderBindings(const void *byte_code, size_t byte_code_size,
                               ? token(at + 1)
                               : (opcode_token >> 24) & 0x7f};
     if (!length || length > program_size - at) return false;
+
+    // Texture and sampler pairs of sample* / gather* / lod: operands are
+    // dest, address, [offset (gather4_po*)], resource, sampler, ...
+    if (opcode == kOpSample || opcode == kOpSampleC || opcode == kOpSampleCLz ||
+        opcode == kOpSampleL || opcode == kOpSampleD || opcode == kOpSampleB ||
+        opcode == kOpLod || opcode == kOpGather4 || opcode == kOpGather4C ||
+        opcode == kOpGather4Po || opcode == kOpGather4PoC) {
+      const size_t end{at + length};
+      size_t pos{at + 1};
+      // Extended opcode tokens (texel offsets, resource dimension / return
+      // type).
+      bool ok{true};
+      for (bool more{(opcode_token >> 31) != 0}; more && ok;) {
+        ok = pos < end;
+        if (ok) more = (token(pos++) >> 31) != 0;
+      }
+      const size_t skip{opcode == kOpGather4Po || opcode == kOpGather4PoC ? 3u
+                                                                         : 2u};
+      for (size_t i{0}; i < skip && ok; ++i) ok = skip_operand(skip_operand, pos, end);
+
+      if (ok && end - pos >= 4 && is_register(token(pos), kOperandResource, 1)) {
+        const uint32_t texture{token(pos + 1)};
+        pos += 2;
+        if (is_register(token(pos), kOperandSampler, 1)) {
+          const uint32_t sampler{token(pos + 1)};
+          if (sampler < 16 && texture < kMaxBindingResources &&
+              bindings.m_SamplerTextures[sampler] ==
+                  ShaderBindings::kNoTexture) {
+            bindings.m_SamplerTextures[sampler] =
+                static_cast<uint8_t>(texture);
+          }
+        }
+      }
+    }
 
     // Declarations come first, but scan the whole program: a declaration this
     // reader doesn't know (IsDeclaration) must not hide the ones after it.  A

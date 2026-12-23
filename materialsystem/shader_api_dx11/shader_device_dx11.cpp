@@ -972,6 +972,11 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
 
       D3D11_MESSAGE_ID hide_ids[] = {
           D3D11_MESSAGE_ID_SETPRIVATEDATA_CHANGINGPARAMS,
+          // dimhotepus: Valid D3D9 style use: the occlusion query manager
+          // re-issues queries whose results it no longer needs without
+          // reading them (ResetOcclusionQueryObject, e.g. pixel visibility
+          // tests of sprites / lens flares after a view change).
+          D3D11_MESSAGE_ID_QUERY_BEGIN_ABANDONING_PREVIOUS_RESULTS,
       };
 
       D3D11_INFO_QUEUE_FILTER filter = {};

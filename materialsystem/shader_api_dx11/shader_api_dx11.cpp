@@ -6,6 +6,8 @@
 
 #include <DirectXMath/MatrixStack/DirectXMatrixStack.h>
 
+#include <type_traits>
+
 #include "com_ptr_release_dx11.h"
 #include "input_layout_dx11.h"
 #include "shader_device_dx11.h"
@@ -367,6 +369,12 @@ bool CShaderAPIDx11::OnDeviceInit() {
   if (!device || !context) return false;
 
   m_StateCache.Init(device);
+  m_bValidateState = CommandLine()->HasParm("-dx11_state_validate");
+  if (m_bValidateState) {
+    Msg("DirectX 11 state validation is on (-dx11_state_validate): every draw "
+        "builds its state descriptions to check the cached state objects.\n");
+  }
+  m_ReportedStateMismatches.clear();
   if (!m_ConstantBuffers.Init(device)) return false;
   if (!m_UtilityShaders.Init(device)) return false;
 
@@ -392,7 +400,7 @@ bool CShaderAPIDx11::OnDeviceInit() {
   MeshMgr()->UseFatVertices(bToolsMode);
 
   // Hardware caps are available now.
-  m_TransitionTable.Init();
+  m_SnapshotTable.Init();
 
   InitRenderState();
 
@@ -423,7 +431,7 @@ void CShaderAPIDx11::OnDeviceShutdown() {
   SafeRelease(m_pSyncQuery);
   SafeRelease(m_pAnnotation);
 
-  m_TransitionTable.Shutdown();
+  m_SnapshotTable.Shutdown();
   MeshMgr()->Shutdown();
 
   m_UtilityShaders.Shutdown();
@@ -463,7 +471,7 @@ void CShaderAPIDx11::InitRenderState() {
 
   // Grab a snapshot of this state; we'll be using it to set the board
   // state to something well defined.
-  m_TransitionTable.TakeDefaultStateSnapshot();
+  m_SnapshotTable.TakeDefaultStateSnapshot();
 
   if (!IsDeactivated()) {
     ResetRenderState();
@@ -673,7 +681,7 @@ void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
 
   // Set the default shadow state, and the shadow state dependent dynamic
   // state with it.
-  m_TransitionTable.UseDefaultState();
+  m_SnapshotTable.UseDefaultState();
 
   // Set the default dynamic state
   SetDefaultState();
@@ -765,11 +773,11 @@ void CShaderAPIDx11::ApplyShadowState(const ShadowState_t &state) {
   ApplyCullEnable(state.m_CullEnable);
   ApplyAlphaToCoverage(state.m_EnableAlphaToCoverage);
   SetVertexBlendState(state.m_VertexBlendEnable ? -1 : 0);
-  m_TransitionTable.ApplySRGBWriteEnable(state);
+  m_SnapshotTable.ApplySRGBWriteEnable(state);
 }
 
 void CShaderAPIDx11::UseSnapshot(StateSnapshot_t snapshot) {
-  m_TransitionTable.UseSnapshot(snapshot);
+  m_SnapshotTable.UseSnapshot(snapshot);
 }
 
 //-----------------------------------------------------------------------------
@@ -1118,8 +1126,8 @@ bool CShaderAPIDx11::CommitDrawState(D3DPRIMITIVETYPE mode) {
 
   if (IsDeactivated()) return false;
 
-  const ShadowState_t *shadow = m_TransitionTable.CurrentShadowState();
-  const ShadowShaderState_t *shader = m_TransitionTable.CurrentShadowShaderState();
+  const ShadowState_t *shadow = m_SnapshotTable.CurrentShadowState();
+  const ShadowShaderState_t *shader = m_SnapshotTable.CurrentShadowShaderState();
   if (!shadow || !shader) return false;
 
   CommitShaders(*shadow, *shader);
@@ -1215,160 +1223,167 @@ void CShaderAPIDx11::CommitShaders(const ShadowState_t &,
   }
 }
 
+void CShaderAPIDx11::SyncStateMemos() {
+  const unsigned generation = m_StateCache.Generation();
+  if (m_nStateMemoGeneration == generation) return;
+
+  m_BlendMemo.Clear();
+  m_DepthStencilMemo.Clear();
+  m_RasterizerMemo.Clear();
+  m_VertexSamplerMemo.Clear();
+  m_pDefaultComparisonSampler = nullptr;
+  m_nStateMemoGeneration = generation;
+}
+
+template <typename S, typename D>
+void CShaderAPIDx11::ValidateState(S *state, const D &desc, const char *what,
+                                   const StateKey &key) {
+  // The cache returns one object per description: another object means the
+  // key misses an input of the description.
+  S *expected = nullptr;
+  if constexpr (std::is_same_v<D, D3D11_BLEND_DESC>) {
+    expected = m_StateCache.GetBlendState(desc);
+  } else if constexpr (std::is_same_v<D, D3D11_DEPTH_STENCIL_DESC>) {
+    expected = m_StateCache.GetDepthStencilState(desc);
+  } else if constexpr (std::is_same_v<D, D3D11_RASTERIZER_DESC>) {
+    expected = m_StateCache.GetRasterizerState(desc);
+  } else {
+    expected = m_StateCache.GetSamplerState(desc);
+  }
+  if (expected != state) ReportStateMismatch(what, key, state, expected);
+}
+
+void CShaderAPIDx11::ReportStateMismatch(const char *what, const StateKey &key,
+                                         const void *cached,
+                                         const void *expected) {
+  const uint64 id = key.a ^ (key.b * 0x9E3779B97F4A7C15ULL) ^
+                    (static_cast<uint64>(static_cast<unsigned char>(what[0]))
+                     << 56);
+  if (m_ReportedStateMismatches.size() < 64 &&
+      m_ReportedStateMismatches.insert(id).second) {
+    Warning("-dx11_state_validate: cached %s state %p for key %016llx:%016llx "
+            "differs from the description built now (%p).\n",
+            what, cached, static_cast<unsigned long long>(key.a),
+            static_cast<unsigned long long>(key.b), expected);
+  }
+}
+
 void CShaderAPIDx11::CommitPipelineState(const ShadowState_t &shadow) {
   const CSnapshotTableDx11::CurrentState_t &overrides =
-      m_TransitionTable.CurrentState();
+      m_SnapshotTable.CurrentState();
   auto context = g_pShaderDeviceDx11->Context();
+  const bool msaa = g_pShaderDeviceDx11->IsAAEnabled();
+
+  SyncStateMemos();
+  ++m_StateStats.m_nDraws;
+  const unsigned last_hits = m_BlendMemo.m_nLastHits +
+                             m_DepthStencilMemo.m_nLastHits +
+                             m_RasterizerMemo.m_nLastHits;
 
   // Blend.
   {
-    D3D11_BLEND_DESC desc;
-    memset(&desc, 0, sizeof(desc));
+    BlendInputs in;
+    in.m_bEnable = shadow.m_AlphaBlendEnable;
+    SetBlendFactors(in, shadow.m_SrcBlend, shadow.m_DestBlend);
+    in.m_Op = shadow.m_BlendOp;
+    in.m_bSeparateAlpha = shadow.m_SeparateAlphaBlendEnable;
+    in.m_SrcAlpha = shadow.m_SrcBlendAlpha;
+    in.m_DestAlpha = shadow.m_DestBlendAlpha;
+    in.m_OpAlpha = shadow.m_BlendOpAlpha;
+    in.m_WriteMask = ColorWriteMask(
+        shadow.m_ColorWriteEnable, overrides.m_bOverrideAlphaWriteEnable,
+        overrides.m_bOverriddenAlphaWriteValue,
+        overrides.m_bOverrideColorWriteEnable,
+        overrides.m_bOverriddenColorWriteValue);
+    in.m_bAlphaToCoverage = m_DynamicState.m_bAlphaToCoverage && msaa;
 
-    desc.AlphaToCoverageEnable =
-        m_DynamicState.m_bAlphaToCoverage && g_pShaderDeviceDx11->IsAAEnabled();
-    desc.IndependentBlendEnable = FALSE;
-
-    D3D11_RENDER_TARGET_BLEND_DESC &rt = desc.RenderTarget[0];
-    if (shadow.m_AlphaBlendEnable) {
-      D3DBLEND src = shadow.m_SrcBlend, dest = shadow.m_DestBlend;
-      if (src == D3DBLEND_BOTHSRCALPHA) {
-        src = D3DBLEND_SRCALPHA;
-        dest = D3DBLEND_INVSRCALPHA;
-      } else if (src == D3DBLEND_BOTHINVSRCALPHA) {
-        src = D3DBLEND_INVSRCALPHA;
-        dest = D3DBLEND_SRCALPHA;
-      }
-
-      rt.BlendEnable = TRUE;
-      rt.SrcBlend = ToD3D11(src, false);
-      rt.DestBlend = ToD3D11(dest, false);
-      rt.BlendOp = ToD3D11(shadow.m_BlendOp);
-
-      if (shadow.m_SeparateAlphaBlendEnable) {
-        rt.SrcBlendAlpha = ToD3D11(shadow.m_SrcBlendAlpha, true);
-        rt.DestBlendAlpha = ToD3D11(shadow.m_DestBlendAlpha, true);
-        rt.BlendOpAlpha = ToD3D11(shadow.m_BlendOpAlpha);
-      } else {
-        rt.SrcBlendAlpha = ToD3D11(src, true);
-        rt.DestBlendAlpha = ToD3D11(dest, true);
-        rt.BlendOpAlpha = rt.BlendOp;
-      }
-    } else {
-      rt.BlendEnable = FALSE;
-      rt.SrcBlend = rt.SrcBlendAlpha = D3D11_BLEND_ONE;
-      rt.DestBlend = rt.DestBlendAlpha = D3D11_BLEND_ZERO;
-      rt.BlendOp = rt.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    const StateKey key = MakeBlendKey(in);
+    ID3D11BlendState *state;
+    if (!m_BlendMemo.Find(key, state)) {
+      state = m_StateCache.GetBlendState(BuildBlendDesc(in));
+      m_BlendMemo.Add(key, state);
+    } else if (m_bValidateState) {
+      ValidateState(state, BuildBlendDesc(in), "blend", key);
     }
 
-    DWORD write = shadow.m_ColorWriteEnable;
-    if (overrides.m_bOverrideAlphaWriteEnable) {
-      write &= ~D3DCOLORWRITEENABLE_ALPHA;
-      write |= overrides.m_bOverriddenAlphaWriteValue ? D3DCOLORWRITEENABLE_ALPHA
-                                                      : 0;
-    }
-    if (overrides.m_bOverrideColorWriteEnable) {
-      constexpr DWORD rgb = D3DCOLORWRITEENABLE_RED | D3DCOLORWRITEENABLE_GREEN |
-                            D3DCOLORWRITEENABLE_BLUE;
-      write &= ~rgb;
-      write |= overrides.m_bOverriddenColorWriteValue ? rgb : 0;
-    }
-    // Same bits as D3D11_COLOR_WRITE_ENABLE.
-    rt.RenderTargetWriteMask = static_cast<UINT8>(write & 0xF);
-
-    ID3D11BlendState *state = m_StateCache.GetBlendState(desc);
     if (m_Bound.m_pBlendState != state) {
       context->OMSetBlendState(state, nullptr, 0xFFFFFFFF);
       m_Bound.m_pBlendState = state;
+      ++m_StateStats.m_nBlendBinds;
     }
   }
 
   // Depth stencil.
   {
-    D3D11_DEPTH_STENCIL_DESC desc;
-    memset(&desc, 0, sizeof(desc));
-
-    bool z_enable = shadow.m_ZEnable != D3DZB_FALSE;
-    bool z_write = shadow.m_ZWriteEnable;
-    D3DCMPFUNC z_func = shadow.m_ZFunc;
+    DepthStencilInputs in;
+    in.m_bDepthEnable = shadow.m_ZEnable != D3DZB_FALSE;
+    in.m_bDepthWrite = shadow.m_ZWriteEnable;
+    in.m_DepthFunc = shadow.m_ZFunc;
     if (overrides.m_bOverrideDepthEnable) {
-      z_enable = true;
-      z_write = overrides.m_OverrideZWriteEnable;
+      in.m_bDepthEnable = true;
+      in.m_bDepthWrite = overrides.m_OverrideZWriteEnable;
     }
     if (overrides.m_ForceDepthFuncEquals) {
-      z_func = D3DCMP_EQUAL;
+      in.m_DepthFunc = D3DCMP_EQUAL;
     }
-
-    desc.DepthEnable = z_enable ? TRUE : FALSE;
-    desc.DepthWriteMask =
-        z_write ? D3D11_DEPTH_WRITE_MASK_ALL : D3D11_DEPTH_WRITE_MASK_ZERO;
-    desc.DepthFunc = ToD3D11(z_func);
 
     const StencilState_t &stencil = m_DynamicState.m_Stencil;
-    desc.StencilEnable = stencil.m_bEnable ? TRUE : FALSE;
-    if (stencil.m_bEnable) {
-      desc.StencilReadMask = static_cast<UINT8>(stencil.m_nTestMask & 0xFF);
-      desc.StencilWriteMask = static_cast<UINT8>(stencil.m_nWriteMask & 0xFF);
-      desc.FrontFace.StencilFailOp = ToD3D11(stencil.m_FailOp);
-      desc.FrontFace.StencilDepthFailOp = ToD3D11(stencil.m_ZFailOp);
-      desc.FrontFace.StencilPassOp = ToD3D11(stencil.m_PassOp);
-      desc.FrontFace.StencilFunc = ToD3D11(stencil.m_CompareFunc);
-    } else {
-      desc.StencilReadMask = desc.StencilWriteMask = 0xFF;
-      desc.FrontFace.StencilFailOp = desc.FrontFace.StencilDepthFailOp =
-          desc.FrontFace.StencilPassOp = D3D11_STENCIL_OP_KEEP;
-      desc.FrontFace.StencilFunc = D3D11_COMPARISON_ALWAYS;
-    }
-    // D3D9 two sided stencil is off: back faces use the same state.
-    desc.BackFace = desc.FrontFace;
+    in.m_bStencilEnable = stencil.m_bEnable;
+    in.m_StencilFailOp = stencil.m_FailOp;
+    in.m_StencilDepthFailOp = stencil.m_ZFailOp;
+    in.m_StencilPassOp = stencil.m_PassOp;
+    in.m_StencilFunc = stencil.m_CompareFunc;
+    in.m_nStencilTestMask = stencil.m_nTestMask;
+    in.m_nStencilWriteMask = stencil.m_nWriteMask;
 
-    ID3D11DepthStencilState *state = m_StateCache.GetDepthStencilState(desc);
+    const StateKey key = MakeDepthStencilKey(in);
+    ID3D11DepthStencilState *state;
+    if (!m_DepthStencilMemo.Find(key, state)) {
+      state = m_StateCache.GetDepthStencilState(BuildDepthStencilDesc(in));
+      m_DepthStencilMemo.Add(key, state);
+    } else if (m_bValidateState) {
+      ValidateState(state, BuildDepthStencilDesc(in), "depth stencil", key);
+    }
+
     const UINT ref = static_cast<UINT>(stencil.m_nReferenceValue & 0xFF);
     if (m_Bound.m_pDepthStencilState != state || m_Bound.m_nStencilRef != ref) {
       context->OMSetDepthStencilState(state, ref);
       m_Bound.m_pDepthStencilState = state;
       m_Bound.m_nStencilRef = ref;
+      ++m_StateStats.m_nDepthStencilBinds;
     }
   }
 
   // Rasterizer.
   {
-    D3D11_RASTERIZER_DESC desc;
-    memset(&desc, 0, sizeof(desc));
+    RasterizerInputs in;
+    in.m_FillMode = shadow.m_FillMode;
+    in.m_CullMode = m_DynamicState.m_CullMode;
+    in.m_flDepthBias = m_DynamicState.m_flDepthBias;
+    in.m_flSlopeScaleDepthBias = m_DynamicState.m_flSlopeScaleDepthBias;
+    in.m_bScissorEnable = m_DynamicState.m_bScissorEnable;
+    in.m_bMultisample = msaa;
 
-    desc.FillMode = ToD3D11(shadow.m_FillMode);
-    switch (m_DynamicState.m_CullMode) {
-      case D3DCULL_NONE:
-        desc.CullMode = D3D11_CULL_NONE;
-        break;
-      // D3D9 culls counter clockwise faces with D3DCULL_CCW: front faces are
-      // clockwise, the D3D11 default.
-      case D3DCULL_CW:
-        desc.CullMode = D3D11_CULL_FRONT;
-        break;
-      case D3DCULL_CCW:
-      default:
-        desc.CullMode = D3D11_CULL_BACK;
-        break;
+    const StateKey key = MakeRasterizerKey(in);
+    ID3D11RasterizerState *state;
+    if (!m_RasterizerMemo.Find(key, state)) {
+      state = m_StateCache.GetRasterizerState(BuildRasterizerDesc(in));
+      m_RasterizerMemo.Add(key, state);
+    } else if (m_bValidateState) {
+      ValidateState(state, BuildRasterizerDesc(in), "rasterizer", key);
     }
-    desc.FrontCounterClockwise = FALSE;
 
-    // D3D9 depth bias is a fraction of the depth range, D3D11 one is in
-    // minimum resolvable units: 2^-24 for 24 bit depth buffers.
-    const float bias = m_DynamicState.m_flDepthBias * 16777216.0f;
-    desc.DepthBias = static_cast<INT>(bias < 0 ? bias - 0.5f : bias + 0.5f);
-    desc.DepthBiasClamp = 0.0f;
-    desc.SlopeScaledDepthBias = m_DynamicState.m_flSlopeScaleDepthBias;
-    desc.DepthClipEnable = TRUE;
-    desc.ScissorEnable = m_DynamicState.m_bScissorEnable ? TRUE : FALSE;
-    desc.MultisampleEnable = g_pShaderDeviceDx11->IsAAEnabled() ? TRUE : FALSE;
-    desc.AntialiasedLineEnable = FALSE;
-
-    ID3D11RasterizerState *state = m_StateCache.GetRasterizerState(desc);
     if (m_Bound.m_pRasterizerState != state) {
       context->RSSetState(state);
       m_Bound.m_pRasterizerState = state;
+      ++m_StateStats.m_nRasterizerBinds;
     }
+  }
+
+  if (m_BlendMemo.m_nLastHits + m_DepthStencilMemo.m_nLastHits +
+          m_RasterizerMemo.m_nLastHits ==
+      last_hits + 3) {
+    ++m_StateStats.m_nPipelineUnchanged;
   }
 }
 
@@ -1833,7 +1848,7 @@ void CShaderAPIDx11::ForceDepthFuncEquals( bool bEnable )
 	LOCK_SHADERAPI();
 	if ( !IsDeactivated() )
 	{
-		m_TransitionTable.ForceDepthFuncEquals( bEnable );
+		m_SnapshotTable.ForceDepthFuncEquals( bEnable );
 	}
 }
 
@@ -1842,7 +1857,7 @@ void CShaderAPIDx11::OverrideDepthEnable( bool bEnable, bool bDepthEnable )
 	LOCK_SHADERAPI();
 	if ( !IsDeactivated() )
 	{
-		m_TransitionTable.OverrideDepthEnable( bEnable, bDepthEnable );
+		m_SnapshotTable.OverrideDepthEnable( bEnable, bDepthEnable );
 	}
 }
 
@@ -1851,7 +1866,7 @@ void CShaderAPIDx11::OverrideAlphaWriteEnable( bool bOverrideEnable, bool bAlpha
 	LOCK_SHADERAPI();
 	if ( !IsDeactivated() )
 	{
-		m_TransitionTable.OverrideAlphaWriteEnable( bOverrideEnable, bAlphaWriteEnable );
+		m_SnapshotTable.OverrideAlphaWriteEnable( bOverrideEnable, bAlphaWriteEnable );
 	}
 }
 
@@ -1860,7 +1875,7 @@ void CShaderAPIDx11::OverrideColorWriteEnable( bool bOverrideEnable, bool bColor
 	LOCK_SHADERAPI();
 	if ( !IsDeactivated() )
 	{
-		m_TransitionTable.OverrideColorWriteEnable( bOverrideEnable, bColorWriteEnable );
+		m_SnapshotTable.OverrideColorWriteEnable( bOverrideEnable, bColorWriteEnable );
 	}
 }
 
@@ -1884,10 +1899,10 @@ int CShaderAPIDx11::CompareSnapshots( StateSnapshot_t snapshot0, StateSnapshot_t
 {
 	LOCK_SHADERAPI();
 	// dimhotepus: Comment unused shadows.
-	//const ShadowState_t &shadow0 = m_TransitionTable.GetSnapshot(snapshot0);
-	//const ShadowState_t &shadow1 = m_TransitionTable.GetSnapshot(snapshot1);
-	const ShadowShaderState_t &shader0 = m_TransitionTable.GetSnapshotShader(snapshot0);
-	const ShadowShaderState_t &shader1 = m_TransitionTable.GetSnapshotShader(snapshot1);
+	//const ShadowState_t &shadow0 = m_SnapshotTable.GetSnapshot(snapshot0);
+	//const ShadowState_t &shadow1 = m_SnapshotTable.GetSnapshot(snapshot1);
+	const ShadowShaderState_t &shader0 = m_SnapshotTable.GetSnapshotShader(snapshot0);
+	const ShadowShaderState_t &shader1 = m_SnapshotTable.GetSnapshotShader(snapshot1);
 
 	int dVertex = shader0.m_VertexShader - shader1.m_VertexShader;
 	if ( dVertex )
@@ -1918,7 +1933,7 @@ VertexFormat_t CShaderAPIDx11::ComputeVertexUsage( int num, StateSnapshot_t* pId
 	// We don't have to all sorts of crazy stuff if there's only one snapshot
 	if ( num == 1 )
 	{
-		const ShadowShaderState_t& state = m_TransitionTable.GetSnapshotShader( pIds[0] );
+		const ShadowShaderState_t& state = m_SnapshotTable.GetSnapshotShader( pIds[0] );
 		return state.m_VertexUsage;
 	}
 
@@ -1937,7 +1952,7 @@ VertexFormat_t CShaderAPIDx11::ComputeVertexUsage( int num, StateSnapshot_t* pId
 
 	for (int i = num; --i >= 0; )
 	{
-		const ShadowShaderState_t& state = m_TransitionTable.GetSnapshotShader( pIds[i] );
+		const ShadowShaderState_t& state = m_SnapshotTable.GetSnapshotShader( pIds[i] );
 		VertexFormat_t fmt = state.m_VertexUsage;
 		flags |= VertexFlags(fmt);
 
@@ -2005,7 +2020,7 @@ MorphFormat_t CShaderAPIDx11::ComputeMorphFormat( int numSnapshots, StateSnapsho
 	MorphFormat_t format = 0;
 	for ( int i = 0; i < numSnapshots; ++i )
 	{
-		MorphFormat_t fmt = m_TransitionTable.GetSnapshotShader( pIds[i] ).m_MorphUsage;
+		MorphFormat_t fmt = m_SnapshotTable.GetSnapshotShader( pIds[i] ).m_MorphUsage;
 		format |= VertexFlags(fmt);
 	}
 	return format;
@@ -2151,7 +2166,7 @@ void CShaderAPIDx11::ApplyAlphaToCoverage( bool bEnable )
 bool CShaderAPIDx11::IsTranslucent( StateSnapshot_t id ) const
 {
 	LOCK_SHADERAPI();
-	return m_TransitionTable.GetSnapshot(id).m_AlphaBlendEnable;
+	return m_SnapshotTable.GetSnapshot(id).m_AlphaBlendEnable;
 }
 
 //-----------------------------------------------------------------------------
@@ -2160,7 +2175,7 @@ bool CShaderAPIDx11::IsTranslucent( StateSnapshot_t id ) const
 bool CShaderAPIDx11::IsAlphaTested( StateSnapshot_t id ) const
 {
 	LOCK_SHADERAPI();
-	return m_TransitionTable.GetSnapshot(id).m_AlphaTestEnable;
+	return m_SnapshotTable.GetSnapshot(id).m_AlphaTestEnable;
 }
 
 //-----------------------------------------------------------------------------
@@ -2169,7 +2184,7 @@ bool CShaderAPIDx11::IsAlphaTested( StateSnapshot_t id ) const
 bool CShaderAPIDx11::IsDepthWriteEnabled( StateSnapshot_t id ) const
 {
 	LOCK_SHADERAPI();
-	return m_TransitionTable.GetSnapshot(id).m_ZWriteEnable;
+	return m_SnapshotTable.GetSnapshot(id).m_ZWriteEnable;
 }
 
 //-----------------------------------------------------------------------------
@@ -2178,7 +2193,7 @@ bool CShaderAPIDx11::IsDepthWriteEnabled( StateSnapshot_t id ) const
 bool CShaderAPIDx11::UsesVertexAndPixelShaders( StateSnapshot_t id ) const
 {
 	LOCK_SHADERAPI();
-	return m_TransitionTable.GetSnapshotShader(id).m_VertexShader != INVALID_SHADER;
+	return m_SnapshotTable.GetSnapshotShader(id).m_VertexShader != INVALID_SHADER;
 }
 
 //-----------------------------------------------------------------------------
@@ -2188,7 +2203,7 @@ StateSnapshot_t CShaderAPIDx11::TakeSnapshot( )
 {
 	LOCK_SHADERAPI();
 
-	return m_TransitionTable.TakeSnapshot();
+	return m_SnapshotTable.TakeSnapshot();
 }
 
 //-----------------------------------------------------------------------------
@@ -2198,7 +2213,7 @@ void CShaderAPIDx11::ClearSnapshots()
 {
 	LOCK_SHADERAPI();
 	FlushBufferedPrimitives();
-	m_TransitionTable.Reset();
+	m_SnapshotTable.Reset();
 	InitRenderState();
 }
 
@@ -2803,6 +2818,48 @@ void CShaderAPIDx11::EndFrame()
 	MEMCHECK;
 
 	ExportTextureList();
+
+	ReportStateStats();
+}
+
+static ConVar mat_dx11_state_stats(
+    "mat_dx11_state_stats", "0", FCVAR_NONE,
+    "Print DirectX 11 state statistics every N frames (0 - off): draws, "
+    "state key reuse, state binds, state objects.");
+
+void CShaderAPIDx11::ReportStateStats() {
+  const int every = mat_dx11_state_stats.GetInt();
+  // Counted anyway: restart every frame when off.
+  if (every > 0 && ++m_StateStats.m_nFrames < static_cast<unsigned>(every)) {
+    return;
+  }
+
+  if (every > 0) {
+    const auto memo = [](const char *name, const auto &m) {
+      Msg("  %-13s key same %6u, key known %6u, new key %4u\n", name,
+          m.m_nLastHits, m.m_nMapHits, m.m_nMisses);
+    };
+
+    const StateStats_t &st = m_StateStats;
+    Msg("DX11 state, %u frame(s): %u draws, %u with unchanged pipeline keys; "
+        "binds: blend %u, depth stencil %u, rasterizer %u, sampler calls %u; "
+        "%zu state objects.\n",
+        st.m_nFrames, st.m_nDraws, st.m_nPipelineUnchanged, st.m_nBlendBinds,
+        st.m_nDepthStencilBinds, st.m_nRasterizerBinds, st.m_nSamplerBinds,
+        m_StateCache.Count());
+    memo("blend", m_BlendMemo);
+    memo("depth stencil", m_DepthStencilMemo);
+    memo("rasterizer", m_RasterizerMemo);
+    memo("vs sampler", m_VertexSamplerMemo);
+    Msg("  %-13s key same %6u, new key %4u\n", "ps sampler",
+        st.m_nTextureSamplerHits, st.m_nTextureSamplerMisses);
+  }
+
+  m_StateStats = StateStats_t{};
+  m_BlendMemo.ResetStats();
+  m_DepthStencilMemo.ResetStats();
+  m_RasterizerMemo.ResetStats();
+  m_VertexSamplerMemo.ResetStats();
 }
 
 //-----------------------------------------------------------------------------
@@ -2937,7 +2994,7 @@ void CShaderAPIDx11::RenderPass( int nPass, int nPassCount )
 	Assert( m_nCurrentSnapshot != -1 );
 //	Assert( m_pRenderMesh );  MESHFIXME
 
-	m_TransitionTable.UseSnapshot( m_nCurrentSnapshot );
+	m_SnapshotTable.UseSnapshot( m_nCurrentSnapshot );
 	CommitPerPassStateChanges( m_nCurrentSnapshot );
 
 	// Make sure that we bound a texture for every stage that is enabled
@@ -2970,7 +3027,7 @@ void CShaderAPIDx11::RenderPass( int nPass, int nPassCount )
 // Converts the clear color to be appropriate for HDR
 D3DCOLOR CShaderAPIDx11::GetActualClearColor( D3DCOLOR clearColor )
 {
-	bool bConvert = m_TransitionTable.CurrentState().m_bLinearColorSpaceFrameBufferEnable;
+	bool bConvert = m_SnapshotTable.CurrentState().m_bLinearColorSpaceFrameBufferEnable;
 	if ( bConvert )
 	{
 		// HDRFIXME: need to make sure this works this way.

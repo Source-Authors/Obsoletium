@@ -1914,6 +1914,15 @@ void CTextureManager::ForceAllTexturesIntoHardware( void )
 {
 	if ( IsX360() )
 		return;
+
+	// dimhotepus: Direct3D 10+ (shaderapidx11) has no managed pool: textures
+	// are created in video memory with their data, nothing to force.  The
+	// preload draws every texture through a 2D sampler, which Direct3D 11
+	// refuses for cube and volume textures.  The shader API's maximum level,
+	// not the configured one: -dxlevel 90 still runs on shaderapidx11 (like
+	// the shader DLL choice in CShaderSystem::LoadAllShaderDLLs).
+	if ( HardwareConfig()->GetMaxDXSupportLevel() >= 100 )
+		return;
 	
 	IMaterial *pMaterial = MaterialSystem()->FindMaterial( "engine/preloadtexture", "texture preload" );
 	pMaterial = ((IMaterialInternal *)pMaterial)->GetRealTimeVersion(); //always work with the realtime material internally

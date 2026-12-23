@@ -324,7 +324,10 @@ public:
 			{
 				// add the configuration in the combo
 				char szDXLevelName[64];
-				m_pDXLevel->AddItem( szDXLevelName, KeyValuesAD( new KeyValues("dxlevel", "dxlevel", GetNameForDXLevel( dxl, szDXLevelName )) ) );
+				// dimhotepus: Item data is the level itself, the name is the label:
+				// ApplyChanges / ResetDXLevelCombo read it with GetInt( "dxlevel" ).
+				GetNameForDXLevel( dxl, szDXLevelName );
+				m_pDXLevel->AddItem( szDXLevelName, KeyValuesAD( new KeyValues("dxlevel", "dxlevel", dxl) ) );
 			}
 		}
 
@@ -780,7 +783,7 @@ public:
 			return;
 		
 		KeyValues *pActiveItem = m_pDXLevel->GetActiveItemUserData();
-		if ( pActiveItem )
+		if ( pActiveItem && pActiveItem->GetInt( "dxlevel" ) > 0 )
 		{
 			ApplyChangesToConVar( "mat_dxlevel", pActiveItem->GetInt( "dxlevel" ) );
 		}

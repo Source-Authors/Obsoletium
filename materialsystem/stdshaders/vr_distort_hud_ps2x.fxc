@@ -83,5 +83,11 @@ float4 main( PS_INPUT i ) : COLOR
 	vFinal *= edgeRamp;
 
 
+#if defined( SHADER_MODEL_SM5 )
+	// dimhotepus: No FinalOutput here: run the D3D9 alpha test emulation
+	// (vr_distort_hud.cpp enables alpha test, GREATER 0).
+	D3D9AlphaTest( vFinal.a );
+#endif
+
 	return vFinal;
 }

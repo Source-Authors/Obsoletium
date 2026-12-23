@@ -54,6 +54,7 @@ $Project "shaderapidx11"
 				"dynamic_buffer_dx11.cpp"		\
 				"input_layout_dx11.cpp"			\
 				"state_cache_dx11.cpp"			\
+				"pipeline_state_dx11.cpp"		\
 				"constant_buffers_dx11.cpp"		\
 				"texture_dx11.cpp"				\
 				"shader_shadow_dx11.cpp"
@@ -100,6 +101,7 @@ $Project "shaderapidx11"
 		$File	"constant_buffers_dx11.h"
 		$File	"dynamic_buffer_dx11.h"
 		$File	"state_cache_dx11.h"
+		$File	"pipeline_state_dx11.h"
 		$File	"texture_dx11.h"
 		$File	"utility_shaders_dx11.h"
 		$File	"mesh_dx11.h"

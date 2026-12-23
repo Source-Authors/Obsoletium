@@ -2,6 +2,8 @@
 
 #include "state_cache_dx11.h"
 
+#include <iterator>
+
 #include "shader_device_dx11.h"
 #include "com_ptr_release_dx11.h"
 #include "tier0/dbg.h"
@@ -175,6 +177,12 @@ D3D11_FILTER ToD3D11Filter(D3DTEXTUREFILTERTYPE minFilter,
 void CStateCacheDx11::Init(ID3D11Device *device) {
   Shutdown();
   m_device.Attach(device, true);
+  if (FAILED(m_device.QueryInterface(IID_PPV_ARGS(&m_device1)))) {
+    SafeRelease(m_device1);
+  }
+  if (FAILED(m_device.QueryInterface(IID_PPV_ARGS(&m_device3)))) {
+    SafeRelease(m_device3);
+  }
 }
 
 void CStateCacheDx11::Shutdown() {
@@ -182,7 +190,10 @@ void CStateCacheDx11::Shutdown() {
   m_DepthStencil.clear();
   m_Rasterizer.clear();
   m_Sampler.clear();
+  SafeRelease(m_device3);
+  SafeRelease(m_device1);
   SafeRelease(m_device);
+  ++m_generation;
 }
 
 ID3D11BlendState *CStateCacheDx11::GetBlendState(const D3D11_BLEND_DESC &desc) {
@@ -191,7 +202,32 @@ ID3D11BlendState *CStateCacheDx11::GetBlendState(const D3D11_BLEND_DESC &desc) {
   if (it != m_Blend.end()) return it->second.GetInterfacePtr();
 
   win::com::com_ptr<ID3D11BlendState> state;
-  const HRESULT hr{m_device->CreateBlendState(&desc, &state)};
+  HRESULT hr;
+  if (m_device1) {
+    D3D11_BLEND_DESC1 desc1;
+    memset(&desc1, 0, sizeof(desc1));
+    desc1.AlphaToCoverageEnable = desc.AlphaToCoverageEnable;
+    desc1.IndependentBlendEnable = desc.IndependentBlendEnable;
+    for (size_t i = 0; i < std::size(desc.RenderTarget); ++i) {
+      const D3D11_RENDER_TARGET_BLEND_DESC &rt = desc.RenderTarget[i];
+      D3D11_RENDER_TARGET_BLEND_DESC1 &rt1 = desc1.RenderTarget[i];
+      rt1.BlendEnable = rt.BlendEnable;
+      rt1.LogicOpEnable = FALSE;
+      rt1.SrcBlend = rt.SrcBlend;
+      rt1.DestBlend = rt.DestBlend;
+      rt1.BlendOp = rt.BlendOp;
+      rt1.SrcBlendAlpha = rt.SrcBlendAlpha;
+      rt1.DestBlendAlpha = rt.DestBlendAlpha;
+      rt1.BlendOpAlpha = rt.BlendOpAlpha;
+      rt1.LogicOp = D3D11_LOGIC_OP_NOOP;
+      rt1.RenderTargetWriteMask = rt.RenderTargetWriteMask;
+    }
+    win::com::com_ptr<ID3D11BlendState1> state1;
+    hr = m_device1->CreateBlendState1(&desc1, &state1);
+    if (SUCCEEDED(hr)) state.Attach(state1.Detach(), false);
+  } else {
+    hr = m_device->CreateBlendState(&desc, &state);
+  }
   if (FAILED(hr)) {
     Warning("ID3D11Device::CreateBlendState failed w/e %s.\n",
             win::com::com_error_category().message(hr).c_str());
@@ -225,7 +261,28 @@ ID3D11RasterizerState *CStateCacheDx11::GetRasterizerState(
   if (it != m_Rasterizer.end()) return it->second.GetInterfacePtr();
 
   win::com::com_ptr<ID3D11RasterizerState> state;
-  const HRESULT hr{m_device->CreateRasterizerState(&desc, &state)};
+  HRESULT hr;
+  if (m_device3) {
+    D3D11_RASTERIZER_DESC2 desc2;
+    memset(&desc2, 0, sizeof(desc2));
+    desc2.FillMode = desc.FillMode;
+    desc2.CullMode = desc.CullMode;
+    desc2.FrontCounterClockwise = desc.FrontCounterClockwise;
+    desc2.DepthBias = desc.DepthBias;
+    desc2.DepthBiasClamp = desc.DepthBiasClamp;
+    desc2.SlopeScaledDepthBias = desc.SlopeScaledDepthBias;
+    desc2.DepthClipEnable = desc.DepthClipEnable;
+    desc2.ScissorEnable = desc.ScissorEnable;
+    desc2.MultisampleEnable = desc.MultisampleEnable;
+    desc2.AntialiasedLineEnable = desc.AntialiasedLineEnable;
+    desc2.ForcedSampleCount = 0;
+    desc2.ConservativeRaster = D3D11_CONSERVATIVE_RASTERIZATION_MODE_OFF;
+    win::com::com_ptr<ID3D11RasterizerState2> state2;
+    hr = m_device3->CreateRasterizerState2(&desc2, &state2);
+    if (SUCCEEDED(hr)) state.Attach(state2.Detach(), false);
+  } else {
+    hr = m_device->CreateRasterizerState(&desc, &state);
+  }
   if (FAILED(hr)) {
     Warning("ID3D11Device::CreateRasterizerState failed w/e %s.\n",
             win::com::com_error_category().message(hr).c_str());

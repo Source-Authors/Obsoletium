@@ -565,7 +565,13 @@ static int ClampDXLevelConVar()
 	const int current = conVar.GetInt();
 
 	int dxlevel = current;
-	if ( max_dxlevel >= 100 && dxlevel < 100 )
+	if ( dxlevel <= 0 )
+	{
+		// Not a level (bad config, or older options dialogs which stored the
+		// level name instead of the level).
+		dxlevel = static_cast<int>( recommended_dxlevel );
+	}
+	else if ( max_dxlevel >= 100 && dxlevel < 100 )
 	{
 		dxlevel = static_cast<int>( recommended_dxlevel );
 	}

@@ -3,7 +3,14 @@
 // D3D11 state objects built from Direct3D 9 style state, cached by
 // description.  D3D11 itself returns the same object for an identical
 // description (up to 4096 unique objects per type), the cache only avoids
-// the API call and the hashing in the runtime.
+// the API call and the hashing in the runtime.  Per draw lookups go through
+// the compact keys of pipeline_state_dx11.h, this cache is hit only when a
+// key is seen first.
+//
+// Blend and rasterizer states are created with the D3D11.1 / D3D11.3 calls
+// (CreateBlendState1, CreateRasterizerState2) when the device has them, with
+// logic ops and conservative rasterization off: same rendering as the D3D11.0
+// objects, ready for those features.
 
 #ifndef SE_MATERIALSYSTEM_SHADERAPIDX11_STATE_CACHE_DX11_H_
 #define SE_MATERIALSYSTEM_SHADERAPIDX11_STATE_CACHE_DX11_H_
@@ -50,6 +57,10 @@ class CStateCacheDx11 {
   ID3D11RasterizerState *GetRasterizerState(const D3D11_RASTERIZER_DESC &desc);
   ID3D11SamplerState *GetSamplerState(const D3D11_SAMPLER_DESC &desc);
 
+  // Changes when the cached objects are released: pointers taken from the
+  // cache before are dangling then.
+  [[nodiscard]] unsigned Generation() const { return m_generation; }
+
   [[nodiscard]] size_t Count() const {
     return m_Blend.size() + m_DepthStencil.size() + m_Rasterizer.size() +
            m_Sampler.size();
@@ -83,6 +94,10 @@ class CStateCacheDx11 {
   using Map = std::unordered_map<DescKey<T>, win::com::com_ptr<S>, DescHash<T>>;
 
   win::com::com_ptr<ID3D11Device> m_device;
+  // D3D11.1 (CreateBlendState1) and D3D11.3 (CreateRasterizerState2).
+  win::com::com_ptr<ID3D11Device1> m_device1;
+  win::com::com_ptr<ID3D11Device3> m_device3;
+  unsigned m_generation{1};
   Map<D3D11_BLEND_DESC, ID3D11BlendState> m_Blend;
   Map<D3D11_DEPTH_STENCIL_DESC, ID3D11DepthStencilState> m_DepthStencil;
   Map<D3D11_RASTERIZER_DESC, ID3D11RasterizerState> m_Rasterizer;

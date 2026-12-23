@@ -43,6 +43,7 @@
 #include "windows/com_ptr.h"
 
 #include "constant_buffers_dx11.h"
+#include "pipeline_state_dx11.h"
 #include "dxbc_linker_dx11.h"
 #include "input_layout_dx11.h"
 #include "mesh_dx11.h"
@@ -930,6 +931,22 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
                      const ShadowShaderState_t &shader);
   void CommitPipelineState(const ShadowState_t &shadow);
   void CommitTextures(const ShadowState_t &shadow);
+  // Unbinds every shader resource before outputs change: D3D11 refuses a
+  // resource bound as input and output at once (warns and unbinds it).
+  void UnbindShaderResources(ID3D11DeviceContext *context);
+  // Clears the state memos when the state cache released its objects.
+  void SyncStateMemos();
+  ID3D11SamplerState *GetTextureSampler(Texture_t &tex, const SamplerInputs &in);
+  static void TextureSlots(const dxbc::ShaderBindings *bindings, uint8 *slots,
+                           UINT count);
+  // -dx11_state_validate: |state| must be the object of |desc|.
+  template <typename S, typename D>
+  void ValidateState(S *state, const D &desc, const char *what,
+                     const StateKey &key);
+  void ReportStateMismatch(const char *what, const StateKey &key,
+                           const void *cached, const void *expected);
+  // mat_dx11_state_stats.
+  void ReportStateStats();
   void CommitRenderTargets(const ShadowState_t &shadow);
   void CommitViewportsAndScissor();
   void CommitVertexStreams();
@@ -993,7 +1010,7 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   void WriteHitRecord();
 
   // State.
-  CSnapshotTableDx11 m_TransitionTable;
+  CSnapshotTableDx11 m_SnapshotTable;
   StateSnapshot_t m_nCurrentSnapshot;
 
   ShaderAPITextureHandle_t m_hFullScreenTexture;
@@ -1216,6 +1233,35 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   float m_AlphaTestParams[4];
 
   CStateCacheDx11 m_StateCache;
+
+  // State objects by compact key (pipeline_state_dx11.h): per draw only the
+  // key is built and compared, descriptions only for keys seen first.
+  CStateMemo<ID3D11BlendState> m_BlendMemo;
+  CStateMemo<ID3D11DepthStencilState> m_DepthStencilMemo;
+  CStateMemo<ID3D11RasterizerState> m_RasterizerMemo;
+  CStateMemo<ID3D11SamplerState> m_VertexSamplerMemo;
+  ID3D11SamplerState *m_pDefaultComparisonSampler{nullptr};
+  // m_StateCache generation the memos above were filled from.
+  unsigned m_nStateMemoGeneration{0};
+  // -dx11_state_validate: build every description too and check the cached
+  // object matches it.
+  bool m_bValidateState{false};
+  std::unordered_set<uint64> m_ReportedStateMismatches;
+
+  struct StateStats_t {
+    unsigned m_nDraws;
+    // Draws where blend, depth stencil and rasterizer keys were unchanged.
+    unsigned m_nPipelineUnchanged;
+    unsigned m_nBlendBinds;
+    unsigned m_nDepthStencilBinds;
+    unsigned m_nRasterizerBinds;
+    unsigned m_nSamplerBinds;
+    unsigned m_nTextureSamplerHits;
+    unsigned m_nTextureSamplerMisses;
+    unsigned m_nFrames;
+  };
+  StateStats_t m_StateStats{};
+
   CConstantBuffersDx11 m_ConstantBuffers;
   CUtilityShadersDx11 m_UtilityShaders;
 

@@ -1079,8 +1079,49 @@ void CShaderShadowDX11::SetMorphFormat( MorphFormat_t flags )
 //-----------------------------------------------------------------------------
 // Pixel and vertex shader methods
 //-----------------------------------------------------------------------------
+namespace
+{
+
+// dimhotepus: Shaders named by materials (screenspace_general, floattoscreen,
+// sample4x4 $pixshader "bloomadd_ps20") or game shader DLLs carry their D3D9
+// shader model; stdshader_dx11 builds them as _ps50 / _vs50 (Shader Model 5,
+// same combos as ps20b / vs20).  Without this the D3D9 .vcs is loaded and
+// rejected as not SM4+ bytecode, and the effect (bloom, HDR tonemap) is lost.
+const char *ToShaderModel5Name( const char *pFileName, const char *pStage, char (&buffer)[MAX_PATH] )
+{
+	if ( !pFileName )
+		return pFileName;
+
+	static constexpr const char *kSuffixes[] = { "20b", "20", "2x", "30" };
+
+	const size_t length = Q_strlen( pFileName );
+	for ( const char *pSuffix : kSuffixes )
+	{
+		char tail[16];
+		V_sprintf_safe( tail, "_%s%s", pStage, pSuffix );
+
+		const size_t tailLength = Q_strlen( tail );
+		if ( length > tailLength && !Q_stricmp( pFileName + length - tailLength, tail ) &&
+			 length - tailLength + 6 < sizeof( buffer ) )
+		{
+			V_strncpy( buffer, pFileName, static_cast<int>( length - tailLength + 1 ) );
+			V_strcat_safe( buffer, "_" );
+			V_strcat_safe( buffer, pStage );
+			V_strcat_safe( buffer, "50" );
+			return buffer;
+		}
+	}
+
+	return pFileName;
+}
+
+}  // namespace
+
 void CShaderShadowDX11::SetVertexShader( const char* pFileName, int nStaticVshIndex )
 {
+	char sm5Name[MAX_PATH];
+	pFileName = ToShaderModel5Name( pFileName, "vs", sm5Name );
+
 	char debugLabel[500] = "";
 #ifdef DX_TO_GL_ABSTRACTION
 	Q_snprintf( debugLabel, sizeof(debugLabel), "vs-file %s vs-index %d", pFileName, nStaticVshIndex ); 
@@ -1092,6 +1133,9 @@ void CShaderShadowDX11::SetVertexShader( const char* pFileName, int nStaticVshIn
 
 void CShaderShadowDX11::SetPixelShader( const char* pFileName, int nStaticPshIndex )
 {
+	char sm5Name[MAX_PATH];
+	pFileName = ToShaderModel5Name( pFileName, "ps", sm5Name );
+
 	char debugLabel[500] = "";
 #ifdef DX_TO_GL_ABSTRACTION
 	Q_snprintf( debugLabel, sizeof(debugLabel), "ps-file %s ps-index %d", pFileName, nStaticPshIndex ); 

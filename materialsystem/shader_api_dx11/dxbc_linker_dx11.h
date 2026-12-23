@@ -122,6 +122,15 @@ struct ShaderBindings {
   // per register.
   uint16_t m_Samplers{0};
   uint16_t m_ComparisonSamplers{0};
+  // t# sampled with s# (sample* / gather* / lod instructions), per s#;
+  // kNoTexture when s# samples nothing.  Shaders compiled for SM4+ from D3D9
+  // style "sampler X : register( sN )" get texture registers the compiler
+  // assigns on its own: they need not be tN.
+  static constexpr uint8_t kNoTexture{0xff};
+  uint8_t m_SamplerTextures[16]{kNoTexture, kNoTexture, kNoTexture, kNoTexture,
+                                kNoTexture, kNoTexture, kNoTexture, kNoTexture,
+                                kNoTexture, kNoTexture, kNoTexture, kNoTexture,
+                                kNoTexture, kNoTexture, kNoTexture, kNoTexture};
   // float4 registers read from cb#: the dcl_constantbuffer size (highest
   // register read + 1, or the whole buffer when indexed dynamically).  0 when
   // cb# isn't declared.

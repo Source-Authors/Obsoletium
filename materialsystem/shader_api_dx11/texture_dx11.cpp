@@ -132,10 +132,13 @@ void MipDimensions(const Texture_t &tex, int level, int &w, int &h, int &d) {
 int RowPitch(ImageFormat format, int width) {
   if (ImageLoader::IsCompressed(format)) {
     const int blocks = (width + 3) / 4;
-    return blocks * ((format == IMAGE_FORMAT_DXT1 ||
-                      format == IMAGE_FORMAT_ATI1N)
-                         ? 8
-                         : 16);
+    // dimhotepus: 8 byte blocks for every DXT1 / BC1 flavor (one bit alpha
+    // and runtime ones too, they are BC1 data) and ATI1N (BC4).
+    const bool bEightByteBlocks = format == IMAGE_FORMAT_DXT1 ||
+                                  format == IMAGE_FORMAT_DXT1_ONEBITALPHA ||
+                                  format == IMAGE_FORMAT_DXT1_RUNTIME ||
+                                  format == IMAGE_FORMAT_ATI1N;
+    return blocks * (bEightByteBlocks ? 8 : 16);
   }
   return width * ImageLoader::SizeInBytes(format);
 }
@@ -593,7 +596,7 @@ void UploadRegion(Texture_t &tex, TextureResourceDx11_t &res, int level,
   int mip_w, mip_h, mip_d;
   MipDimensions(tex, level, mip_w, mip_h, mip_d);
 
-  // Compressed regions must be on block boundaries, except at the mip edges.
+  // Compressed regions must be on block boundaries.
   const bool bCompressed = ImageLoader::IsCompressed(dstFormat);
 
   D3D11_BOX box;
@@ -604,9 +607,15 @@ void UploadRegion(Texture_t &tex, TextureResourceDx11_t &res, int level,
   box.bottom = yOffset + height;
   box.back = box.front + 1;
   if (bCompressed) {
-    // D3D11 wants the box in pixels but on 4x4 boundaries, or the full size.
-    box.right = min(static_cast<UINT>(mip_w), AlignValue(box.right, 4U));
-    box.bottom = min(static_cast<UINT>(mip_h), AlignValue(box.bottom, 4U));
+    // D3D11 wants the box in pixels on 4x4 block boundaries, within the
+    // physical (block padded) mip size: a 2x2 or 1x1 mip is one 4x4 block,
+    // its box is { 0, 0, 4, 4 }, not { 0, 0, 2, 2 } (UPDATESUBRESOURCE_
+    // INVALIDDESTINATIONBOX).
+    Assert(box.left % 4 == 0 && box.top % 4 == 0);
+    box.right = min(AlignValue(static_cast<UINT>(mip_w), 4U),
+                    AlignValue(box.right, 4U));
+    box.bottom = min(AlignValue(static_cast<UINT>(mip_h), 4U),
+                     AlignValue(box.bottom, 4U));
   }
 
   const int dst_pitch = RowPitch(dstFormat, width);

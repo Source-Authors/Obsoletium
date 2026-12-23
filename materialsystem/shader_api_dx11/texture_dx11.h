@@ -21,6 +21,7 @@
 #include <d3d11_4.h>
 
 #include "locald3dtypes.h"
+#include "pipeline_state_dx11.h"
 #include "bitmap/imageformat.h"
 #include "shaderapi/ishaderapi.h"
 #include "tier1/utlsymbol.h"
@@ -74,6 +75,12 @@ struct Texture_t {
   D3DTEXTUREFILTERTYPE m_MipFilter;
   int m_FinestMipmapLevel;
   float m_LodBias;
+
+  // Sampler of the last draw with this texture (key of its inputs and the
+  // state cache generation it came from), see CShaderAPIDx11::CommitTextures.
+  StateKey m_SamplerKey;
+  ID3D11SamplerState *m_pSampler{nullptr};
+  unsigned m_nSamplerGeneration{0};
 
   unsigned char m_NumLevels;
   // Do we need to advance the current copy?

@@ -164,6 +164,12 @@ float4 FinalOutputConst( const float4 vShaderColor, float pixelFogFactor, float 
 	result.rgb = BlendPixelFogConst( result.rgb, pixelFogFactor, g_LinearFogColor.rgb, fPixelFogType );
 	result.rgb = SRGBOutput( result.rgb ); //SRGB in pixel shader conversion
 
+#if defined( SHADER_MODEL_SM5 )
+	// dimhotepus: Own FinalOutput: run the D3D9 alpha test emulation like
+	// FinalOutput (common_ps_fxc.h) does, or $alphatest never cuts anything.
+	D3D9AlphaTest( result.a );
+#endif
+
 	return result;
 }
 

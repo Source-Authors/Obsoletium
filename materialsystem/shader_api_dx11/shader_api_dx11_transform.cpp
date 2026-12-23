@@ -767,9 +767,9 @@ void CShaderAPIDx11::SetNumBoneWeights( int numBones )
 		FlushBufferedPrimitives();
 		m_DynamicState.m_NumBones = numBones;
 
-		if ( m_TransitionTable.CurrentShadowState() )
+		if ( m_SnapshotTable.CurrentShadowState() )
 		{
-			SetVertexBlendState( m_TransitionTable.CurrentShadowState()->m_VertexBlendEnable ? -1 : 0 );
+			SetVertexBlendState( m_SnapshotTable.CurrentShadowState()->m_VertexBlendEnable ? -1 : 0 );
 		}
 	}
 }
@@ -947,10 +947,10 @@ void CShaderAPIDx11::SceneFogMode( MaterialFogMode_t fogMode )
 		FlushBufferedPrimitives();
 		m_SceneFogMode = fogMode;
 
-		if ( m_TransitionTable.CurrentShadowState() )
+		if ( m_SnapshotTable.CurrentShadowState() )
 		{
 			// Get the shadow state in sync since it depends on SceneFogMode.
-			ApplyFogMode( m_TransitionTable.CurrentShadowState()->m_FogMode, m_TransitionTable.CurrentShadowState()->m_SRGBWriteEnable, m_TransitionTable.CurrentShadowState()->m_bDisableFogGammaCorrection );
+			ApplyFogMode( m_SnapshotTable.CurrentShadowState()->m_FogMode, m_SnapshotTable.CurrentShadowState()->m_SRGBWriteEnable, m_SnapshotTable.CurrentShadowState()->m_bDisableFogGammaCorrection );
 		}
 	}
 }
@@ -1138,9 +1138,9 @@ void CShaderAPIDx11::SceneFogColor3ub( unsigned char r, unsigned char g, unsigne
 		m_SceneFogColor[1] = g;
 		m_SceneFogColor[2] = b;
 
-		if ( m_TransitionTable.CurrentShadowState() )
+		if ( m_SnapshotTable.CurrentShadowState() )
 		{
-			ApplyFogMode( m_TransitionTable.CurrentShadowState()->m_FogMode, m_TransitionTable.CurrentShadowState()->m_SRGBWriteEnable, m_TransitionTable.CurrentShadowState()->m_bDisableFogGammaCorrection );
+			ApplyFogMode( m_SnapshotTable.CurrentShadowState()->m_FogMode, m_SnapshotTable.CurrentShadowState()->m_SRGBWriteEnable, m_SnapshotTable.CurrentShadowState()->m_bDisableFogGammaCorrection );
 		}
 	}
 }
@@ -2172,9 +2172,9 @@ const DirectX::XMMATRIX& CShaderAPIDx11::GetProjectionMatrix( void )
 {
 	bool bUsingZBiasProjectionMatrix = 
 		!g_pHardwareConfig->Caps().m_ZBiasAndSlopeScaledDepthBiasSupported &&
-		( m_TransitionTable.CurrentSnapshot() != -1 ) &&
-		m_TransitionTable.CurrentShadowState() &&
-		m_TransitionTable.CurrentShadowState()->m_ZBias;
+		( m_SnapshotTable.CurrentSnapshot() != -1 ) &&
+		m_SnapshotTable.CurrentShadowState() &&
+		m_SnapshotTable.CurrentShadowState()->m_ZBias;
 
 	if ( !m_DynamicState.m_FastClipEnabled )
 	{
@@ -2809,7 +2809,7 @@ void CShaderAPIDx11::SetPixelShaderFogParams( int reg, ShaderFogMode_t fogMode )
 
 void CShaderAPIDx11::SetPixelShaderFogParams( int reg )
 {
-	SetPixelShaderFogParams( reg, m_TransitionTable.CurrentShadowState()->m_FogMode );
+	SetPixelShaderFogParams( reg, m_SnapshotTable.CurrentShadowState()->m_FogMode );
 }
 
 void CShaderAPIDx11::SetToneMappingScaleLinear( const Vector &scale )
@@ -2850,10 +2850,10 @@ void CShaderAPIDx11::SetToneMappingScaleLinear( const Vector &scale )
 		SetPixelShaderConstant( TONE_MAPPING_SCALE_PSH_CONSTANT, m_ToneMappingScale.Base() );
 
 		// We have to change the fog color since we tone map directly in the shaders in integer HDR mode.
-		if ( HardwareConfig()->GetHDRType() == HDR_TYPE_INTEGER && m_TransitionTable.CurrentShadowState() )
+		if ( HardwareConfig()->GetHDRType() == HDR_TYPE_INTEGER && m_SnapshotTable.CurrentShadowState() )
 		{
 			// Get the shadow state in sync since it depends on SetToneMappingScaleLinear.
-			ApplyFogMode( m_TransitionTable.CurrentShadowState()->m_FogMode, mode_uses_srgb, m_TransitionTable.CurrentShadowState()->m_bDisableFogGammaCorrection );
+			ApplyFogMode( m_SnapshotTable.CurrentShadowState()->m_FogMode, mode_uses_srgb, m_SnapshotTable.CurrentShadowState()->m_bDisableFogGammaCorrection );
 		}
 	}
 }
@@ -2967,6 +2967,6 @@ bool CShaderAPIDx11::ShouldWriteDepthToDestAlpha( void ) const
 void CShaderAPIDx11::EnableLinearColorSpaceFrameBuffer( bool bEnable )
 {
 	LOCK_SHADERAPI();
-	m_TransitionTable.EnableLinearColorSpaceFrameBuffer( bEnable );
+	m_SnapshotTable.EnableLinearColorSpaceFrameBuffer( bEnable );
 }
 }  // namespace s1::shaderapidx11

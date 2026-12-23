@@ -5,6 +5,8 @@
 
 #include "shader_api_dx11.h"
 
+#include <iterator>
+
 #include "com_ptr_release_dx11.h"
 #include "shader_device_dx11.h"
 #include "shader_shadow_dx11.h"
@@ -930,7 +932,7 @@ void CShaderAPIDx11::DeleteD3DTexture( ShaderAPITextureHandle_t hTexture )
 //-----------------------------------------------------------------------------
 bool CShaderAPIDx11::IsModulatingVertexColor() const
 {
-	return m_TransitionTable.CurrentShadowShaderState()->m_ModulateConstantColor;
+	return m_SnapshotTable.CurrentShadowShaderState()->m_ModulateConstantColor;
 }
 
 //-----------------------------------------------------------------------------
@@ -1367,7 +1369,7 @@ void CShaderAPIDx11::ReleasePooledDepthBuffers() {
 void CShaderAPIDx11::CommitRenderTargets(const ShadowState_t &shadow) {
   // sRGB write: chosen by the render target view, D3D9 used a render state.
   const bool srgb_write =
-      !m_TransitionTable.CurrentState().m_bLinearColorSpaceFrameBufferEnable &&
+      !m_SnapshotTable.CurrentState().m_bLinearColorSpaceFrameBufferEnable &&
       shadow.m_SRGBWriteEnable;
 
   ID3D11RenderTargetView *rtvs[ARRAYSIZE(m_hRenderTargets)] = {};
@@ -1427,11 +1429,11 @@ void CShaderAPIDx11::CommitRenderTargets(const ShadowState_t &shadow) {
   for (UINT i = 0; i < ARRAYSIZE(rtvs); ++i) changed |= m_Bound.m_pRTVs[i] != rtvs[i];
 
   if (changed) {
-    // Unbind shader resources which are now render targets: D3D11 would
-    // unbind them and warn.
-    for (UINT i = 0; i < ARRAYSIZE(m_Bound.m_pPSResources); ++i) {
-      m_Bound.m_pPSResources[i] = kUnknownBinding<ID3D11ShaderResourceView>();
-    }
+    // A texture the last draw sampled may be a render target / depth buffer
+    // now: unbind inputs first, D3D11 would warn and force them to NULL.  The
+    // next draw binds what it samples, see CommitTextures (which skips the
+    // bound render targets).
+    UnbindShaderResources(g_pShaderDeviceDx11->Context());
 
     g_pShaderDeviceDx11->Context()->OMSetRenderTargets(
         ARRAYSIZE(rtvs), rtvs, dsv);
@@ -1440,115 +1442,104 @@ void CShaderAPIDx11::CommitRenderTargets(const ShadowState_t &shadow) {
   }
 }
 
+void CShaderAPIDx11::UnbindShaderResources(ID3D11DeviceContext *context) {
+  bool bound = false;
+  for (auto *srv : m_Bound.m_pPSResources) bound |= srv != nullptr;
+  if (bound) {
+    ID3D11ShaderResourceView *nulls[ARRAYSIZE(m_Bound.m_pPSResources)] = {};
+    context->PSSetShaderResources(0, ARRAYSIZE(nulls), nulls);
+    for (auto &srv : m_Bound.m_pPSResources) srv = nullptr;
+  }
+
+  bound = false;
+  for (auto *srv : m_Bound.m_pVSResources) bound |= srv != nullptr;
+  if (bound) {
+    ID3D11ShaderResourceView *nulls[ARRAYSIZE(m_Bound.m_pVSResources)] = {};
+    context->VSSetShaderResources(0, ARRAYSIZE(nulls), nulls);
+    for (auto &srv : m_Bound.m_pVSResources) srv = nullptr;
+  }
+}
+
 //-----------------------------------------------------------------------------
 // Textures and samplers at draw
 //-----------------------------------------------------------------------------
-namespace {
-
-// |comparison|: the shader samples with SampleCmp (shadow depth textures).
-D3D11_SAMPLER_DESC BuildSamplerDesc(const Texture_t &tex, int nAnisotropy,
-                                    bool comparison) {
-  static MaterialSystem_Config_t &config = ShaderUtil()->GetConfig();
-
-  D3DTEXTUREFILTERTYPE minFilter = tex.m_MinFilter;
-  D3DTEXTUREFILTERTYPE magFilter = tex.m_MagFilter;
-  D3DTEXTUREFILTERTYPE mipFilter = tex.m_MipFilter;
-
-  if (config.bMipMapTextures == 0) {
-    mipFilter = D3DTEXF_NONE;
+// Texture register (t#) each sampler register (s#) samples, kNoTexture when
+// the shader doesn't sample s#.  SM4+ compilers assign texture registers of
+// D3D9 style "sampler X : register( sN )" on their own, so t# may differ
+// from s#: from the shader's sample instructions.  Identity without known
+// bindings (shaders created by the engine), and for declared textures no
+// sample instruction pairs (Load only).
+void CShaderAPIDx11::TextureSlots(const dxbc::ShaderBindings *bindings,
+                                  uint8 *slots, UINT count) {
+  if (!bindings) {
+    for (UINT s = 0; s < count; ++s) slots[s] = static_cast<uint8>(s);
+    return;
   }
 
-  if (config.bFilterTextures == 0 && tex.m_NumLevels > 1) {
-    minFilter = D3DTEXF_NONE;
-    magFilter = D3DTEXF_NONE;
-    mipFilter = D3DTEXF_POINT;
+  uint32 paired = 0;
+  for (UINT s = 0; s < count; ++s) {
+    slots[s] = s < std::size(bindings->m_SamplerTextures)
+                   ? bindings->m_SamplerTextures[s]
+                   : dxbc::ShaderBindings::kNoTexture;
+    if (slots[s] != dxbc::ShaderBindings::kNoTexture) paired |= 1u << slots[s];
+  }
+  for (UINT s = 0; s < count; ++s) {
+    if (slots[s] == dxbc::ShaderBindings::kNoTexture &&
+        s < dxbc::kMaxBindingResources && bindings->m_ResourceDimensions[s] &&
+        !(paired & (1u << s))) {
+      slots[s] = static_cast<uint8>(s);
+    }
+  }
+}
+
+ID3D11SamplerState *CShaderAPIDx11::GetTextureSampler(Texture_t &tex,
+                                                      const SamplerInputs &in) {
+  // Textures keep the sampler of their last draw: sampler state changes are
+  // rare, so this is mostly a key compare.
+  const StateKey key = MakeSamplerKey(in);
+  const unsigned generation = m_StateCache.Generation();
+  if (tex.m_pSampler && tex.m_nSamplerGeneration == generation &&
+      tex.m_SamplerKey == key) {
+    ++m_StateStats.m_nTextureSamplerHits;
+    if (m_bValidateState) {
+      ID3D11SamplerState *expected =
+          m_StateCache.GetSamplerState(BuildSamplerDesc(in));
+      if (expected != tex.m_pSampler) {
+        ReportStateMismatch("sampler", key, tex.m_pSampler, expected);
+      }
+    }
+    return tex.m_pSampler;
   }
 
-  // Shadow depth textures: D3D9 drivers compared them with the projected
-  // depth and filtered the results (NVIDIA hardware PCF).  Shaders use
-  // SampleCmp on them, see SHADOW_DEPTH_COMPARE.
-  if (comparison) {
-    minFilter = magFilter = D3DTEXF_LINEAR;
-    mipFilter = D3DTEXF_NONE;
-  }
-
-  D3D11_SAMPLER_DESC desc;
-  memset(&desc, 0, sizeof(desc));
-
-  const bool anisotropic =
-      !comparison && (minFilter == D3DTEXF_ANISOTROPIC ||
-                      magFilter == D3DTEXF_ANISOTROPIC);
-  desc.Filter =
-      ToD3D11Filter(minFilter, magFilter, mipFilter, anisotropic, comparison);
-  desc.AddressU = ToD3D11(tex.m_UTexWrap);
-  desc.AddressV = ToD3D11(tex.m_VTexWrap);
-  desc.AddressW = ToD3D11(tex.m_WTexWrap);
-  desc.MipLODBias = tex.m_LodBias;
-  desc.MaxAnisotropy =
-      anisotropic ? static_cast<UINT>(clamp(nAnisotropy, 1, 16)) : 1;
-  // Lit when the receiver depth is <= stored depth, like D3D9 hardware PCF.
-  desc.ComparisonFunc =
-      comparison ? D3D11_COMPARISON_LESS_EQUAL : D3D11_COMPARISON_NEVER;
-  // D3D9 border color is black (RGB(0,0,0)) with zero alpha.
-  desc.BorderColor[0] = desc.BorderColor[1] = desc.BorderColor[2] =
-      desc.BorderColor[3] = 0.0f;
-  // D3DSAMP_MAXMIPLEVEL is the finest mip: D3D11 MinLOD.
-  desc.MinLOD = static_cast<float>(tex.m_FinestMipmapLevel);
-  // D3DTEXF_NONE mip filter: no mipmapping, use the finest level only.
-  desc.MaxLOD = mipFilter == D3DTEXF_NONE ? desc.MinLOD : D3D11_FLOAT32_MAX;
-
-  return desc;
+  ++m_StateStats.m_nTextureSamplerMisses;
+  tex.m_pSampler = m_StateCache.GetSamplerState(BuildSamplerDesc(in));
+  tex.m_SamplerKey = key;
+  tex.m_nSamplerGeneration = generation;
+  return tex.m_pSampler;
 }
-
-// Sampler for a declared sampler without a texture to take its state from:
-// D3D11 wants the declared mode (comparison or not) bound.
-D3D11_SAMPLER_DESC BuildDefaultSamplerDesc(bool comparison) {
-  D3D11_SAMPLER_DESC desc;
-  memset(&desc, 0, sizeof(desc));
-  desc.Filter = comparison ? D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT
-                           : D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-  desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-  desc.MaxAnisotropy = 1;
-  desc.ComparisonFunc =
-      comparison ? D3D11_COMPARISON_LESS_EQUAL : D3D11_COMPARISON_NEVER;
-  desc.MinLOD = 0.0f;
-  desc.MaxLOD = D3D11_FLOAT32_MAX;
-  return desc;
-}
-
-// Vertex texture samplers use the D3D9 vertex sampler state (point / clamp
-// by default), not the texture filtering: vertex textures are often float
-// formats.
-D3D11_SAMPLER_DESC BuildVertexSamplerDesc(const VertexTextureState_t &state) {
-  D3D11_SAMPLER_DESC desc;
-  memset(&desc, 0, sizeof(desc));
-
-  desc.Filter = ToD3D11Filter(state.m_MinFilter, state.m_MagFilter,
-                              state.m_MipFilter, false, false);
-  desc.AddressU = ToD3D11(state.m_UTexWrap);
-  desc.AddressV = ToD3D11(state.m_VTexWrap);
-  desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
-  desc.MaxAnisotropy = 1;
-  desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
-  desc.MinLOD = 0.0f;
-  desc.MaxLOD = D3D11_FLOAT32_MAX;
-  return desc;
-}
-
-}  // namespace
 
 void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
   ID3D11DeviceContext4 *context = g_pShaderDeviceDx11->Context();
+  const MaterialSystem_Config_t &config = ShaderUtil()->GetConfig();
 
-  ID3D11ShaderResourceView *srvs[MAX_SAMPLERS];
+  SyncStateMemos();
+
+  // Indexed by texture register (t#), see TextureSlots.
+  ID3D11ShaderResourceView *srvs[MAX_SAMPLERS] = {};
   ID3D11SamplerState *samplers[MAX_SAMPLERS];
   UINT first_srv = MAX_SAMPLERS, last_srv = 0;
   UINT first_sampler = MAX_SAMPLERS, last_sampler = 0;
   uint16 comparison_samplers = 0;
 
+  uint8 texture_slots[MAX_SAMPLERS];
+  TextureSlots(m_bPSBindingsKnown ? &m_PSBindings : nullptr, texture_slots,
+               MAX_SAMPLERS);
+
   for (UINT i = 0; i < MAX_SAMPLERS; ++i) {
     const auto bit = static_cast<uint16>(1u << i);
-    srvs[i] = nullptr;
+    // Texture register the shader samples sampler i with.
+    const UINT t = texture_slots[i];
+    ID3D11ShaderResourceView *srv = nullptr;
     // Keep the bound sampler for unused slots (fewer state changes).
     samplers[i] = m_Bound.m_pPSSamplers[i] == kUnknownBinding<ID3D11SamplerState>()
                       ? nullptr
@@ -1559,20 +1550,20 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
 
     const SamplerState_t &state = m_DynamicState.m_SamplerState[i];
     const ShaderAPITextureHandle_t h = state.m_BoundTexture;
-    if (shadow.m_SamplerState[i].m_TextureEnable &&
+    if (t < MAX_SAMPLERS && shadow.m_SamplerState[i].m_TextureEnable &&
         h != INVALID_SHADERAPI_TEXTURE_HANDLE && TextureIsAllocated(h)) {
       Texture_t &tex = GetTexture(h);
-      srvs[i] = tex.GetSRV(shadow.m_SamplerState[i].m_SRGBReadEnable);
+      srv = tex.GetSRV(shadow.m_SamplerState[i].m_SRGBReadEnable);
 
-      if (srvs[i]) {
+      if (srv) {
         // Don't sample a texture bound as render target or depth buffer:
         // D3D11 would unbind the input anyway.
         if (m_Bound.m_pDSV && m_Bound.m_pDSV == tex.GetDSV()) {
-          srvs[i] = nullptr;
+          srv = nullptr;
         } else {
           for (auto *rtv : m_Bound.m_pRTVs) {
             if (rtv && (rtv == tex.GetRTV(false) || rtv == tex.GetRTV(true))) {
-              srvs[i] = nullptr;
+              srv = nullptr;
               break;
             }
           }
@@ -1582,8 +1573,9 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
       // D3D9 samples a texture of another type than the shader declares
       // (undefined result), D3D11 fails the draw.  Leave the slot unbound
       // (reads 0) and report it once.
-      const unsigned char declared = m_PSBindings.m_ResourceDimensions[i];
-      if (srvs[i] && declared && declared != tex.ResourceDimension()) {
+      const unsigned char declared =
+          m_bPSBindingsKnown ? m_PSBindings.m_ResourceDimensions[t] : 0;
+      if (srv && declared && declared != tex.ResourceDimension()) {
         const uint64 key = (static_cast<uint64>(h) << 16) |
                            (static_cast<uint64>(i) << 8) | declared;
         if (m_ReportedDimensionMismatches.insert(key).second) {
@@ -1597,11 +1589,11 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
             }
           };
           DevWarning("Texture '%s' is %s, but the pixel shader samples it as %s "
-                  "(s%u).  Not bound.\n",
+                  "(s%u, t%u).  Not bound.\n",
                   tex.m_DebugName.String(), name(tex.ResourceDimension()),
-                  name(declared), i);
+                  name(declared), i, t);
         }
-        srvs[i] = nullptr;
+        srv = nullptr;
       }
 
       // SampleCmp where the shader declares a comparison sampler.  Without
@@ -1611,7 +1603,7 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
       const bool comparison =
           m_bPSBindingsKnown ? (m_PSBindings.m_ComparisonSamplers & bit) != 0
                              : is_depth;
-      if (srvs[i] && comparison && !is_depth) {
+      if (srv && comparison && !is_depth) {
         // SampleCmp of a color texture (no shadow depth texture bound) is
         // undefined in D3D11, D3D9 hardware PCF returned the texture color.
         // Unbound, SampleCmp returns 0 (in shadow).  Report it once.
@@ -1622,12 +1614,26 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
                      "shader compares depth with it (s%u).  Not bound.\n",
                      tex.m_DebugName.String(), i);
         }
-        srvs[i] = nullptr;
+        srv = nullptr;
       }
 
-      if (srvs[i]) {
-        samplers[i] = m_StateCache.GetSamplerState(
-            BuildSamplerDesc(tex, state.m_nAnisotropicLevel, comparison));
+      if (srv) {
+        SamplerInputs in;
+        in.m_MinFilter = tex.m_MinFilter;
+        in.m_MagFilter = tex.m_MagFilter;
+        in.m_MipFilter = tex.m_MipFilter;
+        in.m_UTexWrap = tex.m_UTexWrap;
+        in.m_VTexWrap = tex.m_VTexWrap;
+        in.m_WTexWrap = tex.m_WTexWrap;
+        in.m_LodBias = tex.m_LodBias;
+        in.m_FinestMipmapLevel = tex.m_FinestMipmapLevel;
+        in.m_bMipmapped = tex.m_NumLevels > 1;
+        in.m_nAnisotropy = state.m_nAnisotropicLevel;
+        in.m_bComparison = comparison;
+        in.m_bConfigMipMapTextures = config.bMipMapTextures != 0;
+        in.m_bConfigFilterTextures = config.bFilterTextures != 0;
+
+        samplers[i] = GetTextureSampler(tex, in);
         sampler_comparison = comparison;
         sampler_from_texture = true;
       }
@@ -1639,39 +1645,55 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
         (m_PSBindings.m_Samplers & bit)) {
       const bool want = (m_PSBindings.m_ComparisonSamplers & bit) != 0;
       if (sampler_comparison != want) {
-        samplers[i] = want ? m_StateCache.GetSamplerState(
-                                 BuildDefaultSamplerDesc(true))
-                           : nullptr;
+        if (want && !m_pDefaultComparisonSampler) {
+          m_pDefaultComparisonSampler =
+              m_StateCache.GetSamplerState(BuildDefaultSamplerDesc(true));
+        }
+        samplers[i] = want ? m_pDefaultComparisonSampler : nullptr;
         sampler_comparison = want && samplers[i] != nullptr;
       }
     }
     if (sampler_comparison) comparison_samplers |= bit;
 
-    if (srvs[i] != m_Bound.m_pPSResources[i]) {
-      first_srv = min(first_srv, i);
-      last_srv = max(last_srv, i);
-    }
+    if (srv) srvs[t] = srv;
+
     if (samplers[i] != m_Bound.m_pPSSamplers[i]) {
       first_sampler = min(first_sampler, i);
       last_sampler = max(last_sampler, i);
     }
   }
 
+  for (UINT t = 0; t < MAX_SAMPLERS; ++t) {
+    if (srvs[t] != m_Bound.m_pPSResources[t]) {
+      first_srv = min(first_srv, t);
+      last_srv = max(last_srv, t);
+    }
+  }
+
   if (first_srv <= last_srv) {
     context->PSSetShaderResources(first_srv, last_srv - first_srv + 1,
                                   &srvs[first_srv]);
-    for (UINT i = first_srv; i <= last_srv; ++i) m_Bound.m_pPSResources[i] = srvs[i];
+    for (UINT t = first_srv; t <= last_srv; ++t) m_Bound.m_pPSResources[t] = srvs[t];
   }
   if (first_sampler <= last_sampler) {
     context->PSSetSamplers(first_sampler, last_sampler - first_sampler + 1,
                            &samplers[first_sampler]);
+    ++m_StateStats.m_nSamplerBinds;
     for (UINT i = first_sampler; i <= last_sampler; ++i)
       m_Bound.m_pPSSamplers[i] = samplers[i];
   }
   m_PSComparisonSamplers = comparison_samplers;
 
-  // Vertex textures (SM3 vertex texture fetch).
+  // Vertex textures (SM3 vertex texture fetch).  Resources by texture
+  // register like the pixel shader ones.
+  ID3D11ShaderResourceView *vs_srvs[SHADER_VERTEXTEXTURE_COUNT] = {};
+  uint8 vs_texture_slots[SHADER_VERTEXTEXTURE_COUNT];
+  TextureSlots(m_bVSBindingsKnown ? &m_VSBindings : nullptr, vs_texture_slots,
+               SHADER_VERTEXTEXTURE_COUNT);
+
   for (UINT i = 0; i < SHADER_VERTEXTEXTURE_COUNT; ++i) {
+    // Vertex textures sit in t0..t3 in practice: farther ones aren't bound.
+    const UINT t = vs_texture_slots[i];
     ID3D11ShaderResourceView *srv = nullptr;
     ID3D11SamplerState *sampler =
         m_Bound.m_pVSSamplers[i] == kUnknownBinding<ID3D11SamplerState>()
@@ -1680,21 +1702,52 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
 
     const VertexTextureState_t &state = m_DynamicState.m_VertexTextureState[i];
     const ShaderAPITextureHandle_t h = state.m_BoundTexture;
-    if (h != INVALID_SHADERAPI_TEXTURE_HANDLE && TextureIsAllocated(h)) {
+    if (t < SHADER_VERTEXTEXTURE_COUNT &&
+        h != INVALID_SHADERAPI_TEXTURE_HANDLE && TextureIsAllocated(h)) {
       Texture_t &tex = GetTexture(h);
       srv = tex.GetSRV(false);
+      // Not a texture bound as output (morph accumulators are render
+      // targets first, vertex textures after): D3D11 would unbind it.
+      if (srv && m_Bound.m_pDSV && m_Bound.m_pDSV == tex.GetDSV()) srv = nullptr;
+      for (auto *rtv : m_Bound.m_pRTVs) {
+        if (srv && rtv && (rtv == tex.GetRTV(false) || rtv == tex.GetRTV(true)))
+          srv = nullptr;
+      }
       if (srv) {
-        sampler = m_StateCache.GetSamplerState(BuildVertexSamplerDesc(state));
+        VertexSamplerInputs in;
+        in.m_MinFilter = state.m_MinFilter;
+        in.m_MagFilter = state.m_MagFilter;
+        in.m_MipFilter = state.m_MipFilter;
+        in.m_UTexWrap = state.m_UTexWrap;
+        in.m_VTexWrap = state.m_VTexWrap;
+
+        const StateKey key = MakeVertexSamplerKey(in);
+        if (!m_VertexSamplerMemo.Find(key, sampler)) {
+          sampler = m_StateCache.GetSamplerState(BuildVertexSamplerDesc(in));
+          m_VertexSamplerMemo.Add(key, sampler);
+        } else if (m_bValidateState) {
+          ID3D11SamplerState *expected =
+              m_StateCache.GetSamplerState(BuildVertexSamplerDesc(in));
+          if (expected != sampler) {
+            ReportStateMismatch("vertex sampler", key, sampler, expected);
+          }
+        }
       }
     }
 
-    if (srv != m_Bound.m_pVSResources[i]) {
-      context->VSSetShaderResources(i, 1, &srv);
-      m_Bound.m_pVSResources[i] = srv;
-    }
+    if (srv) vs_srvs[t] = srv;
+
     if (sampler != m_Bound.m_pVSSamplers[i]) {
       context->VSSetSamplers(i, 1, &sampler);
+      ++m_StateStats.m_nSamplerBinds;
       m_Bound.m_pVSSamplers[i] = sampler;
+    }
+  }
+
+  for (UINT t = 0; t < SHADER_VERTEXTEXTURE_COUNT; ++t) {
+    if (vs_srvs[t] != m_Bound.m_pVSResources[t]) {
+      context->VSSetShaderResources(t, 1, &vs_srvs[t]);
+      m_Bound.m_pVSResources[t] = vs_srvs[t];
     }
   }
 }
@@ -1714,7 +1767,7 @@ void CShaderAPIDx11::ClearBuffers(bool bClearColor, bool bClearDepth,
   // State changed... need to flush the dynamic buffer
   FlushBufferedPrimitives();
 
-  const ShadowState_t *shadow = m_TransitionTable.CurrentShadowState();
+  const ShadowState_t *shadow = m_SnapshotTable.CurrentShadowState();
   if (!shadow) return;
 
   // Bind the targets the next draw would use.  D3D9 clears with sRGB write
@@ -1802,6 +1855,7 @@ void CShaderAPIDx11::ClearBuffers(bool bClearColor, bool bClearDepth,
   }
 
   if (bClearDepth || bClearStencil) {
+    UnbindShaderResources(context);
     m_UtilityShaders.ClearRect(context, nullptr, dsv, rect, rt.m_nWidth,
                                rt.m_nHeight, false, nullptr, bClearDepth, depth,
                                bClearStencil, 0);
@@ -1819,7 +1873,7 @@ void CShaderAPIDx11::ClearStencilBufferRectangle(int xmin, int ymin, int xmax,
 
   FlushBufferedPrimitives();
 
-  const ShadowState_t *shadow = m_TransitionTable.CurrentShadowState();
+  const ShadowState_t *shadow = m_SnapshotTable.CurrentShadowState();
   if (!shadow) return;
 
   CommitRenderTargets(*shadow);
@@ -1836,6 +1890,7 @@ void CShaderAPIDx11::ClearStencilBufferRectangle(int xmin, int ymin, int xmax,
   rect.bottom = min(ymax, static_cast<int>(rt.m_nHeight));
 
   auto context = g_pShaderDeviceDx11->Context();
+  UnbindShaderResources(context);
   m_UtilityShaders.ClearRect(context, nullptr, dsv, rect, rt.m_nWidth,
                              rt.m_nHeight, false, nullptr, false, 0.0f, true,
                              static_cast<UINT8>(value));
@@ -2021,6 +2076,7 @@ void CShaderAPIDx11::StretchRect(
 
   D3D11_RECT src_rect{srcRect.left, srcRect.top, srcRect.right, srcRect.bottom};
   D3D11_RECT dst_rect{dstRect.left, dstRect.top, dstRect.right, dstRect.bottom};
+  UnbindShaderResources(context);
   m_UtilityShaders.Blit(context, pSrcSRV, srcWidth, srcHeight, src_rect, pDstRTV,
                         dstWidth, dstHeight, dst_rect, bLinearFilter);
 
@@ -2103,6 +2159,7 @@ void CShaderAPIDx11::CopyTextureToRenderTargetEx(
     D3D11_RECT src_rect{src.left, src.top, src.right, src.bottom};
     D3D11_RECT dst_rect{dst.left, dst.top, dst.right, dst.bottom};
     auto context = g_pShaderDeviceDx11->Context();
+    UnbindShaderResources(context);
     m_UtilityShaders.Blit(context, tex.GetSRV(false), tex.GetWidth(),
                           tex.GetHeight(), src_rect, dst_rtv, rt.m_nWidth,
                           rt.m_nHeight, dst_rect, true);
@@ -2229,9 +2286,27 @@ void CShaderAPIDx11::LockRect(void **pOutBits, int *pOutPitch,
   auto device = g_pShaderDeviceDx11->Device();
   auto context = g_pShaderDeviceDx11->Context();
 
+  // dimhotepus: Block compressed textures are copied in whole 4x4 blocks
+  // (a 2x2 / 1x1 mip is one block): staging size and copy box are block
+  // aligned, within the physical (block padded) mip size.
+  const bool bCompressed = ImageLoader::IsCompressed(tex.m_StorageFormat);
+  const UINT mip_w = static_cast<UINT>(max(tex.GetWidth() >> mipmap, 1));
+  const UINT mip_h = static_cast<UINT>(max(tex.GetHeight() >> mipmap, 1));
+  UINT box_right = static_cast<UINT>(x + w), box_bottom = static_cast<UINT>(y + h);
+  if (bCompressed) {
+    if ((x % 4) || (y % 4)) {
+      Warning("LockRect: block compressed texture '%s' locked at %d,%d, not "
+              "on a 4x4 block.\n",
+              tex.m_DebugName.String(), x, y);
+      return;
+    }
+    box_right = min(AlignValue(mip_w, 4U), AlignValue(box_right, 4U));
+    box_bottom = min(AlignValue(mip_h, 4U), AlignValue(box_bottom, 4U));
+  }
+
   D3D11_TEXTURE2D_DESC desc = {};
-  desc.Width = w;
-  desc.Height = h;
+  desc.Width = box_right - static_cast<UINT>(x);
+  desc.Height = box_bottom - static_cast<UINT>(y);
   desc.MipLevels = 1;
   desc.ArraySize = 1;
   desc.Format = tex.m_DxgiFormat;
@@ -2255,8 +2330,8 @@ void CShaderAPIDx11::LockRect(void **pOutBits, int *pOutPitch,
   }
 
   // Read back current content (also for writes, D3D9 keeps the rest).
-  D3D11_BOX box{static_cast<UINT>(x), static_cast<UINT>(y), 0,
-                static_cast<UINT>(x + w), static_cast<UINT>(y + h), 1};
+  D3D11_BOX box{static_cast<UINT>(x), static_cast<UINT>(y), 0, box_right,
+                box_bottom, 1};
   context->CopySubresourceRegion(lock.m_pStaging, 0, 0, 0, 0,
                                  tex.Current().m_pResource,
                                  D3D11CalcSubresource(mipmap, 0, tex.m_NumLevels),
