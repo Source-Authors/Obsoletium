@@ -457,7 +457,8 @@ intp CSystem::GetClipboardText(intp offset, char *buf, intp bufLen)
 		{
 			RunCodeAtScopeExit(::CloseClipboard());
 
-			HANDLE hmem = ::GetClipboardData(CF_UNICODETEXT);
+			// dimhotepus: CF_UNICODETEXT -> CF_TEXT as we expect char.
+			HANDLE hmem = ::GetClipboardData(CF_TEXT);
 			if (hmem)
 			{
 				intp len = (intp)::GlobalSize(hmem);
