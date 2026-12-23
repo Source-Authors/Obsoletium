@@ -81,6 +81,8 @@ extern HWND thisWindow;
 static HWND s_hLastHWnd = nullptr;
 // dimhotepus: Use raw mouse input.
 static bool s_bRawInputSupported = false;
+// dimhotepus: True only if we registered raw mouse ourselves (inputsystem may own it).
+static bool s_bRawInputRegisteredByUs = false;
 static bool s_bIMEComposing = false;
 
 // dimhotepus: Get window cursor position.
@@ -140,7 +142,8 @@ static LRESULT CALLBACK MatSurfaceWindowProc( HWND hwnd, UINT uMsg, WPARAM wPara
 	case WM_INPUT:
 		{
 			// dimhotepus: Use raw mouse input to read mouse buttons for performance.
-			if ( s_bRawInputSupported )
+			// Only foreground input: RIM_INPUTSINK is input while in background (clicks in other apps).
+			if ( s_bRawInputSupported && wParam == RIM_INPUT )
 			{
 				UINT bufferSize{ sizeof(RAWINPUT) };
 				alignas(RAWINPUT) BYTE buffer[sizeof(RAWINPUT)];
@@ -151,8 +154,14 @@ static LRESULT CALLBACK MatSurfaceWindowProc( HWND hwnd, UINT uMsg, WPARAM wPara
 					const auto* raw = reinterpret_cast<RAWINPUT*>( buffer );
 					if ( raw->header.dwType == RIM_TYPEMOUSE )
 					{
-						const unsigned short mouseButtonFlags{raw->data.mouse.usButtonFlags};
-						if ( mouseButtonFlags && ( mouseButtonFlags != RI_MOUSE_WHEEL ) )
+						constexpr USHORT kButtonMask =
+							RI_MOUSE_BUTTON_1_DOWN | RI_MOUSE_BUTTON_1_UP |
+							RI_MOUSE_BUTTON_2_DOWN | RI_MOUSE_BUTTON_2_UP |
+							RI_MOUSE_BUTTON_3_DOWN | RI_MOUSE_BUTTON_3_UP |
+							RI_MOUSE_BUTTON_4_DOWN | RI_MOUSE_BUTTON_4_UP |
+							RI_MOUSE_BUTTON_5_DOWN | RI_MOUSE_BUTTON_5_UP;
+						// Buttons only, ignore vertical / horizontal wheel.
+						if ( raw->data.mouse.usButtonFlags & kButtonMask )
 						{
 							POINT cursorPos = GetWindowCursorPos( hwnd );
 							event.m_nType = IE_LocateMouseClick;
@@ -349,6 +358,30 @@ void EnableInput( bool bEnable )
 
 
 #ifdef WIN32
+#if defined( PLATFORM_WINDOWS_PC ) && !defined( USE_SDL )
+// dimhotepus: Is raw mouse already registered for this window (inputsystem does it)?
+static bool IsRawMouseRegisteredFor( HWND hwnd )
+{
+	RAWINPUTDEVICE devices[16];
+	UINT count = static_cast<UINT>( std::size( devices ) );
+	const UINT n = GetRegisteredRawInputDevices( devices, &count, sizeof( devices[0] ) );
+	if ( n == static_cast<UINT>( -1 ) )
+		return false;
+
+	for ( UINT i = 0; i < n; ++i )
+	{
+		if ( devices[i].usUsagePage == HID_USAGE_PAGE_GENERIC &&
+			 devices[i].usUsage == HID_USAGE_GENERIC_MOUSE &&
+			 devices[i].hwndTarget == hwnd )
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+#endif
+
 //-----------------------------------------------------------------------------
 // Hooks input listening up to a window
 //-----------------------------------------------------------------------------
@@ -359,14 +392,26 @@ void InputAttachToWindow(void *hwnd)
 	SetWindowLongPtrW( (HWND)hwnd, GWLP_WNDPROC, (LONG_PTR)MatSurfaceWindowProc );
 
 #if defined( PLATFORM_WINDOWS_PC ) && !defined( USE_SDL )
-	// dimhotepus: Register to read raw mouse input.
-	RAWINPUTDEVICE Rid[1];
-	Rid[0].usUsagePage = HID_USAGE_PAGE_GENERIC;
-	Rid[0].usUsage = HID_USAGE_GENERIC_MOUSE;
-	Rid[0].dwFlags = RIDEV_INPUTSINK;
-	Rid[0].hwndTarget = static_cast<HWND>( hwnd );
-	s_bRawInputSupported = !!RegisterRawInputDevices(Rid, std::size(Rid), sizeof(Rid[0]));
-	Assert(s_bRawInputSupported);
+	// dimhotepus: Read raw mouse input. Reuse inputsystem registration if present:
+	// registration is per process, re-registering overwrites it and our RIDEV_REMOVE
+	// on detach would remove it for inputsystem too.
+	if ( IsRawMouseRegisteredFor( static_cast<HWND>( hwnd ) ) )
+	{
+		s_bRawInputSupported = true;
+		s_bRawInputRegisteredByUs = false;
+	}
+	else
+	{
+		RAWINPUTDEVICE Rid[1];
+		Rid[0].usUsagePage = HID_USAGE_PAGE_GENERIC;
+		Rid[0].usUsage = HID_USAGE_GENERIC_MOUSE;
+		// Foreground only.
+		Rid[0].dwFlags = 0;
+		Rid[0].hwndTarget = static_cast<HWND>( hwnd );
+		s_bRawInputSupported = !!RegisterRawInputDevices(Rid, std::size(Rid), sizeof(Rid[0]));
+		s_bRawInputRegisteredByUs = s_bRawInputSupported;
+		Assert(s_bRawInputSupported);
+	}
 #endif
 #endif
 }
@@ -381,17 +426,22 @@ void InputDetachFromWindow(void *hwnd)
 		// dimhotepus: Unregister read raw mouse input.
 		if ( s_bRawInputSupported )
 		{
-			// unregister raw mouse input
-			RAWINPUTDEVICE Rid[1];
-			Rid[0].usUsagePage = HID_USAGE_PAGE_GENERIC;
-			Rid[0].usUsage = HID_USAGE_GENERIC_MOUSE;
-			Rid[0].dwFlags = RIDEV_REMOVE;
-			// RegisterRawInputDevices requires nullptr window when RIDEV_REMOVE.
-			Rid[0].hwndTarget = nullptr;
-			[[maybe_unused]] const bool is_succeeded{!!RegisterRawInputDevices(Rid, std::size(Rid), sizeof(Rid[0]))};
-			Assert(is_succeeded);
+			// Only unregister what we registered, inputsystem owns its registration.
+			if ( s_bRawInputRegisteredByUs )
+			{
+				// unregister raw mouse input
+				RAWINPUTDEVICE Rid[1];
+				Rid[0].usUsagePage = HID_USAGE_PAGE_GENERIC;
+				Rid[0].usUsage = HID_USAGE_GENERIC_MOUSE;
+				Rid[0].dwFlags = RIDEV_REMOVE;
+				// RegisterRawInputDevices requires nullptr window when RIDEV_REMOVE.
+				Rid[0].hwndTarget = nullptr;
+				[[maybe_unused]] const bool is_succeeded{!!RegisterRawInputDevices(Rid, std::size(Rid), sizeof(Rid[0]))};
+				Assert(is_succeeded);
+			}
 
 			s_bRawInputSupported = false;
+			s_bRawInputRegisteredByUs = false;
 		}
 #endif
 

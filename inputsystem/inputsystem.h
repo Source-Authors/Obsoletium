@@ -194,6 +194,11 @@ public:
 		bool m_bDirty;
 	};
 
+#if defined( PLATFORM_WINDOWS_PC ) && !defined( USE_SDL )
+	// dimhotepus: Handles raw input mouse buttons and wheel.
+	void HandleRawMouseButtons( unsigned short buttonFlags, short wheelDelta, InputState_t &state );
+#endif
+
 	// Initializes all Xbox controllers
 	void InitializeXDevices( void );
 
@@ -381,7 +386,7 @@ public:
 	// dimhotepus: Double clicks handling for raw mouse input.
 #ifdef _WIN32
 	unsigned long long m_dblClickTime[MOUSE_COUNT];
-	const unsigned m_dblCurrentClickTime;
+	unsigned m_dblCurrentClickTime;
 #endif
 
 	unsigned long long m_StartupTimeTick;

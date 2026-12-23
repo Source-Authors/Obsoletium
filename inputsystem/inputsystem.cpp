@@ -35,6 +35,10 @@ ConVar joy_xcontroller_found( "joy_xcontroller_found", "1", FCVAR_HIDDEN, "Autom
 // Singleton instance
 //-----------------------------------------------------------------------------
 static CInputSystem g_InputSystem;
+
+// dimhotepus: Current mouse buttons state from raw input. Raw input packets carry only
+// button transitions, but UpdateMouseButtonState expects all buttons state.
+static int s_nRawMouseButtonMask = 0;
 EXPOSE_SINGLE_INTERFACE_GLOBALVAR( CInputSystem, IInputSystem, 
 						INPUTSYSTEM_INTERFACE_VERSION, g_InputSystem );
 
@@ -318,15 +322,19 @@ void CInputSystem::DetachFromWindow( )
 	ResetInputState();
 
 #if defined( PLATFORM_WINDOWS_PC ) && !defined( USE_SDL )
-	// unregister raw mouse input
-	RAWINPUTDEVICE Rid[1];
-	Rid[0].usUsagePage = HID_USAGE_PAGE_GENERIC;
-	Rid[0].usUsage = HID_USAGE_GENERIC_MOUSE;
-	Rid[0].dwFlags = RIDEV_REMOVE;
-	// RegisterRawInputDevices requires nullptr window when RIDEV_REMOVE.
-	Rid[0].hwndTarget = nullptr;
-	[[maybe_unused]] const bool is_succeeded{!!RegisterRawInputDevices(Rid, std::size(Rid), sizeof(Rid[0]))};
-	Assert(is_succeeded);
+	// dimhotepus: Unregister only if registered, else RIDEV_REMOVE fails and asserts.
+	if ( m_bRawInputSupported )
+	{
+		// unregister raw mouse input
+		RAWINPUTDEVICE Rid[1];
+		Rid[0].usUsagePage = HID_USAGE_PAGE_GENERIC;
+		Rid[0].usUsage = HID_USAGE_GENERIC_MOUSE;
+		Rid[0].dwFlags = RIDEV_REMOVE;
+		// RegisterRawInputDevices requires nullptr window when RIDEV_REMOVE.
+		Rid[0].hwndTarget = nullptr;
+		[[maybe_unused]] const bool is_succeeded{!!RegisterRawInputDevices(Rid, std::size(Rid), sizeof(Rid[0]))};
+		Assert(is_succeeded);
+	}
 
 	// dimhotepus: Reset raw input support.
 	m_bRawInputSupported = false;
@@ -382,6 +390,8 @@ void CInputSystem::ClearInputState()
 		state.m_bDirty = false;
 	}
 	BitwiseClear( m_appXKeys );
+
+	s_nRawMouseButtonMask = 0;
 }
 
 //-----------------------------------------------------------------------------
@@ -394,6 +404,8 @@ void CInputSystem::ResetInputState()
 	BitwiseClear( m_appXKeys );
 
 	m_mouseRawAccumX = m_mouseRawAccumY = 0;
+
+	s_nRawMouseButtonMask = 0;
 }
 
 
@@ -583,12 +595,22 @@ void CInputSystem::PollInputState_Windows()
 	}
 
 	// dimhotepus: Instead of WM_MOUSEMOVE get position here to speedup.
-	if ( m_bRawInputSupported )
+	// Raw input is marked supported in Init before window is attached, so check window.
+	if ( m_bRawInputSupported && m_hAttachedHWnd && m_bEnabled )
 	{
-		POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-		InputState_t &state = m_InputState[ m_bIsPolling ];
+		// Mimic WM_MOUSEMOVE delivery: cursor is over our window, we capture mouse
+		// or we are foreground. Else clicks / moves in other apps move our cursor.
+		POINT screenPos;
+		if ( GetCursorPos( &screenPos ) &&
+			 ( WindowFromPoint( screenPos ) == m_hAttachedHWnd ||
+			   GetCapture() == m_hAttachedHWnd ||
+			   GetForegroundWindow() == m_hAttachedHWnd ) )
+		{
+			POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
+			InputState_t &state = m_InputState[ m_bIsPolling ];
 
-		UpdateMousePositionState( state, cursorPos.x, cursorPos.y );
+			UpdateMousePositionState( state, cursorPos.x, cursorPos.y );
+		}
 	}
 }
 #endif
@@ -1255,6 +1277,96 @@ void CInputSystem::UpdateMousePositionState( InputState_t &state, int x, int y )
 // #define INPUT_ETW_MARKS_ENABLED
 #endif
 
+#if defined( PLATFORM_WINDOWS_PC ) && !defined( USE_SDL )
+//-----------------------------------------------------------------------------
+// dimhotepus: Handles raw input mouse buttons and wheel.
+//-----------------------------------------------------------------------------
+void CInputSystem::HandleRawMouseButtons( unsigned short buttonFlags, short wheelDelta, InputState_t &state )
+{
+	struct RawMouseButton
+	{
+		unsigned short down, up;
+		ButtonCode_t code;
+		[[maybe_unused]] int etwButton;
+	};
+
+	static constexpr RawMouseButton kRawMouseButtons[] =
+	{
+		{ RI_MOUSE_LEFT_BUTTON_DOWN,   RI_MOUSE_LEFT_BUTTON_UP,   MOUSE_LEFT,   0 },
+		{ RI_MOUSE_RIGHT_BUTTON_DOWN,  RI_MOUSE_RIGHT_BUTTON_UP,  MOUSE_RIGHT,  2 },
+		{ RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_UP, MOUSE_MIDDLE, 1 },
+		{ RI_MOUSE_BUTTON_4_DOWN,      RI_MOUSE_BUTTON_4_UP,      MOUSE_4,      4 },
+		{ RI_MOUSE_BUTTON_5_DOWN,      RI_MOUSE_BUTTON_5_UP,      MOUSE_5,      5 },
+	};
+
+	for ( const auto &b : kRawMouseButtons )
+	{
+		const int index = to_underlying( b.code ) - to_underlying( MOUSE_FIRST );
+		Assert( index >= 0 && index < static_cast<int>( std::size( m_dblClickTime ) ) );
+
+		const int bit = 1 << index;
+
+		// Down before up: both can come in one packet for a fast click.
+		if ( buttonFlags & b.down )
+		{
+#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
+			POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
+			ETWMouseDown( b.etwButton, (int)cursorPos.x, (int)cursorPos.y );
+#endif
+			ButtonCode_t dblClickCode = BUTTON_CODE_INVALID;
+
+			const unsigned long long tick64 = GetTickCount64();
+			unsigned long long &lastClick = m_dblClickTime[ index ];
+			if ( lastClick != 0 && tick64 < lastClick + m_dblCurrentClickTime )
+			{
+				dblClickCode = b.code;
+				// Third click is a single click again, like Windows does.
+				lastClick = 0;
+			}
+			else
+			{
+				lastClick = tick64;
+			}
+
+			s_nRawMouseButtonMask |= bit;
+			// Pass all buttons state, else held buttons are released.
+			UpdateMouseButtonState( s_nRawMouseButtonMask, dblClickCode );
+		}
+
+		if ( buttonFlags & b.up )
+		{
+#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
+			POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
+			ETWMouseUp( b.etwButton, (int)cursorPos.x, (int)cursorPos.y );
+#endif
+			s_nRawMouseButtonMask &= ~bit;
+			UpdateMouseButtonState( s_nRawMouseButtonMask );
+		}
+	}
+
+	if ( buttonFlags & RI_MOUSE_WHEEL )
+	{
+		// High precision touchpads / mouse wheels can have usButtonData in units
+		// less than WHEEL_DELTA.  The delta was set to 120 to allow Microsoft or
+		// other vendors to build finer-resolution wheels (a freely-rotating wheel
+		// with no notches) to send more messages per rotation, but with a smaller
+		// value in each message.  To use this feature, you can either add the
+		// incoming delta values until WHEEL_DELTA is reached (so for a
+		// delta-rotation you get the same response), or scroll partial lines in
+		// response to the more frequent messages.  You can also choose your
+		// scroll granularity and accumulate deltas until it is reached.
+		const ButtonCode_t code = wheelDelta > 0 ? MOUSE_WHEEL_UP : MOUSE_WHEEL_DOWN;
+		state.m_ButtonPressedTick[ to_underlying(code) ] = state.m_ButtonReleasedTick[ to_underlying(code) ] = m_nLastSampleTick;
+		PostEvent( to_underlying(IE_ButtonPressed), m_nLastSampleTick, to_underlying(code), to_underlying(code) );
+		PostEvent( to_underlying(IE_ButtonReleased), m_nLastSampleTick, to_underlying(code), to_underlying(code) );
+
+		state.m_pAnalogDelta[ MOUSE_WHEEL ] = wheelDelta / WHEEL_DELTA;
+		state.m_pAnalogValue[ MOUSE_WHEEL ] += state.m_pAnalogDelta[ MOUSE_WHEEL ];
+		PostEvent( IE_AnalogValueChanged, m_nLastSampleTick, MOUSE_WHEEL, state.m_pAnalogValue[ MOUSE_WHEEL ], state.m_pAnalogDelta[ MOUSE_WHEEL ] );
+	}
+}
+#endif
+
 //-----------------------------------------------------------------------------
 // Handles input messages
 //-----------------------------------------------------------------------------
@@ -1516,175 +1628,11 @@ LRESULT CInputSystem::WindowProc( HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
 						m_mouseRawAccumY += raw->data.mouse.lLastY;
 
 						// dimhotepus: Handle mouse buttons by raw input for performance.
-						const unsigned short mouseButtonFlags{raw->data.mouse.usButtonFlags};
-						int nButtonMask = 0;
-
-						if ( mouseButtonFlags & RI_MOUSE_LEFT_BUTTON_DOWN )
+						// Only foreground input. RIM_INPUTSINK is input while in background:
+						// clicks in other apps must not fire binds or scroll.
+						if ( wParam == RIM_INPUT )
 						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseDown( 0, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( MK_LBUTTON, MOUSE_LEFT, true );
-
-							const unsigned long long tick64 = GetTickCount64();
-							if ( tick64 < ( m_dblClickTime[0] + m_dblCurrentClickTime ) )
-							{
-								UpdateMouseButtonState( nButtonMask, MOUSE_LEFT );
-							}
-							else
-							{
-								m_dblClickTime[0] = tick64;
-							}
-						}
-
-						if ( mouseButtonFlags & RI_MOUSE_LEFT_BUTTON_UP )
-						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseUp( 0, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( 0, MOUSE_LEFT, false );
-						}
-
-						if ( mouseButtonFlags & RI_MOUSE_RIGHT_BUTTON_DOWN )
-						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseDown( 2, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( MK_RBUTTON, MOUSE_RIGHT, true );
-
-							const unsigned long long tick64 = GetTickCount64();
-							if ( tick64 < ( m_dblClickTime[2] + m_dblCurrentClickTime ) )
-							{
-								UpdateMouseButtonState( nButtonMask, MOUSE_RIGHT );
-							}
-							else
-							{
-								m_dblClickTime[2] = tick64;
-							}
-						}
-
-						if ( mouseButtonFlags & RI_MOUSE_RIGHT_BUTTON_UP )
-						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseUp( 2, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( 0, MOUSE_RIGHT, false );
-						}
-
-						if ( mouseButtonFlags & RI_MOUSE_MIDDLE_BUTTON_DOWN )
-						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseDown( 1, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( MK_MBUTTON, MOUSE_MIDDLE, true );
-
-							const unsigned long long tick64 = GetTickCount64();
-							if ( tick64 < ( m_dblClickTime[1] + m_dblCurrentClickTime ) )
-							{
-								UpdateMouseButtonState( nButtonMask, MOUSE_MIDDLE );
-							}
-							else
-							{
-								m_dblClickTime[1] = tick64;
-							}
-						}
-
-						if ( mouseButtonFlags & RI_MOUSE_MIDDLE_BUTTON_UP )
-						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseUp( 1, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( 0, MOUSE_MIDDLE, false );
-						}
-
-						if ( mouseButtonFlags & RI_MOUSE_BUTTON_4_DOWN )
-						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseDown( 4, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( MS_MK_BUTTON4, MOUSE_4, true );
-
-							const unsigned long long tick64 = GetTickCount64();
-							if ( tick64 < ( m_dblClickTime[4] + m_dblCurrentClickTime ) )
-							{
-								UpdateMouseButtonState( nButtonMask, MOUSE_4 );
-							}
-							else
-							{
-								m_dblClickTime[4] = tick64;
-							}
-						}
-
-						if ( mouseButtonFlags & RI_MOUSE_BUTTON_4_UP )
-						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseUp( 4, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( 0, MOUSE_4, false );
-						}
-
-						if ( mouseButtonFlags & RI_MOUSE_BUTTON_5_DOWN )
-						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseDown( 5, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( MS_MK_BUTTON5, MOUSE_5, true );
-
-							const unsigned long long tick64 = GetTickCount64();
-							if ( tick64 < ( m_dblClickTime[5] + m_dblCurrentClickTime ) )
-							{
-								UpdateMouseButtonState( nButtonMask, MOUSE_5 );
-							}
-							else
-							{
-								m_dblClickTime[5] = tick64;
-							}
-						}
-
-						if ( mouseButtonFlags & RI_MOUSE_BUTTON_5_UP )
-						{
-#if defined(ETW_MARKS_ENABLED) && defined(INPUT_ETW_MARKS_ENABLED)
-							POINT cursorPos = GetWindowCursorPos( m_hAttachedHWnd );
-							ETWMouseUp( 5, (int)cursorPos.x, (int)cursorPos.y );
-#endif
-							nButtonMask |= ButtonMaskFromMouseWParam( 0, MOUSE_5, false );
-						}
-			
-						if ( mouseButtonFlags & RI_MOUSE_WHEEL )
-						{
-							// High precision touchpads / mouse wheels can have usButtonData in units
-							// less than WHEEL_DELTA.  The delta was set to 120 to allow Microsoft or
-							// other vendors to build finer-resolution wheels (a freely-rotating wheel
-							// with no notches) to send more messages per rotation, but with a smaller
-							// value in each message.  To use this feature, you can either add the
-							// incoming delta values until WHEEL_DELTA is reached (so for a
-							// delta-rotation you get the same response), or scroll partial lines in
-							// response to the more frequent messages.  You can also choose your
-							// scroll granularity and accumulate deltas until it is reached.
-							const short delta = static_cast<short>(raw->data.mouse.usButtonData);
-
-							ButtonCode_t code = delta > 0 ? MOUSE_WHEEL_UP : MOUSE_WHEEL_DOWN;
-							state.m_ButtonPressedTick[ to_underlying(code) ] = state.m_ButtonReleasedTick[ to_underlying(code) ] = m_nLastSampleTick;
-							PostEvent( to_underlying(IE_ButtonPressed), m_nLastSampleTick, to_underlying(code), to_underlying(code) );
-							PostEvent( to_underlying(IE_ButtonReleased), m_nLastSampleTick, to_underlying(code), to_underlying(code) );
-
-							state.m_pAnalogDelta[ MOUSE_WHEEL ] = delta / WHEEL_DELTA;
-							state.m_pAnalogValue[ MOUSE_WHEEL ] += state.m_pAnalogDelta[ MOUSE_WHEEL ];
-							PostEvent( IE_AnalogValueChanged, m_nLastSampleTick, MOUSE_WHEEL, state.m_pAnalogValue[ MOUSE_WHEEL ], state.m_pAnalogDelta[ MOUSE_WHEEL ] );
-						}
-
-						if ( mouseButtonFlags && ( mouseButtonFlags != RI_MOUSE_WHEEL ) )
-						{
-							UpdateMouseButtonState( nButtonMask );
+							HandleRawMouseButtons( raw->data.mouse.usButtonFlags, static_cast<short>( raw->data.mouse.usButtonData ), state );
 						}
 					}
 				}
@@ -1717,6 +1665,13 @@ LRESULT CInputSystem::WindowProc( HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
 		}
  		break;
 
+	case WM_SETTINGCHANGE:
+		{
+			// dimhotepus: Adjust double click time if it is changed.
+			if ( wParam == SPI_SETDOUBLECLICKTIME )
+				m_dblCurrentClickTime = GetDoubleClickTime();
+		}
+		break;
 	}
 
 #endif // PLATFORM_WINDOWS
