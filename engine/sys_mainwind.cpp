@@ -1300,9 +1300,9 @@ void CGame::AttachToWindow()
 		return;
 
 	m_powerSuspendResumeRegistrator =
-		std::move(std::make_unique<s1::win::ScopedPowerSuspendResumeNotificationsRegistrator>(m_hWindow));
-	m_sessionDisplayStatusChangedNotificationsRegistrator = std::move(
-		std::make_unique<s1::win::ScopedPowerSettingNotificationsRegistrator>(m_hWindow, GUID_SESSION_DISPLAY_STATUS));
+		std::make_unique<s1::win::ScopedPowerSuspendResumeNotificationsRegistrator>(m_hWindow);
+	m_sessionDisplayStatusChangedNotificationsRegistrator =
+		std::make_unique<s1::win::ScopedPowerSettingNotificationsRegistrator>(m_hWindow, GUID_SESSION_DISPLAY_STATUS);
 
 #if !defined( USE_SDL )
 	m_ChainedWindowProc = (WNDPROC)GetWindowLongPtrW( m_hWindow, GWLP_WNDPROC ); //-V204
