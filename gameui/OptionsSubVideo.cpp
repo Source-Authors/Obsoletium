@@ -626,7 +626,7 @@ public:
 		// the HasBeenModified() check is so that if the value is outside of the range of the
 		// slider, it won't use the slider to determine the display value but leave the
 		// real value that we determined in the constructor
-		if (panel == m_pFOVSlider && m_pFOVSlider->HasBeenModified())
+		if (panel && panel == m_pFOVSlider && m_pFOVSlider->HasBeenModified())
 		{
 			UpdateFOVLabel();
 		}
@@ -640,6 +640,10 @@ public:
 
 	void UpdateFOVLabel()
 	{
+		// dimhotepus: Mods' .res files may have no FOV controls.
+		if ( !m_pFOVSlider || !m_pFOVValueLabel )
+			return;
+
 		char buf[16];
 		Q_snprintf(buf, sizeof( buf ), "%.0f", m_pFOVSlider->GetSliderValue());
 		m_pFOVValueLabel->SetText(buf);
@@ -881,7 +885,10 @@ public:
 
 		ApplyChangesToConVar( "mat_motion_blur_enabled", m_pMotionBlur->GetActiveItem() );
 
+		if ( m_pFOVSlider )
+		{
 		m_pFOVSlider->ApplyChanges();
+	}
 	}
 
 	virtual void OnResetData()
@@ -989,7 +996,10 @@ public:
 
 		m_pVSync->ActivateItem( mat_vsync.GetInt() );
 
+		if ( m_pFOVSlider )
+		{
 		m_pFOVSlider->Reset();
+		}
 
 		int iMC = mat_queue_mode.GetInt();
 
