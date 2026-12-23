@@ -3839,8 +3839,9 @@ static LRESULT CALLBACK staticProc(HWND hwnd,UINT msg,WPARAM wparam,LPARAM lpara
 			}
 			if ( !bRMButtonDown && g_pWin32Input->IsMouseDown( MOUSE_RIGHT ) )
 			{
-				g_pWin32Input->SetMouseCodeState( MOUSE_LEFT, BUTTON_RELEASED );
-				g_pWin32Input->InternalMouseReleased(MOUSE_LEFT);
+				// dimhotepus: Release right button, not left one.
+				g_pWin32Input->SetMouseCodeState( MOUSE_RIGHT, BUTTON_RELEASED );
+				g_pWin32Input->InternalMouseReleased(MOUSE_RIGHT);
 			}
 			if ( !bMMButtonDown && g_pWin32Input->IsMouseDown( MOUSE_MIDDLE ) )
 			{
