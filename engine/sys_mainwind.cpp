@@ -607,24 +607,29 @@ static LRESULT WINAPI CallDefaultWindowProc( HWND hWnd, UINT uMsg, WPARAM wParam
   }
 }
 
-[[nodiscard]] const char* GetBatteryChargeStatusDescription(SystemPowerBatteryChargeStatusFlags flags) noexcept {
-  switch (flags) {
-    case SystemPowerBatteryChargeStatusFlags::kNotChargingAndBetween33And66Percent:
-      return "33..66%";
-    case SystemPowerBatteryChargeStatusFlags::kMoreThan66Percent:
-      return "> 66%";
-    case SystemPowerBatteryChargeStatusFlags::kLessThan33Percent:
-      return "< 33%";
-    case SystemPowerBatteryChargeStatusFlags::kLessThan5Percent:
-      return "< 5%";
-    case SystemPowerBatteryChargeStatusFlags::kCharging:
-      return "Charging";
-    case SystemPowerBatteryChargeStatusFlags::kNoSystemBattery:
-      return "No battery";
-	default:
-    case SystemPowerBatteryChargeStatusFlags::kUnknown:
-      return "Unknown";
-  }
+[[nodiscard]] const char *GetBatteryChargeStatusDescription( SystemPowerBatteryChargeStatusFlags flags ) noexcept
+{
+	const auto value = static_cast< unsigned char >( to_underlying( flags ) );
+
+	// Whole value special cases, not bit flags.
+	if ( to_underlying( flags ) == to_underlying( SystemPowerBatteryChargeStatusFlags::kUnknown ) )
+		return "Unknown";
+	if ( value & static_cast< unsigned char >( to_underlying( SystemPowerBatteryChargeStatusFlags::kNoSystemBattery ) ) )
+		return "No battery";
+
+	// BatteryFlag is a bit mask: capacity level and charging can be combined,
+	// and critical can come with low.  The most severe level wins.
+	const bool charging =
+		( value & static_cast< unsigned char >( to_underlying( SystemPowerBatteryChargeStatusFlags::kCharging ) ) ) != 0;
+
+	if ( value & static_cast< unsigned char >( to_underlying( SystemPowerBatteryChargeStatusFlags::kLessThan5Percent ) ) )
+		return charging ? "< 5%, charging" : "< 5%";
+	if ( value & static_cast< unsigned char >( to_underlying( SystemPowerBatteryChargeStatusFlags::kLessThan33Percent ) ) )
+		return charging ? "< 33%, charging" : "< 33%";
+	if ( value & static_cast< unsigned char >( to_underlying( SystemPowerBatteryChargeStatusFlags::kMoreThan66Percent ) ) )
+		return charging ? "> 66%, charging" : "> 66%";
+
+	return charging ? "33..66%, charging" : "33..66%";
 }
 
 [[nodiscard]] const char *GetBatterySaverStatusDescription(
