@@ -1166,6 +1166,19 @@ static int getSDLDisplayIndexFullscreen()
 	return sdl_displayindex_fullscreen.IsValid() ? sdl_displayindex_fullscreen.GetInt() : -1;
 }
 
+//-----------------------------------------------------------------------------
+// Purpose: Bounds of display |displayIndex| (SDL3 takes display IDs).
+//-----------------------------------------------------------------------------
+[[nodiscard]] static bool GetSDLDisplayBounds( int displayIndex, SDL_Rect &rect )
+{
+	int count = 0;
+	SDL_DisplayID *displays = SDL_GetDisplays( &count );
+	RunCodeAtScopeExit( SDL_free( displays ) );
+
+	return displays && displayIndex >= 0 && displayIndex < count &&
+		SDL_GetDisplayBounds( displays[displayIndex], &rect );
+}
+
 #endif // USE_SDL
 
 //-----------------------------------------------------------------------------
@@ -1813,10 +1826,12 @@ void COptionsSubVideo::SetCurrentResolutionComboItem()
 #if defined( DX_TO_GL_ABSTRACTION )
 		int displayIndex = getSDLDisplayIndex();
 #else
-		unsigned displayIndex = materials->GetCurrentAdapter();
+		int displayIndex = static_cast<int>( materials->GetCurrentAdapter() );
 #endif
 
-		if ( !SDL_GetDisplayBounds( displayIndex, &rect ) )
+		// dimhotepus: SDL3 takes display IDs (not indices) and returns true on
+		// success.
+		if ( GetSDLDisplayBounds( displayIndex, rect ) )
 		{
 			desktopWidth = rect.w;
 			desktopHeight = rect.h;
@@ -1924,7 +1939,9 @@ void COptionsSubVideo::OnApplyChanges()
 			}
 		}
 
-		if ( !SDL_GetDisplayBounds( displayIndexTarget, &rect ) )
+		// dimhotepus: SDL3 takes display IDs (not indices) and returns true on
+		// success.
+		if ( GetSDLDisplayBounds( displayIndexTarget, rect ) )
 		{
 			// If we are going non-native fullscreen, tweak the resolution to have the same aspect ratio as the display.
 			if ( ( width != rect.w ) || ( height != rect.h ) )
