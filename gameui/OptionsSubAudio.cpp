@@ -261,8 +261,18 @@ void COptionsSubAudio::OnApplyChanges()
 	engine->ClientCmd_Unrestricted( cmd );
 
 	ConVarRef snd_surround_speakers( "snd_surround_speakers" );
-	int speakers = m_pSpeakerSetupCombo->GetActiveItemUserData()->GetInt( "speakers" );
-	snd_surround_speakers.SetValue( speakers );
+	int speakers = snd_surround_speakers.GetInt();
+	// dimhotepus: The speaker combo is disabled (Windows picks the speaker
+	// setup): applying it wrote 2 over -1 (use the system setup).  No item is
+	// active either for values the combo doesn't list.
+	if ( m_pSpeakerSetupCombo->IsEnabled() )
+	{
+		if ( KeyValues *pSpeakers = m_pSpeakerSetupCombo->GetActiveItemUserData() )
+		{
+			speakers = pSpeakers->GetInt( "speakers" );
+			snd_surround_speakers.SetValue( speakers );
+		}
+	}
 
 	// quality
 	ConVarRef snd_pitchquality( "snd_pitchquality" );
