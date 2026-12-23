@@ -267,7 +267,8 @@ void COptionsSubAudio::OnApplyChanges()
 	// quality
 	ConVarRef snd_pitchquality( "snd_pitchquality" );
 	ConVarRef dsp_slow_cpu( "dsp_slow_cpu" );
-	int quality = m_pSoundQualityCombo->GetActiveItemUserData()->GetInt( "quality" );
+	KeyValues *pQuality = m_pSoundQualityCombo->GetActiveItemUserData();
+	int quality = pQuality ? pQuality->GetInt( "quality" ) : SOUNDQUALITY_HIGH;
 	switch ( quality )
 	{
 	case SOUNDQUALITY_LOW:
