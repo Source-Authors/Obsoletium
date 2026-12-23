@@ -123,12 +123,22 @@ int StartVGUI( CreateInterfaceFn dedicatedFactory )
 			"Admin Error: module version (adminserver" DLL_EXT_STRING ", %s) invalid, not "
 			"loading\n",
 			IMANAGESERVER_INTERFACE_VERSION );
-		}
 
-		// finish initializing admin module
-		g_pAdminVGuiModule->Initialize( &dedicatedFactory, 1 );
-		g_pAdminVGuiModule->PostInitialize( &adminFactory, 1 );
-		g_pAdminVGuiModule->SetParent( g_pMainPanel->GetVPanel() );
+			// dimhotepus: Do not use half-loaded admin module, StopVGUI must not
+			// Shutdown() a module which was never initialized either.
+			g_pAdminServer = nullptr;
+			g_pAdminVGuiModule = nullptr;
+
+			g_pFullFileSystem->UnloadModule( g_hAdminServerModule );
+			g_hAdminServerModule = nullptr;
+		}
+		else
+		{
+			// finish initializing admin module
+			g_pAdminVGuiModule->Initialize( &dedicatedFactory, 1 );
+			g_pAdminVGuiModule->PostInitialize( &adminFactory, 1 );
+			g_pAdminVGuiModule->SetParent( g_pMainPanel->GetVPanel() );
+		}
 	}
 
 	// finish setting up main panel
