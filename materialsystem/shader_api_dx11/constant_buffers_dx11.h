@@ -4,8 +4,12 @@
 //
 // Layout (see stdshaders/common_fxc_sm5_compat.h):
 //   b0 ($Globals): float registers c0..cN, one per shader stage.
-//   b1:            vertex shader int4 i0..i15 + bool b0..b15 (as uint4).
+//   b1:            int4 i0..i15 + bool b0..b15 (as uint4), one per stage.
 //   b2:            pixel shader alpha test parameters (common_ps_fxc.h).
+//
+// A block is uploaded only when the bound shader reads it, and only the
+// registers it reads (its dcl_constantbuffer size, rounded up to 16
+// registers): most shaders read a fraction of the 256 / 224 registers.
 //
 // Constants are written to one dynamic ring buffer and bound with
 // *SSetConstantBuffers1 offsets (Direct3D 11.1 constant buffer offsetting).
@@ -27,6 +31,7 @@ enum ConstantBlock_t : unsigned {
   kConstantBlockVSFloat = 0,
   kConstantBlockVSIntBool,
   kConstantBlockPSFloat,
+  kConstantBlockPSIntBool,
   kConstantBlockPSAlphaTest,
   kConstantBlockCount,
 };
@@ -41,6 +46,7 @@ constexpr inline UINT kVSFloatRegisters{256};
 constexpr inline UINT kPSFloatRegisters{224};
 // int4 x 16 + uint4 x 16
 constexpr inline UINT kVSIntBoolRegisters{32};
+constexpr inline UINT kPSIntBoolRegisters{32};
 constexpr inline UINT kPSAlphaTestRegisters{1};
 
 class CConstantBuffersDx11 {
@@ -52,10 +58,18 @@ class CConstantBuffersDx11 {
   [[nodiscard]] bool Init(ID3D11Device *device);
   void Shutdown();
 
-  // Writes |registers| float4 registers of a block and binds it.  Data is
-  // copied, the caller can change it afterwards.
-  void Upload(ID3D11DeviceContext1 *context, ConstantBlock_t block,
-              const void *data, UINT registers);
+  // Writes the first |registers| float4 registers of a block, rounded up to
+  // 16 registers (but not past the block), and binds them.  |data| holds the
+  // whole block.  Data is copied, the caller can change it afterwards.
+  [[nodiscard]] bool Upload(ID3D11DeviceContext1 *context, ConstantBlock_t block,
+                            const void *data, UINT registers);
+
+  // Registers of a block the bound buffer holds, 0 when nothing is bound.
+  [[nodiscard]] UINT UploadedRegisters(ConstantBlock_t block) const {
+    return m_nUploaded[block];
+  }
+
+  [[nodiscard]] static UINT BlockRegisters(ConstantBlock_t block);
 
   // Binds all blocks again (after the device context state was cleared).
   void Rebind(ID3D11DeviceContext1 *context);
@@ -72,8 +86,6 @@ class CConstantBuffersDx11 {
  private:
   void Bind(ID3D11DeviceContext1 *context, ConstantBlock_t block);
 
-  static UINT BlockRegisters(ConstantBlock_t block);
-
   bool m_bUseOffsets{false};
   bool m_bWrapped{false};
 
@@ -85,8 +97,11 @@ class CConstantBuffersDx11 {
   // Per block buffers (fallback mode).
   win::com::com_ptr<ID3D11Buffer> m_pBlocks[kConstantBlockCount];
 
-  // Current binding offsets in float4 units (offset mode).
+  // Current binding offsets and sizes in float4 units (offset mode).
   UINT m_nFirstConstant[kConstantBlockCount]{};
+  UINT m_nConstantCount[kConstantBlockCount]{};
+  // Valid registers in the bound buffer.
+  UINT m_nUploaded[kConstantBlockCount]{};
   bool m_bHasData[kConstantBlockCount]{};
 };
 

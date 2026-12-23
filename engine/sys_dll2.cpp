@@ -2457,6 +2457,8 @@ public:
 	{
 		if ( videomode )
 		{
+			// dimhotepus: Modes of the monitor the window is on now.
+			videomode->UpdateModeList();
 			*pCount = videomode->GetModeCount();
 			*ppListStart = videomode->GetMode( 0 );
 		}

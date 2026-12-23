@@ -491,13 +491,16 @@ bool CShaderManagerDx11::CreateCombo(ShaderLookup_t &lookup, int dynamic_index,
       combo.m_PixelShader = std::move(shader);
       // Kept to link to vertex shaders with other output registers.
       combo.m_ByteCode.assign(byte_code, byte_code + byte_code_size);
-      if (!dxbc::ReadResourceDimensions(byte_code, byte_code_size,
-                                        combo.m_ResourceDimensions.data(),
-                                        combo.m_ResourceDimensions.size())) {
-        Warning("Shader %s combo %d/%d: can't read texture declarations.\n",
-                name, lookup.m_nStaticIndex, dynamic_index);
-      }
     }
+  }
+
+  if (SUCCEEDED(hr) &&
+      !dxbc::ReadShaderBindings(byte_code, byte_code_size, combo.m_Bindings)) {
+    // Treated as binding everything: full constant uploads, no texture type
+    // checks, comparison samplers for depth textures.
+    Warning("Shader %s combo %d/%d: can't read resource declarations.\n",
+            name, lookup.m_nStaticIndex, dynamic_index);
+    combo.m_bBindingsKnown = false;
   }
 
   if (FAILED(hr)) {
@@ -696,7 +699,21 @@ ID3D11PixelShader *CShaderManagerDx11::GetPixelShader(
   return LinkPixelShader(lookup, dynamic_index, combo, vs_outputs);
 }
 
-const uint8_t *CShaderManagerDx11::GetPixelShaderResourceDimensions(
+const dxbc::ShaderBindings *CShaderManagerDx11::GetVertexShaderBindings(
+    VertexShader_t shader, int dynamic_index) const {
+  if (shader == INVALID_SHADER) return nullptr;
+
+  const ShaderLookup_t &lookup{m_VertexShaders[static_cast<LookupIndex_t>(shader)]};
+  if (dynamic_index < 0 ||
+      dynamic_index >= static_cast<int>(lookup.m_Combos.size()))
+    return nullptr;
+
+  const ShaderCombo_t &combo{lookup.m_Combos[dynamic_index]};
+  return combo.m_VertexShader && combo.m_bBindingsKnown ? &combo.m_Bindings
+                                                        : nullptr;
+}
+
+const dxbc::ShaderBindings *CShaderManagerDx11::GetPixelShaderBindings(
     PixelShader_t shader, int dynamic_index) const {
   if (shader == INVALID_SHADER) return nullptr;
 
@@ -706,7 +723,8 @@ const uint8_t *CShaderManagerDx11::GetPixelShaderResourceDimensions(
     return nullptr;
 
   const ShaderCombo_t &combo{lookup.m_Combos[dynamic_index]};
-  return combo.m_PixelShader ? combo.m_ResourceDimensions.data() : nullptr;
+  return combo.m_PixelShader && combo.m_bBindingsKnown ? &combo.m_Bindings
+                                                       : nullptr;
 }
 
 ID3D11InputLayout *CShaderManagerDx11::GetInputLayout(

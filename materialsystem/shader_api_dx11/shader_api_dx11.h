@@ -43,6 +43,7 @@
 #include "windows/com_ptr.h"
 
 #include "constant_buffers_dx11.h"
+#include "dxbc_linker_dx11.h"
 #include "input_layout_dx11.h"
 #include "mesh_dx11.h"
 #include "shader_shadow_dx11.h"
@@ -1115,12 +1116,24 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   VertexFormat_t m_VertexFormat;
   unsigned m_nInputLayoutFlags;
 
-  // t# dimensions the bound stdshader pixel shader declares (see
-  // dxbc::ReadResourceDimensions), all 0 when unknown.  D3D9 samples a
-  // texture of another type than the shader declares (undefined result),
-  // D3D11 fails the draw: such textures are not bound, see CommitTextures.
-  uint8_t m_PSResourceDimensions[MAX_SAMPLERS]{};
-  // Texture handle / sampler / dimension mismatches already reported.
+  // What the bound shaders declare (see dxbc::ReadShaderBindings).  Not
+  // known for shaders created through IShaderDevice or unreadable bytecode:
+  // they are treated as reading every constant register, and their textures
+  // are bound without type checks.
+  //   * D3D9 samples a texture of another type than the shader declares
+  //     (undefined result), D3D11 fails the draw: such textures are not
+  //     bound, see CommitTextures.
+  //   * Samplers declared for SampleCmp get comparison samplers.
+  //   * Constant blocks are uploaded only when read, see CommitConstants.
+  dxbc::ShaderBindings m_VSBindings;
+  dxbc::ShaderBindings m_PSBindings;
+  bool m_bVSBindingsKnown{false};
+  bool m_bPSBindingsKnown{false};
+  // Bound pixel shader samplers (m_Bound.m_pPSSamplers) that are comparison
+  // samplers, one bit per slot.
+  uint16 m_PSComparisonSamplers{0};
+  // Texture handle / sampler / dimension (or comparison) mismatches already
+  // reported.
   std::unordered_set<uint64> m_ReportedDimensionMismatches;
 
   // Render targets.  Index 0 color may be the back buffer.
@@ -1187,7 +1200,18 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   BOOL m_VSBoolConstants[kMaxBoolIntConstants];
   IntVector4D m_PSIntConstants[kMaxBoolIntConstants];
   BOOL m_PSBoolConstants[kMaxBoolIntConstants];
-  bool m_bConstantsDirty[kConstantBlockCount];
+  // Registers changed since the last upload, per block: [first, end).
+  struct DirtyRange_t {
+    UINT m_nFirst{0};
+    UINT m_nEnd{0};
+  };
+  DirtyRange_t m_ConstantsDirty[kConstantBlockCount];
+  void MarkConstantsDirty(ConstantBlock_t block, UINT first, UINT count);
+  void MarkAllConstantsDirty();
+  // Uploads |block| if the bound shader reads (|needed| registers) data the
+  // bound buffer doesn't hold.
+  void CommitConstantBlock(ID3D11DeviceContext1 *context, ConstantBlock_t block,
+                           const void *data, UINT needed);
   // Alpha test: x = ref, y/z/w = pass if less / equal / greater.
   float m_AlphaTestParams[4];
 

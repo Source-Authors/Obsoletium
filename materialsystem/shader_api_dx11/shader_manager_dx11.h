@@ -42,9 +42,6 @@ namespace s1::shaderapidx11 {
 using InputSignatureIndex_t = int;
 constexpr inline InputSignatureIndex_t kInvalidInputSignature{-1};
 
-// Texture registers t# tracked per pixel shader.
-constexpr inline size_t kMaxResourceDimensions{16};
-
 // Index of a unique vertex shader output signature.
 using OutputSignatureIndex_t = int;
 constexpr inline OutputSignatureIndex_t kInvalidOutputSignature{-1};
@@ -91,9 +88,11 @@ class CShaderManagerDx11 {
       PixelShader_t shader, int dynamic_index,
       OutputSignatureIndex_t vs_outputs = kInvalidOutputSignature);
 
-  // Declared t# dimensions (dxbc::kResourceDimension*, 0 unused) of a pixel
-  // shader combo, kMaxResourceDimensions entries, or nullptr if unknown.
-  [[nodiscard]] const uint8_t *GetPixelShaderResourceDimensions(
+  // Textures, samplers and constant buffers a shader combo declares, or
+  // nullptr if unknown.
+  [[nodiscard]] const dxbc::ShaderBindings *GetVertexShaderBindings(
+      VertexShader_t shader, int dynamic_index) const;
+  [[nodiscard]] const dxbc::ShaderBindings *GetPixelShaderBindings(
       PixelShader_t shader, int dynamic_index) const;
 
   // Finds or creates the input layout matching a vertex shader input
@@ -139,8 +138,9 @@ class CShaderManagerDx11 {
     OutputSignatureIndex_t m_OutputSignature{kInvalidOutputSignature};
     // Pixel shaders: bytecode to link and shaders linked so far.
     std::vector<uint8_t> m_ByteCode;
-    // Pixel shaders: declared t# dimensions, see dxbc::ReadResourceDimensions.
-    std::array<uint8_t, kMaxResourceDimensions> m_ResourceDimensions{};
+    // Declared textures, samplers and constant buffers.
+    dxbc::ShaderBindings m_Bindings;
+    bool m_bBindingsKnown{true};
     std::vector<LinkedPixelShader_t> m_Linked;
 
     [[nodiscard]] bool IsValid() const {

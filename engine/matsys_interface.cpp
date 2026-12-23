@@ -555,7 +555,7 @@ static int ClampDXLevelConVar()
 	uint max_dxlevel, recommended_dxlevel;
 	materials->GetDXLevelDefaults( max_dxlevel, recommended_dxlevel );
 
-	// dimhotepus: mat_dxlevel holds the level to use: ReadMaterialSystemConfigFromRegistry
+	// mat_dxlevel holds the level to use: ReadMaterialSystemConfigFromRegistry
 	// sets only the ConVar, and UpdateMaterialSystemConfig takes the level from
 	// it (CMaterialSystem::ReadConfigFromConVars).
 	ConVarRef conVar( "mat_dxlevel" );
@@ -645,6 +645,35 @@ static void OverrideMaterialSystemConfigFromCommandLine( MaterialSystem_Config_t
 		config.m_VideoMode.m_Height = CommandLine()->ParmValue( "-height", config.m_VideoMode.m_Height );
 		config.m_VideoMode.m_Height = CommandLine()->ParmValue( "-h", config.m_VideoMode.m_Height );
 	}
+
+#if defined( WIN32 ) && !defined( USE_SDL ) && !defined( SWDS )
+	// dimhotepus: A windowed or borderless window bigger than the desktop of
+	// its monitor (the primary one at startup) hangs off screen or gets limited
+	// by Windows, and then no longer matches the back buffer size.  The video
+	// options already list only modes that fit.
+	if ( config.Windowed() && game )
+	{
+		int nDesktopWidth, nDesktopHeight, nDesktopRefresh;
+		game->GetDesktopInfo( nDesktopWidth, nDesktopHeight, nDesktopRefresh );
+
+		if ( nDesktopWidth > 0 && nDesktopHeight > 0 &&
+			 ( config.m_VideoMode.m_Width > nDesktopWidth ||
+			   config.m_VideoMode.m_Height > nDesktopHeight ) )
+		{
+			const int nWidth = config.m_VideoMode.m_Width > nDesktopWidth
+				? nDesktopWidth : config.m_VideoMode.m_Width;
+			const int nHeight = config.m_VideoMode.m_Height > nDesktopHeight
+				? nDesktopHeight : config.m_VideoMode.m_Height;
+
+			Warning( "Windowed mode %dx%d doesn't fit the %dx%d desktop, using %dx%d.\n",
+				config.m_VideoMode.m_Width, config.m_VideoMode.m_Height,
+				nDesktopWidth, nDesktopHeight, nWidth, nHeight );
+
+			config.m_VideoMode.m_Width = nWidth;
+			config.m_VideoMode.m_Height = nHeight;
+		}
+	}
+#endif
 
 #if defined( USE_SDL ) && !defined( SWDS )
 	// If -displayindex was specified on the command line, then set sdl_displayindex.

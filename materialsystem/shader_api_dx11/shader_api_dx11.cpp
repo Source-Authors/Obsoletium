@@ -332,7 +332,7 @@ CShaderAPIDx11::CShaderAPIDx11()
   m_DynamicState.m_pBooleanVertexShaderConstant = m_VSBoolConstants;
   m_DynamicState.m_pIntegerPixelShaderConstant = m_PSIntConstants;
   m_DynamicState.m_pBooleanPixelShaderConstant = m_PSBoolConstants;
-  for (auto &d : m_bConstantsDirty) d = true;
+  MarkAllConstantsDirty();
   m_AlphaTestParams[0] = -1.0f;
   m_AlphaTestParams[1] = m_AlphaTestParams[2] = m_AlphaTestParams[3] = -1.0f;
 
@@ -477,7 +477,7 @@ void CShaderAPIDx11::InitVertexAndPixelShaders() {
   memset(m_VSBoolConstants, 0, sizeof(m_VSBoolConstants));
   memset(m_PSIntConstants, 0, sizeof(m_PSIntConstants));
   memset(m_PSBoolConstants, 0, sizeof(m_PSBoolConstants));
-  for (auto &d : m_bConstantsDirty) d = true;
+  MarkAllConstantsDirty();
 
   SetStandardVertexShaderConstants(OVERBRIGHT);
 
@@ -495,7 +495,7 @@ void CShaderAPIDx11::ResetDeviceContextState() {
   m_Bound.m_nStencilRef = ~0u;
   m_Bound.m_bViewportValid = false;
   m_Bound.m_bScissorValid = false;
-  for (auto &d : m_bConstantsDirty) d = true;
+  MarkAllConstantsDirty();
   m_AlphaTestParams[0] = -1.0f;
 }
 
@@ -545,7 +545,7 @@ void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
     memset(m_PSFloatConstants, 0, sizeof(m_PSFloatConstants));
     memset(m_VSIntConstants, 0, sizeof(m_VSIntConstants));
     memset(m_VSBoolConstants, 0, sizeof(m_VSBoolConstants));
-    for (auto &d : m_bConstantsDirty) d = true;
+    MarkAllConstantsDirty();
 
     SetStandardVertexShaderConstants(OVERBRIGHT);
   }
@@ -1152,6 +1152,9 @@ void CShaderAPIDx11::CommitShaders(const ShadowState_t &,
   // Output signature of a stdshader vertex shader, to link the pixel shader.
   OutputSignatureIndex_t vs_outputs = kInvalidOutputSignature;
 
+  const dxbc::ShaderBindings *vs_bindings = nullptr;
+  const dxbc::ShaderBindings *ps_bindings = nullptr;
+
   if (m_hBoundVertexShader != VERTEX_SHADER_HANDLE_INVALID) {
     vs = g_pShaderDeviceDx11->GetVertexShader(m_hBoundVertexShader);
     if (vs) {
@@ -1166,10 +1169,10 @@ void CShaderAPIDx11::CommitShaders(const ShadowState_t &,
     if (vs) {
       layout = g_pShaderManagerDx11->GetInputLayout(signature, m_VertexFormat,
                                                     m_nInputLayoutFlags);
+      vs_bindings =
+          g_pShaderManagerDx11->GetVertexShaderBindings(shader.m_VertexShader, index);
     }
   }
-
-  memset(m_PSResourceDimensions, 0, sizeof(m_PSResourceDimensions));
 
   if (m_hBoundPixelShader != PIXEL_SHADER_HANDLE_INVALID) {
     ps = g_pShaderDeviceDx11->GetPixelShader(m_hBoundPixelShader);
@@ -1179,15 +1182,17 @@ void CShaderAPIDx11::CommitShaders(const ShadowState_t &,
                                               vs ? vs_outputs
                                                  : kInvalidOutputSignature);
     if (ps) {
-      const uint8_t *dimensions =
-          g_pShaderManagerDx11->GetPixelShaderResourceDimensions(
-              shader.m_PixelShader, index);
-      if (dimensions) {
-        static_assert(static_cast<size_t>(MAX_SAMPLERS) <= kMaxResourceDimensions);
-        memcpy(m_PSResourceDimensions, dimensions, sizeof(m_PSResourceDimensions));
-      }
+      ps_bindings =
+          g_pShaderManagerDx11->GetPixelShaderBindings(shader.m_PixelShader, index);
     }
   }
+
+  // Bindings of the shaders drawn with, see CommitTextures / CommitConstants.
+  static_assert(static_cast<size_t>(MAX_SAMPLERS) <= dxbc::kMaxBindingResources);
+  m_bVSBindingsKnown = vs_bindings != nullptr;
+  m_VSBindings = vs_bindings ? *vs_bindings : dxbc::ShaderBindings{};
+  m_bPSBindingsKnown = ps_bindings != nullptr;
+  m_PSBindings = ps_bindings ? *ps_bindings : dxbc::ShaderBindings{};
 
   if (vs && !layout) {
     // Input layout creation failed (logged when created): skip the draw,
@@ -1468,46 +1473,119 @@ void CShaderAPIDx11::CommitConstants(const ShadowState_t &shadow) {
   }
   if (memcmp(alpha_test, m_AlphaTestParams, sizeof(alpha_test))) {
     memcpy(m_AlphaTestParams, alpha_test, sizeof(alpha_test));
-    m_bConstantsDirty[kConstantBlockPSAlphaTest] = true;
+    MarkConstantsDirty(kConstantBlockPSAlphaTest, 0, kPSAlphaTestRegisters);
   }
 
+  // Registers the bound shaders read from each block: their constant buffer
+  // declarations, everything when unknown, nothing without a shader.
+  const auto needed = [](bool bound, bool known,
+                         const dxbc::ShaderBindings &bindings, UINT slot,
+                         ConstantBlock_t block) -> UINT {
+    if (!bound) return 0;
+    const UINT block_registers = CConstantBuffersDx11::BlockRegisters(block);
+    return known ? min(bindings.m_ConstantBufferRegisters[slot], block_registers)
+                 : block_registers;
+  };
+  const bool has_vs = m_Bound.m_pVertexShader != nullptr;
+  const bool has_ps = m_Bound.m_pPixelShader != nullptr;
+  const UINT vs_float = needed(has_vs, m_bVSBindingsKnown, m_VSBindings,
+                               kFloatConstantBufferSlot, kConstantBlockVSFloat);
+  const UINT vs_int_bool =
+      needed(has_vs, m_bVSBindingsKnown, m_VSBindings,
+             kIntBoolConstantBufferSlot, kConstantBlockVSIntBool);
+  const UINT ps_float = needed(has_ps, m_bPSBindingsKnown, m_PSBindings,
+                               kFloatConstantBufferSlot, kConstantBlockPSFloat);
+  const UINT ps_int_bool =
+      needed(has_ps, m_bPSBindingsKnown, m_PSBindings,
+             kIntBoolConstantBufferSlot, kConstantBlockPSIntBool);
+  const UINT ps_alpha_test =
+      needed(has_ps, m_bPSBindingsKnown, m_PSBindings,
+             kAlphaTestConstantBufferSlot, kConstantBlockPSAlphaTest);
+
+  // int4 i0..i15, then bool b0..b15 as uint4.
+  const auto pack_int_bool = [](int32 *data, const IntVector4D *ints,
+                                const BOOL *bools) {
+    memcpy(data, ints, kMaxBoolIntConstants * sizeof(IntVector4D));
+    int32 *packed_bools = data + kMaxBoolIntConstants * 4;
+    for (int i = 0; i < kMaxBoolIntConstants; ++i) {
+      packed_bools[i * 4 + 0] = bools[i] ? 1 : 0;
+      packed_bools[i * 4 + 1] = packed_bools[i * 4 + 2] =
+          packed_bools[i * 4 + 3] = 0;
+    }
+  };
+  static_assert(sizeof(IntVector4D) == 16);
+  static_assert(kVSIntBoolRegisters == 2u * kMaxBoolIntConstants);
+  static_assert(kPSIntBoolRegisters == 2u * kMaxBoolIntConstants);
+
   for (int pass = 0; pass < 2; ++pass) {
-    if (m_bConstantsDirty[kConstantBlockVSFloat]) {
-      m_ConstantBuffers.Upload(context, kConstantBlockVSFloat, m_VSFloatConstants,
-                               kVSFloatRegisters);
-      m_bConstantsDirty[kConstantBlockVSFloat] = false;
-    }
+    CommitConstantBlock(context, kConstantBlockVSFloat, m_VSFloatConstants,
+                        vs_float);
 
-    if (m_bConstantsDirty[kConstantBlockVSIntBool]) {
-      // int4 i0..i15, then bool b0..b15 as uint4.
+    if (vs_int_bool) {
       alignas(16) int32 data[kVSIntBoolRegisters * 4];
-      memcpy(data, m_VSIntConstants, sizeof(m_VSIntConstants));
-      int32 *bools = data + kMaxBoolIntConstants * 4;
-      for (int i = 0; i < kMaxBoolIntConstants; ++i) {
-        bools[i * 4 + 0] = m_VSBoolConstants[i] ? 1 : 0;
-        bools[i * 4 + 1] = bools[i * 4 + 2] = bools[i * 4 + 3] = 0;
-      }
-      m_ConstantBuffers.Upload(context, kConstantBlockVSIntBool, data,
-                               kVSIntBoolRegisters);
-      m_bConstantsDirty[kConstantBlockVSIntBool] = false;
+      pack_int_bool(data, m_VSIntConstants, m_VSBoolConstants);
+      CommitConstantBlock(context, kConstantBlockVSIntBool, data, vs_int_bool);
     }
 
-    if (m_bConstantsDirty[kConstantBlockPSFloat]) {
-      m_ConstantBuffers.Upload(context, kConstantBlockPSFloat, m_PSFloatConstants,
-                               kPSFloatRegisters);
-      m_bConstantsDirty[kConstantBlockPSFloat] = false;
+    CommitConstantBlock(context, kConstantBlockPSFloat, m_PSFloatConstants,
+                        ps_float);
+
+    if (ps_int_bool) {
+      alignas(16) int32 data[kPSIntBoolRegisters * 4];
+      pack_int_bool(data, m_PSIntConstants, m_PSBoolConstants);
+      CommitConstantBlock(context, kConstantBlockPSIntBool, data, ps_int_bool);
     }
 
-    if (m_bConstantsDirty[kConstantBlockPSAlphaTest]) {
-      m_ConstantBuffers.Upload(context, kConstantBlockPSAlphaTest,
-                               m_AlphaTestParams, kPSAlphaTestRegisters);
-      m_bConstantsDirty[kConstantBlockPSAlphaTest] = false;
-    }
+    CommitConstantBlock(context, kConstantBlockPSAlphaTest, m_AlphaTestParams,
+                        ps_alpha_test);
 
     // Ring buffer wrapped: blocks uploaded before the wrap point to discarded
-    // data, upload everything again (once, the ring is empty now).
+    // data.  The wrap forgot what the ring holds, so the second pass uploads
+    // them again (once, the ring is empty now).
     if (!m_ConstantBuffers.ConsumeWrapped() || pass == 1) break;
-    for (auto &d : m_bConstantsDirty) d = true;
+  }
+}
+
+void CShaderAPIDx11::MarkConstantsDirty(ConstantBlock_t block, UINT first,
+                                        UINT count) {
+  if (!count) return;
+  DirtyRange_t &dirty = m_ConstantsDirty[block];
+  if (dirty.m_nFirst >= dirty.m_nEnd) {
+    dirty.m_nFirst = first;
+    dirty.m_nEnd = first + count;
+  } else {
+    dirty.m_nFirst = min(dirty.m_nFirst, first);
+    dirty.m_nEnd = max(dirty.m_nEnd, first + count);
+  }
+}
+
+void CShaderAPIDx11::MarkAllConstantsDirty() {
+  for (unsigned i = 0; i < kConstantBlockCount; ++i) {
+    const auto block = static_cast<ConstantBlock_t>(i);
+    m_ConstantsDirty[block].m_nFirst = 0;
+    m_ConstantsDirty[block].m_nEnd = CConstantBuffersDx11::BlockRegisters(block);
+  }
+}
+
+void CShaderAPIDx11::CommitConstantBlock(ID3D11DeviceContext1 *context,
+                                         ConstantBlock_t block,
+                                         const void *data, UINT needed) {
+  if (!needed) return;
+
+  DirtyRange_t &dirty = m_ConstantsDirty[block];
+  // The shader reads a changed register, or registers the bound buffer
+  // doesn't hold.
+  const bool stale = dirty.m_nFirst < min(dirty.m_nEnd, needed);
+  if (!stale && m_ConstantBuffers.UploadedRegisters(block) >= needed) return;
+
+  if (!m_ConstantBuffers.Upload(context, block, data, needed)) return;
+
+  // Changes past the uploaded registers stay dirty for shaders reading more.
+  const UINT uploaded = m_ConstantBuffers.UploadedRegisters(block);
+  if (dirty.m_nEnd <= uploaded) {
+    dirty.m_nFirst = dirty.m_nEnd = 0;
+  } else {
+    dirty.m_nFirst = max(dirty.m_nFirst, uploaded);
   }
 }
 
@@ -2698,6 +2776,14 @@ int CShaderAPIDx11::GetActualSamplerCount() const
 void CShaderAPIDx11::BeginFrame()
 {
 	LOCK_SHADERAPI();
+
+	// Swap chain upkeep: frame latency wait, exclusive fullscreen re-entry,
+	// buffer size, output color space, device removal.  May invalidate the
+	// device state, so before the render state reset below.
+	if ( g_pShaderDeviceDx11 )
+	{
+		g_pShaderDeviceDx11->BeginFrame();
+	}
 
 	if ( m_bResetRenderStateNeeded )
 	{

@@ -17,7 +17,8 @@ namespace s1::shaderapidx11 {
 
 namespace {
 
-// 4 MiB: ~1000 full VS + PS uploads before wrapping.
+// 4 MiB: ~500 full VS + PS uploads (7.5 KiB) before wrapping, many more
+// partial ones.
 constexpr UINT kRingSize{4u * 1024u * 1024u};
 // Offsets and sizes are in multiples of 16 constants (256 bytes).
 constexpr UINT kConstantsAlignment{16};
@@ -36,6 +37,8 @@ UINT CConstantBuffersDx11::BlockRegisters(ConstantBlock_t block) {
       return kVSIntBoolRegisters;
     case kConstantBlockPSFloat:
       return kPSFloatRegisters;
+    case kConstantBlockPSIntBool:
+      return kPSIntBoolRegisters;
     case kConstantBlockPSAlphaTest:
       return kPSAlphaTestRegisters;
     default:
@@ -107,18 +110,22 @@ void CConstantBuffersDx11::Shutdown() {
   m_nRingOffset = 0;
   m_bWrapped = false;
   memset(m_nFirstConstant, 0, sizeof(m_nFirstConstant));
+  memset(m_nConstantCount, 0, sizeof(m_nConstantCount));
+  memset(m_nUploaded, 0, sizeof(m_nUploaded));
   memset(m_bHasData, 0, sizeof(m_bHasData));
 }
 
-void CConstantBuffersDx11::Upload(ID3D11DeviceContext1 *context,
+bool CConstantBuffersDx11::Upload(ID3D11DeviceContext1 *context,
                                   ConstantBlock_t block, const void *data,
                                   UINT registers) {
   const UINT block_registers = BlockRegisters(block);
   Assert(registers <= block_registers);
-  registers = min(registers, block_registers);
+  // Whole multiples of 16 registers: offset binding needs them anyway, and
+  // the next shader reading a few registers more doesn't need an upload.
+  const UINT count = AlignConstants(max(registers, 1u));
+  const UINT copy = min(count, block_registers);
 
   if (m_bUseOffsets) {
-    const UINT count = AlignConstants(block_registers);
     const UINT bytes = count * 16;
 
     D3D11_MAP map_type = D3D11_MAP_WRITE_NO_OVERWRITE;
@@ -128,6 +135,7 @@ void CConstantBuffersDx11::Upload(ID3D11DeviceContext1 *context,
       // All earlier offsets point to discarded data now.
       m_bWrapped = true;
       memset(m_bHasData, 0, sizeof(m_bHasData));
+      memset(m_nUploaded, 0, sizeof(m_nUploaded));
     }
 
     D3D11_MAPPED_SUBRESOURCE mapped;
@@ -135,16 +143,17 @@ void CConstantBuffersDx11::Upload(ID3D11DeviceContext1 *context,
     if (FAILED(hr)) {
       Warning("Constant ring buffer map failed w/e %s.\n",
               win::com::com_error_category().message(hr).c_str());
-      return;
+      return false;
     }
 
     auto *dst = static_cast<unsigned char *>(mapped.pData) + m_nRingOffset;
-    memcpy(dst, data, registers * 16);
-    if (registers * 16 < bytes) memset(dst + registers * 16, 0, bytes - registers * 16);
+    memcpy(dst, data, copy * 16);
+    if (copy < count) memset(dst + copy * 16, 0, (count - copy) * 16);
 
     context->Unmap(m_pRing, 0);
 
     m_nFirstConstant[block] = m_nRingOffset / 16;
+    m_nConstantCount[block] = count;
     m_nRingOffset += bytes;
   } else {
     D3D11_MAPPED_SUBRESOURCE mapped;
@@ -153,15 +162,19 @@ void CConstantBuffersDx11::Upload(ID3D11DeviceContext1 *context,
     if (FAILED(hr)) {
       Warning("Constant buffer map failed w/e %s.\n",
               win::com::com_error_category().message(hr).c_str());
-      return;
+      return false;
     }
 
-    memcpy(mapped.pData, data, registers * 16);
+    // The rest of the discarded buffer is undefined, the shader doesn't read
+    // it.
+    memcpy(mapped.pData, data, copy * 16);
     context->Unmap(m_pBlocks[block], 0);
   }
 
+  m_nUploaded[block] = copy;
   m_bHasData[block] = true;
   Bind(context, block);
+  return true;
 }
 
 void CConstantBuffersDx11::Bind(ID3D11DeviceContext1 *context,
@@ -169,7 +182,7 @@ void CConstantBuffersDx11::Bind(ID3D11DeviceContext1 *context,
   ID3D11Buffer *buffer =
       m_bUseOffsets ? m_pRing.GetInterfacePtr() : m_pBlocks[block].GetInterfacePtr();
   const UINT first = m_nFirstConstant[block];
-  const UINT count = AlignConstants(BlockRegisters(block));
+  const UINT count = m_nConstantCount[block];
 
   switch (block) {
     case kConstantBlockVSFloat:
@@ -192,6 +205,13 @@ void CConstantBuffersDx11::Bind(ID3D11DeviceContext1 *context,
                                        &first, &count);
       else
         context->PSSetConstantBuffers(kFloatConstantBufferSlot, 1, &buffer);
+      break;
+    case kConstantBlockPSIntBool:
+      if (m_bUseOffsets)
+        context->PSSetConstantBuffers1(kIntBoolConstantBufferSlot, 1, &buffer,
+                                       &first, &count);
+      else
+        context->PSSetConstantBuffers(kIntBoolConstantBufferSlot, 1, &buffer);
       break;
     case kConstantBlockPSAlphaTest:
       if (m_bUseOffsets)

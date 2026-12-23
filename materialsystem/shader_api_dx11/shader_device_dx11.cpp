@@ -12,6 +12,7 @@
 
 #include "shaderapibase.h"
 #include "shaderapi/ishaderutil.h"
+#include "materialsystem/materialsystem_config.h"
 
 #include "tier0/icommandline.h"
 #include "tier1/KeyValues.h"
@@ -587,49 +588,89 @@ s1::win::com::com_ptr<IDXGIOutput6> CShaderDeviceMgrDx11::GetAdapterOutput(
   s1::win::com::com_ptr<IDXGIAdapter4> adapter{GetAdapter(adapter_no)};
   if (!adapter) return {};
 
+  // The output the game window is on when the device runs on this adapter:
+  // mode lists, the current mode and the display device name follow the
+  // window (exclusive fullscreen goes to that output too).  Else the first
+  // output attached to the desktop.
+  HMONITOR window_monitor{nullptr};
+  if (g_pShaderDeviceDx11 && g_pShaderDeviceDx11->IsUsingGraphics() &&
+      g_pShaderDeviceDx11->GetCurrentAdapter() == adapter_no &&
+      g_pShaderDeviceDx11->GetDeviceWindow()) {
+    window_monitor = ::MonitorFromWindow(
+        static_cast<HWND>(g_pShaderDeviceDx11->GetDeviceWindow()),
+        MONITOR_DEFAULTTONULL);
+  }
+
   DXGI_OUTPUT_DESC desc;
   s1::win::com::com_ptr<IDXGIOutput> output;
+  s1::win::com::com_ptr<IDXGIOutput6> first_output;
 
   for (UINT i{0}; adapter->EnumOutputs(i, &output) != DXGI_ERROR_NOT_FOUND;
        ++i) {
     HRESULT hr{output->GetDesc(&desc)};
     if (FAILED(hr)) continue;
 
-    // FIXME: Is this what I want? Or should I be looking at other fields,
-    // like DXGI_MODE_ROTATION_IDENTITY?
     if (!desc.AttachedToDesktop) continue;
 
     s1::win::com::com_ptr<IDXGIOutput6> output6;
     hr = output.QueryInterface(IID_PPV_ARGS(&output6));
     if (FAILED(hr)) continue;
 
-    return output6;
+    if (!window_monitor || desc.Monitor == window_monitor) return output6;
+    if (!first_output) first_output = output6;
   }
 
-  return {};
+  // Window on an output of another adapter: first output of this one.
+  return first_output;
 }
 
-// Returns the number of modes.
+void CShaderDeviceMgrDx11::CacheModes(unsigned adapter_no) const {
+  m_cached_modes.clear();
+  m_cached_modes_adapter = UINT_MAX;
+
+  s1::win::com::com_ptr<IDXGIOutput6> output{GetAdapterOutput(adapter_no)};
+  if (!output) return;
+
+  constexpr DXGI_FORMAT format = kDxgiAdapterResourceFormat;
+  constexpr UINT flags = kDxgiAdapterEnumFlags;
+
+  // The list can change between the calls (display configuration change):
+  // retry while DXGI says the buffer is too small.
+  HRESULT hr{DXGI_ERROR_MORE_DATA};
+  for (int attempt{0}; attempt < 3 && hr == DXGI_ERROR_MORE_DATA; ++attempt) {
+    UINT modes_count{0};
+    hr = output->GetDisplayModeList1(format, flags, &modes_count, nullptr);
+    if (FAILED(hr)) break;
+
+    m_cached_modes.resize(modes_count);
+    if (!modes_count) break;
+
+    hr = output->GetDisplayModeList1(format, flags, &modes_count,
+                                     m_cached_modes.data());
+    if (SUCCEEDED(hr)) m_cached_modes.resize(modes_count);
+  }
+
+  if (FAILED(hr)) {
+    Warning("Unable to list display modes of adapter %u w/e %s.\n", adapter_no,
+            win::com::com_error_category().message(hr).c_str());
+    m_cached_modes.clear();
+    return;
+  }
+
+  m_cached_modes_adapter = adapter_no;
+}
+
+// Returns the number of modes.  Lists them anew: the output follows the game
+// window, see GetAdapterOutput.
 unsigned CShaderDeviceMgrDx11::GetModeCount(unsigned adapter_no) const {
   LOCK_SHADERAPI();
   Assert(m_dxgi_factory && (adapter_no < GetAdapterCount()));
 
-  s1::win::com::com_ptr<IDXGIOutput6> output{GetAdapterOutput(adapter_no)};
-  if (!output) return 0;
-
-  constexpr DXGI_FORMAT format = kDxgiAdapterResourceFormat;
-  constexpr UINT flags = kDxgiAdapterEnumFlags;
-  UINT modesCount = 0;
-
-  // get the number of available display mode for the given format and
-  // scanline order
-  HRESULT hr = output->GetDisplayModeList1(format, flags, &modesCount, nullptr);
-  Assert(!FAILED(hr));
-
-  return SUCCEEDED(hr) ? modesCount : 0;
+  CacheModes(adapter_no);
+  return static_cast<unsigned>(m_cached_modes.size());
 }
 
-// Returns mode information..
+// Returns mode information, from the list GetModeCount made.
 void CShaderDeviceMgrDx11::GetModeInfo(ShaderDisplayMode_t *info,
                                        unsigned adapter_no,
                                        unsigned mode_no) const {
@@ -641,30 +682,16 @@ void CShaderDeviceMgrDx11::GetModeInfo(ShaderDisplayMode_t *info,
   LOCK_SHADERAPI();
   Assert(m_dxgi_factory && (adapter_no < GetAdapterCount()));
 
-  s1::win::com::com_ptr<IDXGIOutput6> output{GetAdapterOutput(adapter_no)};
-  if (!output) return;
+  // Called without GetModeCount first (or for another adapter): list now.
+  if (m_cached_modes_adapter != adapter_no) CacheModes(adapter_no);
+  if (mode_no >= m_cached_modes.size()) return;
 
-  constexpr DXGI_FORMAT format = kDxgiAdapterResourceFormat;
-  constexpr UINT flags = kDxgiAdapterEnumFlags;
-  UINT modesCount = 0;
-
-  // get the number of available display mode for the given format and
-  // scanline order
-  HRESULT hr{output->GetDisplayModeList1(format, flags, &modesCount, 0)};
-  Assert(!FAILED(hr));
-
-  if (mode_no >= modesCount) return;
-
-  auto *mode_descs = stackallocT(DXGI_MODE_DESC1, modesCount);
-  hr = output->GetDisplayModeList1(format, flags, &modesCount, mode_descs);
-  Assert(!FAILED(hr));
-
-  info->m_nWidth = mode_descs[mode_no].Width;
-  info->m_nHeight = mode_descs[mode_no].Height;
-  info->m_Format =
-      ImageLoader::DxgiFormatToImageFormat(mode_descs[mode_no].Format);
-  info->m_nRefreshRateNumerator = mode_descs[mode_no].RefreshRate.Numerator;
-  info->m_nRefreshRateDenominator = mode_descs[mode_no].RefreshRate.Denominator;
+  const DXGI_MODE_DESC1 &mode{m_cached_modes[mode_no]};
+  info->m_nWidth = mode.Width;
+  info->m_nHeight = mode.Height;
+  info->m_Format = ImageLoader::DxgiFormatToImageFormat(mode.Format);
+  info->m_nRefreshRateNumerator = mode.RefreshRate.Numerator;
+  info->m_nRefreshRateDenominator = mode.RefreshRate.Denominator;
 }
 
 // Returns the current mode for an adapter.
@@ -1004,6 +1031,11 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
   g_pHardwareConfig->SetupHardwareCaps(
       mode, g_ShaderDeviceMgrDx11.GetHardwareCaps(adapter_no));
 
+  // Like D3D9: marks the window as a material system one for the IPC messages
+  // instances send when they set their mode.  DX11 has no managed pool and
+  // ignores the messages it gets (OtherAppInitializing is the base no-op).
+  InstallWindowHook(m_hWnd);
+
   return true;
 }
 
@@ -1058,6 +1090,7 @@ void CShaderDeviceDx11::ShutdownDevice() {
     }
   }
 
+  if (m_hWnd) RemoveWindowHook(m_hWnd);
   m_hWnd = nullptr;
   m_nAdapter = UINT_MAX;
   m_dxgi_adapter_index = UINT_MAX;
@@ -1304,7 +1337,11 @@ void CShaderDeviceDx11::Present() {
   // 0 - Cancel the remaining time on the previously presented frame and
   // discard this frame if a newer frame is queued.
   // 1 through 4 - Synchronize presentation for at least n vertical blanks.
-  const bool is_vsync{m_mode.m_bWaitForVSync};
+  // Read live: the material system changes the video mode for a vsync toggle
+  // only in fullscreen (D3D9 needs a reset), and DX11 picks it up per Present
+  // in every mode.
+  const bool is_vsync{ShaderUtil() ? ShaderUtil()->GetConfig().WaitForVSync()
+                                   : m_mode.m_bWaitForVSync};
   const UINT sync_interval{is_vsync ? 1U : 0U};
 
   UINT present_flags{0};
@@ -1720,6 +1757,15 @@ void CShaderDeviceDx11::GetSwapChainSize(unsigned &width,
   width = static_cast<unsigned>(std::max(m_mode.m_DisplayMode.m_nWidth, 0));
   height = static_cast<unsigned>(std::max(m_mode.m_DisplayMode.m_nHeight, 0));
 
+  // Exclusive fullscreen buffers must match the display mode DXGI switched
+  // to (the closest one to the requested, see ApplyFullscreenState): flip
+  // model doesn't scale them.
+  if (!m_mode.m_bWindowed && m_is_fullscreen && m_fullscreen_target_width &&
+      m_fullscreen_target_height) {
+    width = m_fullscreen_target_width;
+    height = m_fullscreen_target_height;
+  }
+
   // Windowed swap chain follows window client area.
   if (m_mode.m_bWindowed && m_hWnd) {
     RECT client;
@@ -1767,8 +1813,14 @@ bool CShaderDeviceDx11::CreateSwapChain(HWND hwnd) {
 
   // Start as SDR, UpdateOutputColorSpace switches to HDR when needed.
   m_swap_chain_format = kSdrSwapChainFormat;
-  m_swap_chain_flags = DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT |
-                       DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+  m_swap_chain_flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+  // Swap chains with a frame latency waitable object can't enter exclusive
+  // fullscreen (DXGI ERROR #212).  Windowed / borderless swap chains throttle
+  // the CPU with it, exclusive fullscreen ones use the device frame latency.
+  // The flag can't change after creation: ReconfigureMode recreates the swap
+  // chain when the windowed state changes.
+  if (m_mode.m_bWindowed)
+    m_swap_chain_flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
   // It is recommended to always use the tearing flag when it is supported.
   if (m_is_tearing_supported)
     m_swap_chain_flags |= DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING;
@@ -1826,18 +1878,24 @@ bool CShaderDeviceDx11::CreateSwapChain(HWND hwnd) {
 
   m_frame_latency =
       static_cast<UINT>(std::clamp(mat_dx11_max_frame_latency.GetInt(), 1, 3));
-  hr = m_dxgi_swap_chain->SetMaximumFrameLatency(m_frame_latency);
-  Assert(SUCCEEDED(hr));
+  if (!ApplyFrameLatency(m_frame_latency)) {
+    Warning("Unable to set maximum frame latency %u.\n", m_frame_latency);
+  }
 
-  m_frame_latency_waitable = m_dxgi_swap_chain->GetFrameLatencyWaitableObject();
+  m_frame_latency_waitable =
+      (m_swap_chain_flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)
+          ? m_dxgi_swap_chain->GetFrameLatencyWaitableObject()
+          : nullptr;
   m_swap_chain_color_space = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
   m_is_fullscreen = false;
+  m_is_fullscreen_retry_allowed = true;
 
   if (!CreateSwapChainViews()) return false;
 
-  if (!m_mode.m_bWindowed && !ApplyFullscreenState()) {
+  if (!m_mode.m_bWindowed && !ApplyFullscreenState() &&
+      m_is_fullscreen_retry_allowed) {
     // Not fatal, e.g. window is not in foreground yet.  BeginFrame retries.
-    Warning("Unable to enter exclusive fullscreen now, will retry.\n");
+    DevMsg("Exclusive fullscreen deferred until window is in foreground.\n");
   }
 
   // Detects HDR display, may change swap chain format.
@@ -1866,7 +1924,18 @@ void CShaderDeviceDx11::DestroySwapChain() {
 
   SafeRelease(m_dxgi_swap_chain);
   m_is_fullscreen = false;
+  m_fullscreen_target_width = m_fullscreen_target_height = 0;
   m_swap_chain_format = DXGI_FORMAT_UNKNOWN;
+
+  // D3D11 destroys objects lazily: the old flip model swap chain may still
+  // own the window and a new one for it would fail.  Drop every context
+  // reference and flush, as DXGI recommends before recreating a swap chain
+  // for the same window.  Callers rebind state afterwards (ReconfigureMode:
+  // BindSceneRenderTargets + InvalidateDeviceState).
+  if (m_d3d11_immediate_context) {
+    m_d3d11_immediate_context->ClearState();
+    m_d3d11_immediate_context->Flush();
+  }
 }
 
 bool CShaderDeviceDx11::CreateSwapChainViews() {
@@ -1910,6 +1979,9 @@ bool CShaderDeviceDx11::ResizeSwapChain(unsigned width, unsigned height,
             win::com::com_error_category().message(hr).c_str());
     // Try to restore views for the old buffers.
     (void)CreateSwapChainViews();
+    BindSceneRenderTargets();
+    // Targets were unbound behind the shader API state cache.
+    if (g_pShaderAPIDx11) g_pShaderAPIDx11->InvalidateDeviceState();
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
       HandleDeviceRemoved(hr);
     return false;
@@ -1919,9 +1991,72 @@ bool CShaderDeviceDx11::ResizeSwapChain(unsigned width, unsigned height,
 
   if (!CreateSwapChainViews()) return false;
 
-  // Views changed, rebind.
+  // Views changed, rebind.  Behind the shader API state cache: ResizeSwapChain
+  // runs from BeginFrame too (exclusive fullscreen re-entry, HDR format
+  // change, buffer size upkeep).
   BindSceneRenderTargets();
+  if (g_pShaderAPIDx11) g_pShaderAPIDx11->InvalidateDeviceState();
   return true;
+}
+
+void CShaderDeviceDx11::CoverMonitorWithWindow() {
+  // The one exception to "the engine owns the window" (shaderdevicebase.h):
+  // without exclusive fullscreen nothing changes the display mode, and the
+  // engine's fullscreen window has the mode size at the monitor origin.  Make
+  // it cover the monitor: the swap chain keeps the mode size buffers and DXGI
+  // stretches them (DXGI_SCALING_STRETCH), like a scaled borderless window.
+  // The next mode change gives the window back to the engine.
+  const HWND hwnd{static_cast<HWND>(m_hWnd)};
+  if (!hwnd) return;
+
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  if (!::GetMonitorInfoW(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                         &monitor)) {
+    return;
+  }
+
+  // BeginFrame retries exclusive fullscreen, on the render thread with queued
+  // material system: don't wait there for the main thread, which may wait
+  // for the render thread.
+  const bool is_window_thread{::GetWindowThreadProcessId(hwnd, nullptr) ==
+                              ::GetCurrentThreadId()};
+
+  const RECT &area{monitor.rcMonitor};
+  ::SetWindowPos(hwnd, nullptr, area.left, area.top, area.right - area.left,
+                 area.bottom - area.top,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER |
+                     (is_window_thread ? 0U : SWP_ASYNCWINDOWPOS));
+}
+
+void CShaderDeviceDx11::EnsureSwapChainSize() {
+  if (!m_dxgi_swap_chain || ::IsIconic(static_cast<HWND>(m_hWnd))) return;
+
+  unsigned width, height;
+  GetSwapChainSize(width, height);
+
+  DXGI_SWAP_CHAIN_DESC1 desc;
+  if (FAILED(m_dxgi_swap_chain->GetDesc1(&desc)) ||
+      (desc.Width == width && desc.Height == height)) {
+    return;
+  }
+
+  // Failed already for this size: don't retry (and warn) every frame.
+  if (width == m_failed_resize_width && height == m_failed_resize_height) return;
+
+  const bool is_resized{ResizeSwapChain(width, height, m_swap_chain_format)};
+  m_failed_resize_width = is_resized ? 0 : width;
+  m_failed_resize_height = is_resized ? 0 : height;
+}
+
+bool CShaderDeviceDx11::ApplyFrameLatency(UINT frame_latency) {
+  if (m_swap_chain_flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)
+    return SUCCEEDED(m_dxgi_swap_chain->SetMaximumFrameLatency(frame_latency));
+
+  // Exclusive fullscreen swap chain: device wide frame latency.
+  win::com::com_ptr<IDXGIDevice1> dxgi_device;
+  return SUCCEEDED(m_d3d11_device.QueryInterface(IID_PPV_ARGS(&dxgi_device))) &&
+         SUCCEEDED(dxgi_device->SetMaximumFrameLatency(frame_latency));
 }
 
 bool CShaderDeviceDx11::ApplyFullscreenState() {
@@ -1931,6 +2066,19 @@ bool CShaderDeviceDx11::ApplyFullscreenState() {
 
   const bool should_be_fullscreen{!m_mode.m_bWindowed};
 
+  // Failures retrying can't fix: report, BeginFrame stops retrying until the
+  // next mode change.
+  const auto fail = [this](const char *what, HRESULT error) {
+    Warning("Unable to enter exclusive fullscreen %ux%u: %s w/e %s.  Covering "
+            "the monitor with the window instead.\n",
+            static_cast<unsigned>(m_mode.m_DisplayMode.m_nWidth),
+            static_cast<unsigned>(m_mode.m_DisplayMode.m_nHeight), what,
+            win::com::com_error_category().message(error).c_str());
+    m_is_fullscreen_retry_allowed = false;
+    CoverMonitorWithWindow();
+    return false;
+  };
+
   if (should_be_fullscreen) {
     if (!is_fullscreen) {
       const HWND hwnd{static_cast<HWND>(m_hWnd)};
@@ -1939,59 +2087,107 @@ bool CShaderDeviceDx11::ApplyFullscreenState() {
           ::IsIconic(hwnd)) {
         return false;
       }
+    }
 
-      if (!m_dxgi_output) m_dxgi_output = FindWindowOutput();
-      if (!m_dxgi_output) return false;
+    // The output the window is on (exclusive fullscreen goes to it), of the
+    // swap chain's own adapter.  When already exclusive, failures below only
+    // skip the display mode switch: the buffers still get resized at the end.
+    win::com::com_ptr<IDXGIOutput> output;
+    win::com::com_ptr<IDXGIOutput1> output1;
+    hr = m_dxgi_swap_chain->GetContainingOutput(&output);
+    if (SUCCEEDED(hr)) hr = output.QueryInterface(IID_PPV_ARGS(&output1));
+    if (FAILED(hr) && !is_fullscreen) return fail("no output", hr);
 
-      // Find exact display mode to switch to.
-      DXGI_MODE_DESC1 requested{};
-      requested.Width = static_cast<UINT>(m_mode.m_DisplayMode.m_nWidth);
-      requested.Height = static_cast<UINT>(m_mode.m_DisplayMode.m_nHeight);
-      requested.RefreshRate.Numerator =
-          m_mode.m_DisplayMode.m_nRefreshRateNumerator;
-      requested.RefreshRate.Denominator =
-          m_mode.m_DisplayMode.m_nRefreshRateDenominator;
-      requested.Format = kSdrSwapChainFormat;
+    // Find exact display mode to switch to.
+    DXGI_MODE_DESC1 requested{};
+    requested.Width = static_cast<UINT>(m_mode.m_DisplayMode.m_nWidth);
+    requested.Height = static_cast<UINT>(m_mode.m_DisplayMode.m_nHeight);
+    requested.RefreshRate.Numerator =
+        m_mode.m_DisplayMode.m_nRefreshRateNumerator;
+    requested.RefreshRate.Denominator =
+        m_mode.m_DisplayMode.m_nRefreshRateDenominator;
+    requested.Format = kSdrSwapChainFormat;
 
-      DXGI_MODE_DESC1 closest{};
-      hr = m_dxgi_output->FindClosestMatchingMode1(&requested, &closest,
-                                                   m_d3d11_device);
-      if (FAILED(hr)) {
-        Warning("Unable to find display mode %ux%u@%u/%u w/e %s.\n",
-                requested.Width, requested.Height,
-                requested.RefreshRate.Numerator,
-                requested.RefreshRate.Denominator,
-                win::com::com_error_category().message(hr).c_str());
-        return false;
-      }
+    DXGI_MODE_DESC1 closest{};
+    if (output1) {
+      hr = output1->FindClosestMatchingMode1(&requested, &closest,
+                                             m_d3d11_device);
+    }
+    const bool has_mode{output1 && SUCCEEDED(hr)};
+    if (!has_mode) {
+      if (!is_fullscreen) return fail("no matching display mode", hr);
+      Warning("Unable to find display mode %ux%u@%u/%u w/e %s.\n",
+              requested.Width, requested.Height,
+              requested.RefreshRate.Numerator,
+              requested.RefreshRate.Denominator,
+              win::com::com_error_category().message(hr).c_str());
+    }
 
-      DXGI_MODE_DESC target{};
-      target.Width = closest.Width;
-      target.Height = closest.Height;
-      target.RefreshRate = closest.RefreshRate;
-      target.Format = closest.Format;
-      target.ScanlineOrdering = closest.ScanlineOrdering;
-      target.Scaling = closest.Scaling;
+    DXGI_MODE_DESC target{};
+    target.Width = closest.Width;
+    target.Height = closest.Height;
+    target.RefreshRate = closest.RefreshRate;
+    target.Format = closest.Format;
+    target.ScanlineOrdering = closest.ScanlineOrdering;
+    target.Scaling = closest.Scaling;
 
+    if (!is_fullscreen) {
       hr = m_dxgi_swap_chain->ResizeTarget(&target);
-      if (FAILED(hr)) {
-        Warning("Unable to resize swap chain target w/e %s.\n",
-                win::com::com_error_category().message(hr).c_str());
-        return false;
-      }
+      if (FAILED(hr)) return fail("ResizeTarget", hr);
 
-      hr = m_dxgi_swap_chain->SetFullscreenState(TRUE, m_dxgi_output);
-      if (FAILED(hr) || hr == DXGI_STATUS_MODE_CHANGE_IN_PROGRESS) {
-        // DXGI_ERROR_NOT_CURRENTLY_AVAILABLE when other app owns output.
-        DevMsg("Unable to enter exclusive fullscreen w/e %s.\n",
+      // nullptr: DXGI takes the output containing the window.
+      hr = m_dxgi_swap_chain->SetFullscreenState(TRUE, nullptr);
+      if (hr == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE ||
+          hr == DXGI_STATUS_MODE_CHANGE_IN_PROGRESS) {
+        // Transient: other app owns the output, mode change in flight.
+        // BeginFrame retries.
+        DevMsg("Exclusive fullscreen not available now w/e %s.\n",
                win::com::com_error_category().message(hr).c_str());
         return false;
       }
+      if (FAILED(hr)) return fail("SetFullscreenState", hr);
+
+      m_fullscreen_target_width = target.Width;
+      m_fullscreen_target_height = target.Height;
+      m_fullscreen_target_refresh = target.RefreshRate;
 
       // Recommended after mode switch to avoid refresh rate mismatch.
       target.RefreshRate.Numerator = 0;
       target.RefreshRate.Denominator = 0;
       (void)m_dxgi_swap_chain->ResizeTarget(&target);
+    } else if (has_mode) {
+      // Already exclusive: a new resolution needs a display mode switch, in
+      // exclusive fullscreen ResizeTarget changes the display mode.  Same
+      // size (e.g. only antialiasing changed) keeps the current mode.
+      DXGI_OUTPUT_DESC output_desc;
+      if (SUCCEEDED(output->GetDesc(&output_desc))) {
+        const RECT &desktop{output_desc.DesktopCoordinates};
+        const auto current_width =
+            static_cast<UINT>(desktop.right - desktop.left);
+        const auto current_height =
+            static_cast<UINT>(desktop.bottom - desktop.top);
+        // The engine may have switched the desktop to the new mode already
+        // (ChangeDisplaySettingsEx before this), but DXGI keeps the target it
+        // was given: compare with both.
+        if (current_width != target.Width || current_height != target.Height ||
+            m_fullscreen_target_width != target.Width ||
+            m_fullscreen_target_height != target.Height ||
+            m_fullscreen_target_refresh.Numerator !=
+                target.RefreshRate.Numerator ||
+            m_fullscreen_target_refresh.Denominator !=
+                target.RefreshRate.Denominator) {
+          hr = m_dxgi_swap_chain->ResizeTarget(&target);
+          if (SUCCEEDED(hr)) {
+            m_fullscreen_target_width = target.Width;
+            m_fullscreen_target_height = target.Height;
+            m_fullscreen_target_refresh = target.RefreshRate;
+          } else {
+            Warning("Unable to switch display mode to %ux%u w/e %s.\n",
+                    target.Width, target.Height,
+                    win::com::com_error_category().message(hr).c_str());
+          }
+        }
+      }
     }
   } else if (is_fullscreen) {
     hr = m_dxgi_swap_chain->SetFullscreenState(FALSE, nullptr);
@@ -2000,6 +2196,7 @@ bool CShaderDeviceDx11::ApplyFullscreenState() {
               win::com::com_error_category().message(hr).c_str());
       return false;
     }
+    m_fullscreen_target_width = m_fullscreen_target_height = 0;
   }
 
   hr = m_dxgi_swap_chain->GetFullscreenState(&is_fullscreen, nullptr);
@@ -2402,8 +2599,7 @@ void CShaderDeviceDx11::BeginFrame() {
   const UINT frame_latency{
       static_cast<UINT>(std::clamp(mat_dx11_max_frame_latency.GetInt(), 1, 3))};
   if (frame_latency != m_frame_latency) {
-    if (SUCCEEDED(m_dxgi_swap_chain->SetMaximumFrameLatency(frame_latency)))
-      m_frame_latency = frame_latency;
+    if (ApplyFrameLatency(frame_latency)) m_frame_latency = frame_latency;
   }
 
   // Throttle CPU to frame latency, reduces input lag.
@@ -2418,20 +2614,17 @@ void CShaderDeviceDx11::BeginFrame() {
     if (SUCCEEDED(m_dxgi_swap_chain->GetFullscreenState(&is_fullscreen,
                                                         nullptr))) {
       m_is_fullscreen = is_fullscreen != FALSE;
-      if (!m_is_fullscreen) (void)ApplyFullscreenState();
-    }
-  } else {
-    // Resizable windows change client size without mode change.
-    unsigned width, height;
-    GetSwapChainSize(width, height);
-
-    DXGI_SWAP_CHAIN_DESC1 desc;
-    if (!::IsIconic(static_cast<HWND>(m_hWnd)) &&
-        SUCCEEDED(m_dxgi_swap_chain->GetDesc1(&desc)) &&
-        (desc.Width != width || desc.Height != height)) {
-      (void)ResizeSwapChain(width, height, m_swap_chain_format);
+      if (!m_is_fullscreen) {
+        m_fullscreen_target_width = m_fullscreen_target_height = 0;
+        if (m_is_fullscreen_retry_allowed) (void)ApplyFullscreenState();
+      }
     }
   }
+
+  // Resizable windows change client size without mode change, and no failed
+  // fullscreen transition may leave buffers of an old mode: flip model
+  // exclusive fullscreen shows smaller buffers unscaled in the corner.
+  EnsureSwapChainSize();
 
   (void)UpdateOutputColorSpace(false);
 }
@@ -2444,26 +2637,43 @@ bool CShaderDeviceDx11::ReconfigureMode(void *hwnd,
 
   const ShaderDeviceInfo_t old_mode{m_mode};
   m_mode = mode;
+  m_is_fullscreen_retry_allowed = true;
+  m_failed_resize_width = m_failed_resize_height = 0;
 
-  // Swap chain is bound to a window.
+  // Swap chain is bound to a window.  Windowed and exclusive fullscreen swap
+  // chains differ in flags (frame latency waitable object), see
+  // CreateSwapChain.
   const bool should_recreate_swap_chain{
       hwnd != m_hWnd || !m_dxgi_swap_chain ||
+      old_mode.m_bWindowed != mode.m_bWindowed ||
       old_mode.m_bUsingPartialPresentation != mode.m_bUsingPartialPresentation ||
       GetSwapChainBufferCount(old_mode) != GetSwapChainBufferCount(mode)};
   if (should_recreate_swap_chain) {
     DestroySwapChain();
+
+    // The window hook follows the window.
+    if (hwnd != m_hWnd) {
+      if (m_hWnd) RemoveWindowHook(m_hWnd);
+      if (hwnd) InstallWindowHook(hwnd);
+    }
 
     m_hWnd = hwnd;
     m_ViewHWnd = hwnd;
 
     if (!CreateSwapChain(static_cast<HWND>(hwnd))) {
       m_mode = old_mode;
+      // DestroySwapChain cleared the device context state.
+      if (g_pShaderAPIDx11) g_pShaderAPIDx11->InvalidateDeviceState();
       return false;
     }
-  } else if (!ApplyFullscreenState() && !m_mode.m_bWindowed) {
+  } else if (!ApplyFullscreenState() && !m_mode.m_bWindowed &&
+             m_is_fullscreen_retry_allowed) {
     // Not foreground, BeginFrame retries.
     DevMsg("Exclusive fullscreen deferred until window is in foreground.\n");
   }
+
+  // ApplyFullscreenState can fail before resizing the buffers.
+  EnsureSwapChainSize();
 
   unsigned scene_width, scene_height;
   GetSwapChainSize(scene_width, scene_height);
@@ -2507,14 +2717,78 @@ void CShaderDeviceDx11::QueueVideoModeChange(const ShaderDeviceInfo_t &mode) {
   }
 }
 
+void CShaderDeviceDx11::SpewModeChange(const char *step) const {
+  if (!IsModeChangeSpewEnabled()) return;
+
+  DXGI_SWAP_CHAIN_DESC1 desc{};
+  if (m_dxgi_swap_chain) (void)m_dxgi_swap_chain->GetDesc1(&desc);
+
+  BOOL is_fullscreen{FALSE};
+  if (m_dxgi_swap_chain)
+    (void)m_dxgi_swap_chain->GetFullscreenState(&is_fullscreen, nullptr);
+
+  SpewModeChangeStep("dx11", step, m_hWnd, is_fullscreen != FALSE, desc.Width,
+                     desc.Height);
+}
+
 void CShaderDeviceDx11::ApplyPendingVideoModeChange() {
-  if (!m_has_pending_mode) return;
+  // Like D3D9 (CShaderDeviceDx8::CheckDeviceState / ResizeWindow).  Main
+  // thread only: the mode change callbacks size the window and touch VGUI /
+  // the HUD.  The material system forces single threaded rendering after a
+  // mode change, so a main thread Present follows.
+  if (!m_has_pending_mode || IsDeactivated() || !ThreadInMainThread()) return;
   m_has_pending_mode = false;
 
   const ShaderDeviceInfo_t mode{m_pending_mode};
 
-  // Back buffer sized render targets are owned by material system: release
-  // them so they are recreated with the new size.  Other resources survive.
+  // Tools resize their window themselves, the swap chain follows it.
+  if (mode.m_bResizing) return;
+
+  DevMsg("Video mode change detected [dx level %d, %d x %d, %s]\n",
+         mode.m_nDXLevel, mode.m_DisplayMode.m_nWidth,
+         mode.m_DisplayMode.m_nHeight,
+         mode.m_bWindowed ? "window" : "fullscreen");
+
+  SpewModeChange("begin");
+
+  // Purge unreferenced materials.
+  if (ShaderUtil()) ShaderUtil()->UncacheUnusedMaterials(true);
+
+  // Unified mode change order, see shaderdevicebase.h.
+  //
+  // 1. Leaving exclusive fullscreen restores the window position, size and
+  //    style DXGI saved when entering it, and the desktop display mode.
+  //    Leave before the engine sizes the window, or that would undo it.
+  if (mode.m_bWindowed && m_dxgi_swap_chain) {
+    BOOL is_fullscreen{FALSE};
+    if (SUCCEEDED(m_dxgi_swap_chain->GetFullscreenState(&is_fullscreen,
+                                                        nullptr)) &&
+        is_fullscreen) {
+      const HRESULT hr{m_dxgi_swap_chain->SetFullscreenState(FALSE, nullptr)};
+      if (SUCCEEDED(hr)) {
+        // Buffers are resized for the new mode in ReconfigureMode.
+        m_is_fullscreen = false;
+        m_fullscreen_target_width = m_fullscreen_target_height = 0;
+      } else {
+        Warning("Unable to leave exclusive fullscreen w/e %s.\n",
+                win::com::com_error_category().message(hr).c_str());
+      }
+      SpewModeChange("left exclusive fullscreen");
+    }
+  }
+
+  // 2. The engine sizes and styles the game window for the new mode, resets
+  //    the viewport, VGUI and the HUD
+  //    (CVideoMode_MaterialSystem::AdjustForModeChange).  Before the swap
+  //    chain is reconfigured: a windowed swap chain takes the size of the
+  //    window client area, and exclusive fullscreen goes to the monitor the
+  //    window is on.
+  g_ShaderDeviceMgrDx11.InvokeModeChangeCallbacks();
+  SpewModeChange("window adjusted");
+
+  // 3. Exclusive fullscreen, buffers, scene targets.  Back buffer sized
+  //    render targets are owned by material system: release them so they are
+  //    recreated with the new size.  Other resources survive.
   const bool is_scene_size_changed{
       static_cast<unsigned>(mode.m_DisplayMode.m_nWidth) != m_scene_width ||
       static_cast<unsigned>(mode.m_DisplayMode.m_nHeight) != m_scene_height};
@@ -2527,6 +2801,8 @@ void CShaderDeviceDx11::ApplyPendingVideoModeChange() {
   }
 
   if (is_scene_size_changed) ReacquireResources();
+
+  SpewModeChange("done");
 }
 
 void CShaderDeviceDx11::ReleaseResources() {

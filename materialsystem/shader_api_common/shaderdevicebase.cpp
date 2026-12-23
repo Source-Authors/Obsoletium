@@ -815,7 +815,7 @@ int CShaderDeviceMgrBase::GetClosestActualDXLevel( int nDxLevel ) const
 	
 	if ( nDxLevel <= 111 )
 		return 111;
-	
+
 	if ( nDxLevel <= 112 )
 		return 112;
 
@@ -1203,3 +1203,63 @@ void CShaderDeviceBase::GetWindowSize( int& nWidth, int& nHeight ) const
 }
 
 
+//-----------------------------------------------------------------------------
+// Mode change diagnostics, see shaderdevicebase.h
+//-----------------------------------------------------------------------------
+static ConVar mat_modechange_spew( "mat_modechange_spew", "0", FCVAR_NONE,
+	"Print window, monitor and swap chain state for every video mode change step." );
+
+bool IsModeChangeSpewEnabled()
+{
+	return mat_modechange_spew.GetBool();
+}
+
+void SpewModeChangeStep( const char *api, const char *step, void *hwnd,
+						 bool bExclusiveFullscreen, unsigned nBackBufferWidth,
+						 unsigned nBackBufferHeight )
+{
+	if ( !IsModeChangeSpewEnabled() )
+		return;
+
+#if defined( _WIN32 ) && !defined( DX_TO_GL_ABSTRACTION )
+	const HWND hWnd = static_cast<HWND>( hwnd );
+
+	RECT window = {}, client = {};
+	if ( hWnd )
+	{
+		::GetWindowRect( hWnd, &window );
+		::GetClientRect( hWnd, &client );
+	}
+	const LONG style = hWnd ? ::GetWindowLongW( hWnd, GWL_STYLE ) : 0;
+	const LONG exStyle = hWnd ? ::GetWindowLongW( hWnd, GWL_EXSTYLE ) : 0;
+
+	MONITORINFOEXW monitor = {};
+	monitor.cbSize = sizeof( monitor );
+	DEVMODEW current = {}, registry = {};
+	current.dmSize = registry.dmSize = sizeof( DEVMODEW );
+
+	const HMONITOR hMonitor = hWnd ? ::MonitorFromWindow( hWnd, MONITOR_DEFAULTTOPRIMARY ) : nullptr;
+	if ( hMonitor && ::GetMonitorInfoW( hMonitor, &monitor ) )
+	{
+		::EnumDisplaySettingsW( monitor.szDevice, ENUM_CURRENT_SETTINGS, &current );
+		::EnumDisplaySettingsW( monitor.szDevice, ENUM_REGISTRY_SETTINGS, &registry );
+	}
+
+	Msg( "[modechange] %s %s: exclusive %d, back buffer %ux%u, client %ldx%ld, "
+		 "window (%ld,%ld) %ldx%ld, style 0x%08lx%s%s%s, monitor '%ls' %lux%lu@%lu "
+		 "(desktop %lux%lu@%lu).\n",
+		 api, step, bExclusiveFullscreen ? 1 : 0, nBackBufferWidth, nBackBufferHeight,
+		 client.right - client.left, client.bottom - client.top,
+		 window.left, window.top, window.right - window.left, window.bottom - window.top,
+		 static_cast<unsigned long>( style ),
+		 ( style & WS_CAPTION ) == WS_CAPTION ? " caption" : "",
+		 ( exStyle & WS_EX_TOPMOST ) ? " topmost" : "",
+		 ( hWnd && ::IsIconic( hWnd ) ) ? " minimized" : "",
+		 monitor.szDevice,
+		 current.dmPelsWidth, current.dmPelsHeight, current.dmDisplayFrequency,
+		 registry.dmPelsWidth, registry.dmPelsHeight, registry.dmDisplayFrequency );
+#else
+	Msg( "[modechange] %s %s: exclusive %d, back buffer %ux%u.\n", api, step,
+		 bExclusiveFullscreen ? 1 : 0, nBackBufferWidth, nBackBufferHeight );
+#endif
+}

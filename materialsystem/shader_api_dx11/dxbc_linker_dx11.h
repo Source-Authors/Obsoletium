@@ -111,6 +111,27 @@ constexpr uint32_t kResourceDimensionTextureCube{6};
                                           size_t byte_code_size,
                                           uint8_t *dimensions, size_t count);
 
+// What a shader declares to bind, from its declarations.
+constexpr size_t kMaxBindingResources{16};
+constexpr size_t kMaxBindingConstantBuffers{4};
+
+struct ShaderBindings {
+  // Declared t# dimensions, kResourceDimension* (0 unused).
+  uint8_t m_ResourceDimensions[kMaxBindingResources]{};
+  // s# declared, and s# declared with mode_comparison (SampleCmp), one bit
+  // per register.
+  uint16_t m_Samplers{0};
+  uint16_t m_ComparisonSamplers{0};
+  // float4 registers read from cb#: the dcl_constantbuffer size (highest
+  // register read + 1, or the whole buffer when indexed dynamically).  0 when
+  // cb# isn't declared.
+  uint32_t m_ConstantBufferRegisters[kMaxBindingConstantBuffers]{};
+};
+
+[[nodiscard]] bool ReadShaderBindings(const void *byte_code,
+                                      size_t byte_code_size,
+                                      ShaderBindings &bindings);
+
 // DXBC container checksum (MD5 variant) of |size| container bytes.
 void ComputeChecksum(const void *container, size_t size, uint32_t checksum[4]);
 

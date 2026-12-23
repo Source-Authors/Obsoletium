@@ -2161,8 +2161,11 @@ bool CMaterialSystem::OverrideConfig( const MaterialSystem_Config_t &_config, bo
 
 	// toggle wait for vsync
 	// In GL, we just check this and it's just a function call--no need for device shenanigans.
+	// dimhotepus: DirectX 11 (dxlevel 110+) reads vsync per Present in every
+	// mode, only D3D9 fullscreen needs a device reset for it.
 #if !defined( DX_TO_GL_ABSTRACTION )
-	if ( (!config.Windowed() && !config.NoWindowBorder()) && (config.WaitForVSync() != g_config.WaitForVSync()) )
+	if ( (!config.Windowed() && !config.NoWindowBorder()) && (config.WaitForVSync() != g_config.WaitForVSync()) &&
+		 !( HardwareConfig() && HardwareConfig()->GetDXSupportLevel() >= 110 ) )
 	{
 		bVideoModeChange = true;
 	}

@@ -84,6 +84,8 @@ public:
     void        Shutdown( void ) override;
     vmode_t     *GetMode( int num ) override;
     int         GetModeCount( void ) override;
+    void        UpdateModeList() override {}
+    void        OnDesktopChanged() override;
     bool        IsWindowedMode( void ) const override;
     void        UpdateWindowPosition( void ) override;
     void        RestoreVideo( void ) override;
@@ -184,6 +186,11 @@ protected:
 #endif
     bool                m_bWindowed;
     bool                m_bBorderless;
+
+    // Desktop size of the monitor when AdjustWindow placed the window last,
+    // see OnDesktopChanged.
+    int                 m_nModeDesktopWidth;
+    int                 m_nModeDesktopHeight;
     bool                m_bSetModeOnce;
 	bool				m_bVROverride;
 
@@ -221,6 +228,8 @@ bool CVideoMode_Common::IsBorderlessMode() const
 CVideoMode_Common::CVideoMode_Common( void )
 {
     m_nNumModes    = 0;
+    m_nModeDesktopWidth = 0;
+    m_nModeDesktopHeight = 0;
     m_bInitialized = false;
 
     DefaultVideoMode().width  = BASE_WIDTH;
@@ -1098,8 +1107,17 @@ void CVideoMode_Common::AdjustWindow( int nWidth, int nHeight, int nBPP, bool bW
 	if ( g_bTextMode )
 		return;
 
+#if defined( USE_SDL )
 	// Use Change Display Settings to go full screen
 	ChangeDisplaySettingsToFullscreen( nWidth, nHeight, nBPP );
+#else
+	// dimhotepus: On Windows the shader API owns the display mode (exclusive
+	// fullscreen through D3D9Ex / DXGI), the engine only owns the window.  A
+	// second mode switch here made the API save the game mode as the desktop
+	// one, which it then "restored" when leaving fullscreen.  See
+	// materialsystem/shader_api_common/shaderdevicebase.h.
+	(void)nBPP;
+#endif
 
 #ifndef USE_SDL
 	RECT WindowRect;
@@ -1111,29 +1129,28 @@ void CVideoMode_Common::AdjustWindow( int nWidth, int nHeight, int nBPP, bool bW
 	DWORD style = GetWindowLong( (HWND)game->GetMainWindow(), GWL_STYLE ); //-V303 //-V2002
 	DWORD exStyle = GetWindowLong( (HWND)game->GetMainWindow(), GWL_EXSTYLE ); //-V303 //-V2002
 
-	if ( bWindowed )
+	if ( bWindowed && !bBorderless && !m_bVROverride )
 	{
-		// Give it a frame (pretty much WS_OVERLAPPEDWINDOW except for we do not modify the
-		// flags corresponding to resizing-frame and maximize-box)
-		if( !bBorderless && !m_bVROverride )
-		{
-			style |= WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-		}
-		else
-		{
-			style &= ~WS_OVERLAPPEDWINDOW;
-		}
-
-		// remove topmost flag
-		exStyle &= ~WS_EX_TOPMOST;
-		SetWindowLong( (HWND)game->GetMainWindow(), GWL_EXSTYLE, exStyle ); //-V303 //-V2002
+		// dimhotepus: A normal overlapped window with a frame (pretty much
+		// WS_OVERLAPPEDWINDOW except for we do not modify the flags
+		// corresponding to resizing-frame and maximize-box), not a popup with
+		// a caption bolted on.
+		style &= ~WS_POPUP;
+		style |= WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
 	}
 	else
 	{
-		// Remove window border going into fullscreen mode to avoid Vista sizing issues when DWM is enabled
+		// Borderless and fullscreen: a popup window without a frame.  Fullscreen
+		// has no border to avoid Vista sizing issues when DWM is enabled.
 		style &= ~WS_OVERLAPPEDWINDOW;
+		style |= WS_POPUP;
 	}
 
+	// dimhotepus: Never topmost.  Exclusive fullscreen owns the display
+	// anyway, and a topmost window only covered other windows (dialogs,
+	// notifications, other monitors) while it wasn't exclusive.
+	exStyle &= ~WS_EX_TOPMOST;
+	SetWindowLong( (HWND)game->GetMainWindow(), GWL_EXSTYLE, exStyle ); //-V303 //-V2002
 	SetWindowLong( (HWND)game->GetMainWindow(), GWL_STYLE, style ); //-V303 //-V2002
 
     // Compute rect needed for that size client area based on window style
@@ -1143,26 +1160,13 @@ void CVideoMode_Common::AdjustWindow( int nWidth, int nHeight, int nBPP, bool bW
 	nWidth = WindowRect.right - WindowRect.left;
 	nHeight = WindowRect.bottom - WindowRect.top;
 
-	// Prepare to set window pos, which is required when toggling between topmost and not window flags
-	HWND hWndAfter = nullptr;
-	DWORD dwSwpFlags = 0;
-	{
-		if ( bWindowed )
-		{
-			hWndAfter = HWND_NOTOPMOST;
-		}
-		else
-		{
-			hWndAfter = HWND_TOPMOST;
-		}
-		dwSwpFlags = SWP_FRAMECHANGED;
-	}
-
-	// Move the window to 0, 0 and the new true size
+	// Move the window to 0, 0 and the new true size.  HWND_NOTOPMOST clears
+	// topmost of windows made topmost by older builds / the D3D runtime,
+	// SWP_FRAMECHANGED applies the new style.
 	SetWindowPos( (HWND)game->GetMainWindow(),
-		hWndAfter,
+		HWND_NOTOPMOST,
 		0, 0, nWidth, nHeight,
-		SWP_NOREDRAW | dwSwpFlags );
+		SWP_NOREDRAW | SWP_FRAMECHANGED );
 #endif // !USE_SDL
 
 	// Now center. WindowRect is always {0,0,nWidth,nHeight}, so the Win32 and
@@ -1191,6 +1195,79 @@ void CVideoMode_Common::AdjustWindow( int nWidth, int nHeight, int nBPP, bool bW
 	// Make sure we have updated window information
 	UpdateWindowPosition();
 	MarkClientViewRectDirty();
+
+	// The desktop the window was placed for, see OnDesktopChanged.
+	int nDesktopRefresh;
+	game->GetDesktopInfo( m_nModeDesktopWidth, m_nModeDesktopHeight, nDesktopRefresh );
+}
+
+
+//-----------------------------------------------------------------------------
+// The desktop display mode changed while running (display settings, monitor
+// plugged).  Our own exclusive fullscreen switches change it too: nothing to
+// do in fullscreen, and nothing when the desktop the window was placed for is
+// still the same.
+//-----------------------------------------------------------------------------
+void CVideoMode_Common::OnDesktopChanged()
+{
+#if !defined( USE_SDL )
+	if ( !GetInitialized() || !IsWindowedMode() || InEditMode() )
+		return;
+
+	int nWidth, nHeight, nRefresh;
+	game->GetDesktopInfo( nWidth, nHeight, nRefresh );
+	if ( nWidth <= 0 || nHeight <= 0 ||
+		 ( nWidth == m_nModeDesktopWidth && nHeight == m_nModeDesktopHeight ) )
+		return;
+
+	const int nOldWidth = m_nModeDesktopWidth;
+	const int nOldHeight = m_nModeDesktopHeight;
+
+	// Windows sends several WM_DISPLAYCHANGE for one change (and one per
+	// monitor): handle each desktop size once.  AdjustWindow records it again.
+	m_nModeDesktopWidth = nWidth;
+	m_nModeDesktopHeight = nHeight;
+
+	// Borderless at the desktop size keeps covering the monitor, and a window
+	// which doesn't fit the new desktop shrinks to it: new video mode.
+	const bool bFollowDesktop = IsBorderlessMode() &&
+		GetModeWidth() == nOldWidth && GetModeHeight() == nOldHeight;
+	if ( bFollowDesktop || GetModeWidth() > nWidth || GetModeHeight() > nHeight )
+	{
+		const int nNewWidth = bFollowDesktop || GetModeWidth() > nWidth ? nWidth : GetModeWidth();
+		const int nNewHeight = bFollowDesktop || GetModeHeight() > nHeight ? nHeight : GetModeHeight();
+
+		Msg( "Desktop changed from %dx%d to %dx%d, video mode %dx%d -> %dx%d.\n",
+			 nOldWidth, nOldHeight, nWidth, nHeight,
+			 GetModeWidth(), GetModeHeight(), nNewWidth, nNewHeight );
+
+		char cmd[96];
+		V_sprintf_safe( cmd, "mat_setvideomode %d %d 1 %d\n", nNewWidth, nNewHeight,
+			IsBorderlessMode() ? 1 : 0 );
+		Cbuf_AddText( cmd );
+		return;
+	}
+
+	// Still fits.  Borderless stays centered on its monitor.  A bordered window
+	// stays where the user put it unless it is no longer inside the work area.
+	const HWND hWnd = (HWND)game->GetMainWindow();
+	if ( !hWnd || ::IsIconic( hWnd ) )
+		return;
+
+	if ( !IsBorderlessMode() )
+	{
+		RECT window;
+		MONITORINFO monitor = {};
+		monitor.cbSize = sizeof( monitor );
+		if ( ::GetWindowRect( hWnd, &window ) &&
+			 ::GetMonitorInfoW( ::MonitorFromWindow( hWnd, MONITOR_DEFAULTTONEAREST ), &monitor ) &&
+			 window.left >= monitor.rcWork.left && window.top >= monitor.rcWork.top &&
+			 window.right <= monitor.rcWork.right && window.bottom <= monitor.rcWork.bottom )
+			return;
+	}
+
+	AdjustWindow( GetModeWidth(), GetModeHeight(), GetModeBPP(), IsWindowedMode(), IsBorderlessMode() );
+#endif
 }
 
 
@@ -1326,25 +1403,35 @@ void CVideoMode_Common::CenterEngineWindow( int width, int height)
 #else
     HWND hWndCenter = static_cast<HWND>(game->GetMainWindow());
 
-    // In windowed mode go through game->GetDesktopInfo because system metrics change
-    // when going fullscreen vs windowed.
-    // Use system metrics for fullscreen or when game didn't have a chance to initialize.
-    int cxScreen = 0, cyScreen = 0, refreshRate = 0;
+    // dimhotepus: Place the window on the monitor it is on, not on the primary
+    // one.  Fullscreen goes to the monitor origin (the shader API takes the
+    // display it is on for exclusive mode), borderless is centered on the whole
+    // monitor (covers it when of the same size, which allows fast flip
+    // presentation), windowed is centered in the work area.
+    RECT area{ 0, 0, GetSystemMetrics( SM_CXSCREEN ), GetSystemMetrics( SM_CYSCREEN ) };
 
-    if ( m_bBorderless || ( !( WS_EX_TOPMOST & ::GetWindowLong( hWndCenter, GWL_EXSTYLE ) ) && m_bWindowed ) ) //-V303 //-V2002
+    MONITORINFO monitor = {};
+    monitor.cbSize = sizeof( monitor );
+    const HMONITOR hMonitor = ::MonitorFromWindow( hWndCenter, MONITOR_DEFAULTTONEAREST );
+    if ( hMonitor && ::GetMonitorInfo( hMonitor, &monitor ) )
     {
-        game->GetDesktopInfo( cxScreen, cyScreen, refreshRate );
+        area = ( m_bWindowed && !m_bBorderless ) ? monitor.rcWork : monitor.rcMonitor;
     }
 
-    if (!cxScreen || !cyScreen)
-    {
-        cxScreen = GetSystemMetrics(SM_CXSCREEN);
-        cyScreen = GetSystemMetrics(SM_CYSCREEN);
-    }
+    const int areaWidth = area.right - area.left;
+    const int areaHeight = area.bottom - area.top;
 
     // Compute top-left corner offset
-    CenterX = std::max(0, (cxScreen - width) / 2);
-    CenterY = std::max(0, (cyScreen - height) / 2);
+    if ( m_bWindowed || m_bBorderless )
+    {
+        CenterX = area.left + std::max( 0, ( areaWidth - width ) / 2 );
+        CenterY = area.top + std::max( 0, ( areaHeight - height ) / 2 );
+    }
+    else
+    {
+        CenterX = area.left;
+        CenterY = area.top;
+    }
 
 	if ( m_bVROverride )
 	{
@@ -1906,6 +1993,7 @@ public:
 
     virtual bool        Init( );
     virtual void        Shutdown( void );
+    void                UpdateModeList() override;
     virtual void        SetGameWindow( void *hWnd );
     virtual bool        SetMode( int nWidth, int nHeight, bool bWindowed, bool bBorderless );
     virtual void        ReleaseVideo( void );
@@ -1916,13 +2004,6 @@ public:
 private:
     virtual void        ReleaseFullScreen( void );
     virtual void        ChangeDisplaySettingsToFullscreen( int nWidth, int nHeight, int nBPP );
-
-#ifdef WIN32
-	int m_nLastCDSWidth;
-	int m_nLastCDSHeight;
-	int m_nLastCDSBPP;
-	int m_nLastCDSFreq;
-#endif
 };
 
 static void VideoMode_AdjustForModeChange( void )
@@ -1936,12 +2017,6 @@ static void VideoMode_AdjustForModeChange( void )
 //-----------------------------------------------------------------------------
 CVideoMode_MaterialSystem::CVideoMode_MaterialSystem( )
 {
-#ifdef WIN32
-	m_nLastCDSWidth = 0;
-	m_nLastCDSHeight = 0;
-	m_nLastCDSBPP = 0;
-	m_nLastCDSFreq = 0;
-#endif
 }
 
 
@@ -1952,6 +2027,23 @@ bool CVideoMode_MaterialSystem::Init( )
 {
     m_bSetModeOnce = false;
     m_bPlayedStartupVideo = false;
+
+    UpdateModeList();
+
+    materials->AddModeChangeCallBack( &VideoMode_AdjustForModeChange );
+    SetInitialized( true );
+    return true;
+}
+
+
+//-----------------------------------------------------------------------------
+// Rebuilds the mode list.  The shader API lists the modes of the monitor the
+// game window is on (DirectX 11) or of its adapter (DirectX 9), and the
+// desktop refresh rate is that monitor's, so the list follows the window.
+//-----------------------------------------------------------------------------
+void CVideoMode_MaterialSystem::UpdateModeList()
+{
+    m_nNumModes = 0;
 
     // we only support 32-bit rendering.
     constexpr int bitsperpixel = 32;
@@ -2027,10 +2119,6 @@ bool CVideoMode_MaterialSystem::Init( )
     {
         std::sort( &m_rgModeList[0], &m_rgModeList[0] + m_nNumModes, VideoModeComparer{} );
     }
-
-    materials->AddModeChangeCallBack( &VideoMode_AdjustForModeChange );
-    SetInitialized( true );
-    return true;
 }
 
 
@@ -2190,22 +2278,10 @@ void CVideoMode_MaterialSystem::ReleaseFullScreen( void )
         return;
 
 #if !defined( USE_SDL )
-    // Hide the main window
-	if ( m_nLastCDSWidth != 0 )
-	{
-		const LONG nChangeResult = ChangeDisplaySettings( nullptr, 0 );
-		// dimhotepus: Reset display mode only if it is succeeded.
-		if ( nChangeResult != DISP_CHANGE_SUCCESSFUL )
-		{
-			Warning( "ChangeDisplaySettings to original display mode failed: %ld.\n", nChangeResult );
-			return;
-		}
-	}
+	// dimhotepus: The shader API leaves exclusive fullscreen and restores the
+	// desktop display mode (D3D9Ex / DXGI do on focus loss), the engine only
+	// hides the window.  See shaderdevicebase.h.
 	ShowWindow( (HWND)game->GetMainWindow(), SW_MINIMIZE );
-	m_nLastCDSWidth = 0;
-	m_nLastCDSHeight = 0;
-	m_nLastCDSBPP = 0;
-	m_nLastCDSFreq = 0;
 #endif
 }
 
@@ -2218,66 +2294,14 @@ void CVideoMode_MaterialSystem::ChangeDisplaySettingsToFullscreen( int nWidth, i
     if ( IsWindowedMode() || IsBorderlessMode() )
         return;
 
-#if defined( WIN32 ) && !defined( USE_SDL )
-	DEVMODE dm;
-    memset(&dm, 0, sizeof(dm));
-
-    dm.dmSize       = sizeof( dm );
-    dm.dmPelsWidth  = nWidth;
-    dm.dmPelsHeight = nHeight;
-    dm.dmFields     = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
-    dm.dmBitsPerPel = nBPP;
-
-    // FIXME: Fix direct reference of refresh rate from config record
-    int freq = g_pMaterialSystemConfig->m_VideoMode.m_RefreshRate;
-    if ( freq >= 60 )
-    {
-        dm.dmDisplayFrequency = freq;
-        dm.dmFields |= DM_DISPLAYFREQUENCY;
-    }
-
-#if defined(IS_WINDOWS_PC)
-	DEVMODE dmCurrent = {};
-    // dimhotepus: Should set dmSize to size per docs.
-    dmCurrent.dmSize = sizeof( dmCurrent );
-	if ( EnumDisplaySettings( materials->GetDisplayDeviceName(), ENUM_CURRENT_SETTINGS, &dmCurrent ) &&
-		 dmCurrent.dmBitsPerPel == dm.dmBitsPerPel &&
-		 dmCurrent.dmPelsWidth == dm.dmPelsWidth &&
-		 dmCurrent.dmPelsHeight == dm.dmPelsHeight &&
-		 ( (dm.dmFields & DM_DISPLAYFREQUENCY) == 0 || dmCurrent.dmDisplayFrequency == dm.dmDisplayFrequency ) )
-	{
-		return;
-	}
-#endif
-
-	if ( nWidth == m_nLastCDSWidth && nHeight == m_nLastCDSHeight && nBPP == m_nLastCDSBPP && freq == m_nLastCDSFreq )
-		return;
-
-	m_nLastCDSWidth = nWidth;
-	m_nLastCDSHeight = nHeight;
-	m_nLastCDSBPP = nBPP;
-	m_nLastCDSFreq = freq;
-
-    // dimhotepus: The result was ignored while the "last mode" cache above was already updated. After a failed
-    // change (e.g. alt-tab race, unsupported mode) the identical request was skipped forever and ReleaseFullScreen
-    // restored a desktop mode that was never changed. Forget the cached mode when it did not apply.
-    const LONG nChangeResult = ChangeDisplaySettingsEx( materials->GetDisplayDeviceName(), &dm, nullptr, CDS_FULLSCREEN, nullptr );
-    if ( nChangeResult != DISP_CHANGE_SUCCESSFUL )
-    {
-        Warning( "ChangeDisplaySettingsEx(%dx%d, %d bpp, %d Hz) failed: %ld.\n", nWidth, nHeight, nBPP, freq, nChangeResult );
-
-        m_nLastCDSWidth = 0;
-        m_nLastCDSHeight = 0;
-        m_nLastCDSBPP = 0;
-        m_nLastCDSFreq = 0;
-    }
-#elif defined( USE_SDL )
+#if defined( USE_SDL )
 	g_pLauncherMgr->SetWindowFullScreen( true, nWidth, nHeight );
 #else
-	if ( !HushAsserts() )
-	{
-		AssertMsg( false, "Impl me" );
-	}
+	// dimhotepus: Not called on Windows: the shader API owns the display
+	// mode, see AdjustWindow.
+	(void)nWidth;
+	(void)nHeight;
+	(void)nBPP;
 #endif
 }
 

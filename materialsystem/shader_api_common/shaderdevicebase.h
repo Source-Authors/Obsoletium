@@ -229,4 +229,35 @@ private:
 
 
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Video mode changes, the same for every shader API:
+//
+// One owner per part:
+//   * Display mode: the shader API only (exclusive fullscreen through D3D9Ex
+//     ResetEx / DXGI).  The engine doesn't call ChangeDisplaySettings on
+//     Windows: a second mode switch made the API save the wrong desktop mode.
+//   * Window style, size, position, z-order: the engine only (mode change
+//     callbacks, CVideoMode_MaterialSystem::AdjustForModeChange).
+//   * Swap chain / back buffer size: the shader API.
+//
+// Order of a mode change:
+//   1. Leave exclusive fullscreen when the new mode isn't exclusive.  The API
+//      restores the window it saved on entering, so this must come before the
+//      engine sizes the window.
+//   2. InvokeModeChangeCallbacks: the engine sizes and styles the window.
+//   3. Enter exclusive fullscreen or switch its display mode, size buffers,
+//      release / reacquire resources.
+//
+// Mode changes run on the main thread only: the callbacks touch the window,
+// VGUI and the HUD.
+//-----------------------------------------------------------------------------
+
+// mat_modechange_spew 1: one line per mode change step.
+bool IsModeChangeSpewEnabled();
+
+// Prints the window, its monitor and the shader API state for |step|.
+void SpewModeChangeStep( const char *api, const char *step, void *hwnd,
+						 bool bExclusiveFullscreen, unsigned nBackBufferWidth,
+						 unsigned nBackBufferHeight );
+
 #endif // SHADERDEVICEBASE_H

@@ -2693,13 +2693,31 @@ bool CShaderDeviceDx8::ResizeWindow( const ShaderDeviceInfo_t &info )
 	if ( info.m_bResizing )
 		return false;
 
-	NotifyDisplayModeChange();
+	AssertMsg( m_createDeviceThreadId == ThreadGetCurrentId(),
+		"IDirect3DDevice9Ex::ResetEx can be perfomed only on same thread which created device." );
+
+	SpewModeChangeStep( "dx9", "begin", m_hWnd, !m_PresentParameters.Windowed,
+		m_PresentParameters.BackBufferWidth, m_PresentParameters.BackBufferHeight );
+
+	// dimhotepus: Unified mode change order, see shaderdevicebase.h.  Leaving
+	// exclusive fullscreen, ResetEx restores the window D3D9 saved when entering
+	// it.  Done after the engine sized the window it left the client area
+	// bigger than the back buffer (black strips at the right and the bottom),
+	// so reset first and let the engine size the window last: after the
+	// resources are back (the callbacks reinit VGUI / the HUD, like for the
+	// other transitions where they run before the release).  The windowed back
+	// buffer has the mode size, not the window one, and nothing presents in
+	// between.
+	const bool bLeavingFullscreen = !m_PresentParameters.Windowed && info.m_bWindowed;
+	if ( !bLeavingFullscreen )
+	{
+		NotifyDisplayModeChange();
+		SpewModeChangeStep( "dx9", "window adjusted", m_hWnd, !m_PresentParameters.Windowed,
+			m_PresentParameters.BackBufferWidth, m_PresentParameters.BackBufferHeight );
+	}
 
 	ReleaseResources();
 	SetPresentParameters( m_hWnd, m_DisplayAdapter, info );
-
-	AssertMsg( m_createDeviceThreadId == ThreadGetCurrentId(),
-		"IDirect3DDevice9Ex::ResetEx can be perfomed only on same thread which created device." );
 
 	// dimhotepus: For fullscreen display mode we must initialize one. Should be nullptr when windowed.
 	// See https://learn.microsoft.com/en-us/windows/win32/api/d3d9/nf-d3d9-idirect3d9ex-createdeviceex
@@ -2707,16 +2725,32 @@ bool CShaderDeviceDx8::ResizeWindow( const ShaderDeviceInfo_t &info )
 	D3DDISPLAYMODEEX *pFullScreenDisplayMode = m_PresentParameters.Windowed ? nullptr : &fullScreenDisplayMode;
 
 	const HRESULT hr{ D3D9Device()->ResetEx( &m_PresentParameters, pFullScreenDisplayMode ) };
+
+	SpewModeChangeStep( "dx9", SUCCEEDED( hr ) ? "reset" : "reset failed", m_hWnd,
+		!m_PresentParameters.Windowed, m_PresentParameters.BackBufferWidth,
+		m_PresentParameters.BackBufferHeight );
+
 	if ( SUCCEEDED( hr ) )
 	{
 		ReacquireResourcesInternal( true, true, "ResizeWindow" );
-		return true;
+	}
+	else
+	{
+		// May fail, perfectly valid.
+		DMsg( "render", 0, "IDirect3DDevice9Ex::ResetEx failed w/e %s. Continue GPU resetting...\n",
+				s1::win::com::com_error_category().message(hr).c_str() );
 	}
 
-	// May fail, perfectly valid.
-	DMsg( "render", 0, "IDirect3DDevice9Ex::ResetEx failed w/e %s. Continue GPU resetting...\n",
-			s1::win::com::com_error_category().message(hr).c_str() );
-	return false;
+	if ( bLeavingFullscreen )
+	{
+		// dimhotepus: Windowed now (or the device is lost and recovers windowed): the
+		// engine sizes and styles the window last.
+		NotifyDisplayModeChange();
+		SpewModeChangeStep( "dx9", "window adjusted", m_hWnd, !m_PresentParameters.Windowed,
+			m_PresentParameters.BackBufferWidth, m_PresentParameters.BackBufferHeight );
+	}
+
+	return SUCCEEDED( hr );
 }
 
 
@@ -3120,8 +3154,11 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 		}
 	}
 
-	// Do mode change if we have a video mode change.
-	if ( m_bPendingVideoModeChange && !IsDeactivated() )
+	// Do mode change if we have a video mode change.  dimhotepus: Main thread only: the
+	// mode change callbacks size the window and touch VGUI / the HUD, and
+	// ResetEx must run on the device thread.  The material system forces single
+	// threaded rendering after a mode change, so a main thread Present follows.
+	if ( m_bPendingVideoModeChange && !IsDeactivated() && ThreadInMainThread() )
 	{
 		const ShaderDisplayMode_t &newMode = m_PendingVideoModeChangeConfig.m_DisplayMode;
 		DevMsg

@@ -47,6 +47,8 @@ constexpr uint32_t kNameSampleIndex{10};
 // Opcodes.
 constexpr uint32_t kOpCustomData{0x35};
 constexpr uint32_t kOpDclResource{0x58};
+constexpr uint32_t kOpDclConstantBuffer{0x59};
+constexpr uint32_t kOpDclSampler{0x5a};
 constexpr uint32_t kOpDclIndexRange{0x5b};
 constexpr uint32_t kOpDclInput{0x5f};
 constexpr uint32_t kOpDclInputPsSiv{0x64};
@@ -1475,9 +1477,9 @@ LinkResult FixLegacySystemValues(const void *byte_code, size_t byte_code_size,
   return LinkResult::kRewritten;
 }
 
-bool ReadResourceDimensions(const void *byte_code, size_t byte_code_size,
-                            uint8_t *dimensions, size_t count) {
-  std::fill(dimensions, dimensions + count, static_cast<uint8_t>(0));
+bool ReadShaderBindings(const void *byte_code, size_t byte_code_size,
+                        ShaderBindings &bindings) {
+  bindings = ShaderBindings{};
 
   std::vector<Chunk> chunks;
   if (!ReadChunks(byte_code, byte_code_size, chunks)) return false;
@@ -1489,7 +1491,22 @@ bool ReadResourceDimensions(const void *byte_code, size_t byte_code_size,
   const auto token = [&](size_t i) { return ReadU32(program_chunk->m_Data + 4 * i); };
   const size_t program_size{std::min<size_t>(token(1), size)};
 
+  constexpr uint32_t kOperandSampler{6};
   constexpr uint32_t kOperandResource{7};
+  constexpr uint32_t kOperandConstantBuffer{8};
+  constexpr uint32_t kSamplerModeComparison{1};
+
+  // Operand with |dimension| immediate 32 bit indices (SM4 / SM5.0 register
+  // operands, no SM5.1 register spaces)?
+  const auto is_register = [&](uint32_t operand, uint32_t type,
+                               uint32_t dimension) {
+    if (((operand >> 12) & 0xff) != type || ((operand >> 20) & 3) != dimension ||
+        (operand >> 31))
+      return false;
+    for (uint32_t i{0}; i < dimension; ++i)
+      if (((operand >> (22 + 3 * i)) & 7) != kIndexImm32) return false;
+    return true;
+  };
 
   for (size_t at{2}; at < program_size;) {
     const uint32_t opcode_token{token(at)};
@@ -1499,23 +1516,53 @@ bool ReadResourceDimensions(const void *byte_code, size_t byte_code_size,
                               : (opcode_token >> 24) & 0x7f};
     if (!length || length > program_size - at) return false;
 
-    // Declarations come first.
-    if (opcode != kOpCustomData && !IsDeclaration(opcode)) break;
+    // Declarations come first, but scan the whole program: a declaration this
+    // reader doesn't know (IsDeclaration) must not hide the ones after it.  A
+    // missed dcl_constantbuffer would leave the shader without constants.
 
-    // dcl_resource t#, dimension in the opcode token.
-    if (opcode == kOpDclResource && length >= 3) {
-      const uint32_t operand{token(at + 1)};
-      if (((operand >> 12) & 0xff) == kOperandResource &&
-          ((operand >> 20) & 3) == 1 && ((operand >> 22) & 7) == kIndexImm32) {
-        const uint32_t reg{token(at + 2)};
-        if (reg < count)
-          dimensions[reg] = static_cast<uint8_t>((opcode_token >> 11) & 0x1f);
+    // Extended opcode tokens shift the operands.
+    const bool extended{(opcode_token >> 31) != 0};
+
+    if (!extended && opcode == kOpDclResource && length >= 3 &&
+        is_register(token(at + 1), kOperandResource, 1)) {
+      // dcl_resource t#, dimension in the opcode token.
+      const uint32_t reg{token(at + 2)};
+      if (reg < kMaxBindingResources)
+        bindings.m_ResourceDimensions[reg] =
+            static_cast<uint8_t>((opcode_token >> 11) & 0x1f);
+    } else if (!extended && opcode == kOpDclSampler && length >= 3 &&
+               is_register(token(at + 1), kOperandSampler, 1)) {
+      // dcl_sampler s#, mode in the opcode token.
+      const uint32_t reg{token(at + 2)};
+      if (reg < 16) {
+        const auto bit = static_cast<uint16_t>(1u << reg);
+        bindings.m_Samplers |= bit;
+        if (((opcode_token >> 11) & 0xf) == kSamplerModeComparison)
+          bindings.m_ComparisonSamplers |= bit;
       }
+    } else if (!extended && opcode == kOpDclConstantBuffer && length >= 4 &&
+               is_register(token(at + 1), kOperandConstantBuffer, 2)) {
+      // dcl_constantbuffer cb#[size].
+      const uint32_t reg{token(at + 2)};
+      if (reg < kMaxBindingConstantBuffers)
+        bindings.m_ConstantBufferRegisters[reg] = token(at + 3);
     }
 
     at += length;
   }
 
+  return true;
+}
+
+bool ReadResourceDimensions(const void *byte_code, size_t byte_code_size,
+                            uint8_t *dimensions, size_t count) {
+  std::fill(dimensions, dimensions + count, static_cast<uint8_t>(0));
+
+  ShaderBindings bindings;
+  if (!ReadShaderBindings(byte_code, byte_code_size, bindings)) return false;
+
+  std::copy_n(bindings.m_ResourceDimensions,
+              std::min(count, kMaxBindingResources), dimensions);
   return true;
 }
 

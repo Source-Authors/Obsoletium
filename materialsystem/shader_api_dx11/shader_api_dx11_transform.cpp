@@ -101,7 +101,7 @@ void CShaderAPIDx11::SetVertexShaderConstant(int var, float const *pVec,
 
   memcpy(&m_DynamicState.m_pVectorVertexShaderConstant[var], pVec,
          numVecs * 4 * sizeof(float));
-  m_bConstantsDirty[kConstantBlockVSFloat] = true;
+  MarkConstantsDirty(kConstantBlockVSFloat, var, numVecs);
 }
 
 void CShaderAPIDx11::SetPixelShaderConstant(int var, float const *pVec,
@@ -128,7 +128,7 @@ void CShaderAPIDx11::SetPixelShaderConstant(int var, float const *pVec,
 
   memcpy(&m_DynamicState.m_pVectorPixelShaderConstant[var], pVec,
          numVecs * 4 * sizeof(float));
-  m_bConstantsDirty[kConstantBlockPSFloat] = true;
+  MarkConstantsDirty(kConstantBlockPSFloat, var, numVecs);
 }
 
 void CShaderAPIDx11::SetBooleanVertexShaderConstant(int var, BOOL const *pVec,
@@ -145,7 +145,9 @@ void CShaderAPIDx11::SetBooleanVertexShaderConstant(int var, BOOL const *pVec,
 
   memcpy(&m_DynamicState.m_pBooleanVertexShaderConstant[var], pVec,
          numBools * sizeof(BOOL));
-  m_bConstantsDirty[kConstantBlockVSIntBool] = true;
+  // Bools follow the 16 int4 registers.
+  MarkConstantsDirty(kConstantBlockVSIntBool, kMaxBoolIntConstants + var,
+                     numBools);
 }
 
 void CShaderAPIDx11::SetIntegerVertexShaderConstant(int var, int const *pVec,
@@ -163,29 +165,44 @@ void CShaderAPIDx11::SetIntegerVertexShaderConstant(int var, int const *pVec,
 
   memcpy(&m_DynamicState.m_pIntegerVertexShaderConstant[var], pVec,
          numIntVecs * sizeof(IntVector4D));
-  m_bConstantsDirty[kConstantBlockVSIntBool] = true;
+  MarkConstantsDirty(kConstantBlockVSIntBool, var, numIntVecs);
 }
 
-// Pixel shader bool / int registers are not used by stdshaders SM5 (no
-// constant buffer for them).  Values are kept for completeness.
+// Pixel shader int / bool registers: constant buffer b1 of the pixel shader,
+// same layout as the vertex shader one (D3D9_INT_BOOL_CONSTANTS).
 void CShaderAPIDx11::SetBooleanPixelShaderConstant(int var, BOOL const *pVec,
-                                                   int numBools, bool) {
+                                                   int numBools, bool bForce) {
   Assert(pVec);
   Assert(var >= 0 && var + numBools <= kMaxBoolIntConstants);
   if (var < 0 || var + numBools > kMaxBoolIntConstants) return;
 
+  if (!bForce &&
+      memcmp(pVec, &m_DynamicState.m_pBooleanPixelShaderConstant[var],
+             numBools * sizeof(BOOL)) == 0) {
+    return;
+  }
+
   memcpy(&m_DynamicState.m_pBooleanPixelShaderConstant[var], pVec,
          numBools * sizeof(BOOL));
+  MarkConstantsDirty(kConstantBlockPSIntBool, kMaxBoolIntConstants + var,
+                     numBools);
 }
 
 void CShaderAPIDx11::SetIntegerPixelShaderConstant(int var, int const *pVec,
-                                                   int numIntVecs, bool) {
+                                                   int numIntVecs, bool bForce) {
   Assert(pVec);
   Assert(var >= 0 && var + numIntVecs <= kMaxBoolIntConstants);
   if (var < 0 || var + numIntVecs > kMaxBoolIntConstants) return;
 
+  if (!bForce &&
+      memcmp(pVec, &m_DynamicState.m_pIntegerPixelShaderConstant[var],
+             numIntVecs * sizeof(IntVector4D)) == 0) {
+    return;
+  }
+
   memcpy(&m_DynamicState.m_pIntegerPixelShaderConstant[var], pVec,
          numIntVecs * sizeof(IntVector4D));
+  MarkConstantsDirty(kConstantBlockPSIntBool, var, numIntVecs);
 }
 
 void CShaderAPIDx11::SetFlexWeights(int nFirstWeight, int nCount,

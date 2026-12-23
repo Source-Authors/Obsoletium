@@ -47,6 +47,11 @@ public:
 	// Returns the fullscreen modes for the adapter the game was started on
 	virtual int				GetModeCount( void ) = 0;
 	virtual struct vmode_s	*GetMode( int num ) = 0;
+	// Rebuilds the mode list for the monitor the game window is on now.
+	virtual void			UpdateModeList() = 0;
+	// The desktop display mode changed (WM_DISPLAYCHANGE), called from the
+	// frame loop.
+	virtual void			OnDesktopChanged() = 0;
 
 	// Purpose: This is called in response to a WM_MOVE message
 	// or whatever the equivalent that would be under linux

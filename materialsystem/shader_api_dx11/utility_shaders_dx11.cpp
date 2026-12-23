@@ -215,6 +215,10 @@ void CUtilityShadersDx11::UpdateConstants(ID3D11DeviceContext *context,
   context->UpdateSubresource(m_constants, 0, nullptr, &c, 0, 0);
 }
 
+// NOTE: Never pass &m_constants (or &any com_ptr) to *Set* calls: _com_ptr_t
+// operator& releases the held interface first (it is meant for out
+// parameters), which destroyed the constant buffer.  Bind raw pointers.
+
 void CUtilityShadersDx11::ClearRect(ID3D11DeviceContext *context,
                                     ID3D11RenderTargetView *rtv,
                                     ID3D11DepthStencilView *dsv,
@@ -223,7 +227,7 @@ void CUtilityShadersDx11::ClearRect(ID3D11DeviceContext *context,
                                     const float color[4], bool bClearDepth,
                                     float depth, bool bClearStencil,
                                     UINT8 stencil) {
-  if (!m_vertex_shader) return;
+  if (!m_vertex_shader || !m_constants) return;
   if (rect.right <= rect.left || rect.bottom <= rect.top) return;
   if (!dsv) bClearDepth = bClearStencil = false;
   if (!rtv) bClearColor = false;
@@ -244,10 +248,16 @@ void CUtilityShadersDx11::ClearRect(ID3D11DeviceContext *context,
   context->OMSetRenderTargets(rtv ? 1 : 0, &rtv, dsv);
   context->IASetInputLayout(nullptr);
   context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+  ID3D11Buffer *constants{m_constants.GetInterfacePtr()};
   context->VSSetShader(m_vertex_shader, nullptr, 0);
-  context->VSSetConstantBuffers(0, 1, &m_constants);
-  context->PSSetShader(m_clear_pixel_shader, nullptr, 0);
-  context->PSSetConstantBuffers(0, 1, &m_constants);
+  context->VSSetConstantBuffers(0, 1, &constants);
+  // Depth comes from the vertex shader: depth / stencil only clears need no
+  // pixel shader (one writing SV_Target without a bound render target makes
+  // the debug layer warn).
+  context->PSSetShader(bClearColor ? m_clear_pixel_shader.GetInterfacePtr()
+                                   : nullptr,
+                       nullptr, 0);
+  context->PSSetConstantBuffers(0, 1, &constants);
   context->RSSetState(m_rasterizer);
   context->RSSetViewports(1, &viewport);
   context->OMSetBlendState(m_blend[bClearColor ? 1 : 0], nullptr, 0xFFFFFFFF);
@@ -262,7 +272,7 @@ void CUtilityShadersDx11::Blit(ID3D11DeviceContext *context,
                                ID3D11RenderTargetView *dst, UINT dstWidth,
                                UINT dstHeight, const D3D11_RECT &dstRect,
                                bool bLinear) {
-  if (!m_vertex_shader || !src || !dst) return;
+  if (!m_vertex_shader || !m_constants || !src || !dst) return;
 
   Constants c{};
   RectToNdc(dstRect, dstWidth, dstHeight, c.position);
@@ -284,10 +294,11 @@ void CUtilityShadersDx11::Blit(ID3D11DeviceContext *context,
 
   context->IASetInputLayout(nullptr);
   context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+  ID3D11Buffer *constants{m_constants.GetInterfacePtr()};
   context->VSSetShader(m_vertex_shader, nullptr, 0);
-  context->VSSetConstantBuffers(0, 1, &m_constants);
+  context->VSSetConstantBuffers(0, 1, &constants);
   context->PSSetShader(m_blit_pixel_shader, nullptr, 0);
-  context->PSSetConstantBuffers(0, 1, &m_constants);
+  context->PSSetConstantBuffers(0, 1, &constants);
   context->PSSetShaderResources(0, 1, &src);
   ID3D11SamplerState *sampler =
       bLinear ? m_linear_sampler.GetInterfacePtr() : m_point_sampler.GetInterfacePtr();

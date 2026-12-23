@@ -12,6 +12,7 @@
 
 #define NOMINMAX
 #include <string_view>
+#include <vector>
 #include <d3d11_4.h>
 #include <d3d11shader.h>
 #include <dxgi1_6.h>
@@ -73,6 +74,14 @@ class CShaderDeviceMgrDx11 final : public CShaderDeviceMgrBase {
   // Used to enumerate adapters, attach to windows
   win::com::com_ptr<IDXGIFactory6> m_dxgi_factory;
 
+  // Display modes of the output GetModeCount listed last: the engine asks
+  // GetModeCount, then GetModeInfo for each mode, every time the video options
+  // open (the list follows the window's monitor).  Without the cache every
+  // GetModeInfo enumerated outputs and the whole mode list again.
+  void CacheModes(unsigned adapter_no) const;
+  mutable std::vector<DXGI_MODE_DESC1> m_cached_modes;
+  mutable unsigned m_cached_modes_adapter{UINT_MAX};
+
   bool m_use_dx_level_from_command_line : 1;
 
   friend class CShaderDeviceDx11;
@@ -98,6 +107,8 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   // Methods of IShaderDevice
   bool IsUsingGraphics() const override;
   unsigned GetCurrentAdapter() const override;
+  // Window the swap chain presents to, nullptr before the device exists.
+  [[nodiscard]] void *GetDeviceWindow() const { return m_hWnd; }
   ImageFormat GetBackBufferFormat() const override;
   void GetBackBufferDimensions(int &width, int &height) const override;
   void SpewDriverInfo() const override;
@@ -306,6 +317,17 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
                                      DXGI_FORMAT format);
   [[nodiscard]] bool CreateSwapChainViews();
   [[nodiscard]] bool ApplyFullscreenState();
+  // Sets maximum frame latency: on the swap chain when it has a frame latency
+  // waitable object, else on the device.
+  [[nodiscard]] bool ApplyFrameLatency(UINT frame_latency);
+  // Resizes swap chain buffers when they differ from GetSwapChainSize: the
+  // mode size in fullscreen, the client size in windowed mode.
+  void EnsureSwapChainSize();
+  // mat_modechange_spew line for a mode change step.
+  void SpewModeChange(const char *step) const;
+  // Exclusive fullscreen failed for good: the window covers its monitor, the
+  // mode sized buffers are stretched to it.
+  void CoverMonitorWithWindow();
   void GetSwapChainSize(unsigned &width, unsigned &height) const;
 
   // Scene targets (engine back buffer).
@@ -355,6 +377,18 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   // Swap chain.
   HANDLE m_frame_latency_waitable;
   UINT m_frame_latency;
+  // False after a failure to enter exclusive fullscreen that retrying won't
+  // fix (BeginFrame retries only transient ones).  Reset per mode change.
+  bool m_is_fullscreen_retry_allowed{true};
+  // Display mode last given to DXGI with ResizeTarget in exclusive
+  // fullscreen, 0 when not exclusive.
+  UINT m_fullscreen_target_width{0};
+  UINT m_fullscreen_target_height{0};
+  DXGI_RATIONAL m_fullscreen_target_refresh{0, 0};
+  // Buffer size EnsureSwapChainSize failed to resize to, not retried every
+  // frame (0 none).
+  UINT m_failed_resize_width{0};
+  UINT m_failed_resize_height{0};
   UINT m_swap_chain_flags;
   DXGI_FORMAT m_swap_chain_format;
   DXGI_COLOR_SPACE_TYPE m_swap_chain_color_space;

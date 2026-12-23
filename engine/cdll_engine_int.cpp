@@ -1347,6 +1347,8 @@ bool CEngineClient::IsHLTV( void )
 
 void CEngineClient::GetVideoModes( int &nCount, vmode_s *&pModes )
 {
+	// dimhotepus: Modes of the monitor the window is on now.
+	videomode->UpdateModeList();
 	nCount = videomode->GetModeCount();
 	pModes = videomode->GetMode( 0 );
 }

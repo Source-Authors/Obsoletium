@@ -1445,7 +1445,9 @@ void CShaderAPIDx11::CommitRenderTargets(const ShadowState_t &shadow) {
 //-----------------------------------------------------------------------------
 namespace {
 
-D3D11_SAMPLER_DESC BuildSamplerDesc(const Texture_t &tex, int nAnisotropy) {
+// |comparison|: the shader samples with SampleCmp (shadow depth textures).
+D3D11_SAMPLER_DESC BuildSamplerDesc(const Texture_t &tex, int nAnisotropy,
+                                    bool comparison) {
   static MaterialSystem_Config_t &config = ShaderUtil()->GetConfig();
 
   D3DTEXTUREFILTERTYPE minFilter = tex.m_MinFilter;
@@ -1462,11 +1464,9 @@ D3D11_SAMPLER_DESC BuildSamplerDesc(const Texture_t &tex, int nAnisotropy) {
     mipFilter = D3DTEXF_POINT;
   }
 
-  // Depth textures are only sampled for shadows: D3D9 drivers compared them
-  // with the projected depth and filtered the results (NVIDIA hardware PCF).
-  // Shaders use SampleCmp on them, see SHADOW_DEPTH_COMPARE.
-  const bool comparison =
-      (tex.m_Flags & Texture_t::IS_DEPTH_STENCIL_TEXTURE) != 0;
+  // Shadow depth textures: D3D9 drivers compared them with the projected
+  // depth and filtered the results (NVIDIA hardware PCF).  Shaders use
+  // SampleCmp on them, see SHADOW_DEPTH_COMPARE.
   if (comparison) {
     minFilter = magFilter = D3DTEXF_LINEAR;
     mipFilter = D3DTEXF_NONE;
@@ -1500,6 +1500,22 @@ D3D11_SAMPLER_DESC BuildSamplerDesc(const Texture_t &tex, int nAnisotropy) {
   return desc;
 }
 
+// Sampler for a declared sampler without a texture to take its state from:
+// D3D11 wants the declared mode (comparison or not) bound.
+D3D11_SAMPLER_DESC BuildDefaultSamplerDesc(bool comparison) {
+  D3D11_SAMPLER_DESC desc;
+  memset(&desc, 0, sizeof(desc));
+  desc.Filter = comparison ? D3D11_FILTER_COMPARISON_MIN_MAG_LINEAR_MIP_POINT
+                           : D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+  desc.AddressU = desc.AddressV = desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+  desc.MaxAnisotropy = 1;
+  desc.ComparisonFunc =
+      comparison ? D3D11_COMPARISON_LESS_EQUAL : D3D11_COMPARISON_NEVER;
+  desc.MinLOD = 0.0f;
+  desc.MaxLOD = D3D11_FLOAT32_MAX;
+  return desc;
+}
+
 // Vertex texture samplers use the D3D9 vertex sampler state (point / clamp
 // by default), not the texture filtering: vertex textures are often float
 // formats.
@@ -1528,13 +1544,18 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
   ID3D11SamplerState *samplers[MAX_SAMPLERS];
   UINT first_srv = MAX_SAMPLERS, last_srv = 0;
   UINT first_sampler = MAX_SAMPLERS, last_sampler = 0;
+  uint16 comparison_samplers = 0;
 
   for (UINT i = 0; i < MAX_SAMPLERS; ++i) {
+    const auto bit = static_cast<uint16>(1u << i);
     srvs[i] = nullptr;
     // Keep the bound sampler for unused slots (fewer state changes).
     samplers[i] = m_Bound.m_pPSSamplers[i] == kUnknownBinding<ID3D11SamplerState>()
                       ? nullptr
                       : m_Bound.m_pPSSamplers[i];
+    bool sampler_comparison =
+        samplers[i] != nullptr && (m_PSComparisonSamplers & bit) != 0;
+    bool sampler_from_texture = false;
 
     const SamplerState_t &state = m_DynamicState.m_SamplerState[i];
     const ShaderAPITextureHandle_t h = state.m_BoundTexture;
@@ -1561,7 +1582,7 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
       // D3D9 samples a texture of another type than the shader declares
       // (undefined result), D3D11 fails the draw.  Leave the slot unbound
       // (reads 0) and report it once.
-      const unsigned char declared = m_PSResourceDimensions[i];
+      const unsigned char declared = m_PSBindings.m_ResourceDimensions[i];
       if (srvs[i] && declared && declared != tex.ResourceDimension()) {
         const uint64 key = (static_cast<uint64>(h) << 16) |
                            (static_cast<uint64>(i) << 8) | declared;
@@ -1583,11 +1604,48 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
         srvs[i] = nullptr;
       }
 
+      // SampleCmp where the shader declares a comparison sampler.  Without
+      // known declarations, depth textures are taken as shadow maps (the
+      // only depth textures D3D9 shaders sampled).
+      const bool is_depth = (tex.m_Flags & Texture_t::IS_DEPTH_STENCIL_TEXTURE) != 0;
+      const bool comparison =
+          m_bPSBindingsKnown ? (m_PSBindings.m_ComparisonSamplers & bit) != 0
+                             : is_depth;
+      if (srvs[i] && comparison && !is_depth) {
+        // SampleCmp of a color texture (no shadow depth texture bound) is
+        // undefined in D3D11, D3D9 hardware PCF returned the texture color.
+        // Unbound, SampleCmp returns 0 (in shadow).  Report it once.
+        const uint64 key = (static_cast<uint64>(h) << 16) |
+                           (static_cast<uint64>(i) << 8) | 0xFFu;
+        if (m_ReportedDimensionMismatches.insert(key).second) {
+          DevWarning("Texture '%s' is not a depth texture, but the pixel "
+                     "shader compares depth with it (s%u).  Not bound.\n",
+                     tex.m_DebugName.String(), i);
+        }
+        srvs[i] = nullptr;
+      }
+
       if (srvs[i]) {
         samplers[i] = m_StateCache.GetSamplerState(
-            BuildSamplerDesc(tex, state.m_nAnisotropicLevel));
+            BuildSamplerDesc(tex, state.m_nAnisotropicLevel, comparison));
+        sampler_comparison = comparison;
+        sampler_from_texture = true;
       }
     }
+
+    // A declared sampler without a texture still needs a sampler of the
+    // declared mode (a null sampler is a non comparison one).
+    if (!sampler_from_texture && m_bPSBindingsKnown &&
+        (m_PSBindings.m_Samplers & bit)) {
+      const bool want = (m_PSBindings.m_ComparisonSamplers & bit) != 0;
+      if (sampler_comparison != want) {
+        samplers[i] = want ? m_StateCache.GetSamplerState(
+                                 BuildDefaultSamplerDesc(true))
+                           : nullptr;
+        sampler_comparison = want && samplers[i] != nullptr;
+      }
+    }
+    if (sampler_comparison) comparison_samplers |= bit;
 
     if (srvs[i] != m_Bound.m_pPSResources[i]) {
       first_srv = min(first_srv, i);
@@ -1610,6 +1668,7 @@ void CShaderAPIDx11::CommitTextures(const ShadowState_t &shadow) {
     for (UINT i = first_sampler; i <= last_sampler; ++i)
       m_Bound.m_pPSSamplers[i] = samplers[i];
   }
+  m_PSComparisonSamplers = comparison_samplers;
 
   // Vertex textures (SM3 vertex texture fetch).
   for (UINT i = 0; i < SHADER_VERTEXTEXTURE_COUNT; ++i) {
@@ -2262,24 +2321,75 @@ bool CShaderAPIDx11::ReadRenderTargetPixels(const RECT &srcRect,
   RenderTargetInfo_t rt;
   if (!GetRenderTargetInfo(0, rt) || !rt.m_pResource) return false;
 
-  ID3D11Resource *src = rt.m_pResource;
-  if (rt.m_nSamples > 1) {
-    UINT w, h;
-    if (!GetResolvedBackBufferSRV(w, h)) return false;
-    src = m_pBackBufferCopy;
-  }
-
   const RECT r = ToRECT(nullptr, rt.m_nWidth, rt.m_nHeight);
   RECT s = srcRect;
   s.left = clamp(s.left, r.left, r.right);
   s.right = clamp(s.right, r.left, r.right);
   s.top = clamp(s.top, r.top, r.bottom);
   s.bottom = clamp(s.bottom, r.top, r.bottom);
-  const UINT w = s.right - s.left, h = s.bottom - s.top;
-  if (!w || !h) return false;
+  UINT w = s.right - s.left, h = s.bottom - s.top;
+  if (!w || !h || dstWidth <= 0 || dstHeight <= 0) return false;
 
   auto device = g_pShaderDeviceDx11->Device();
   auto context = g_pShaderDeviceDx11->Context();
+
+  ID3D11Resource *src = rt.m_pResource;
+  win::com::com_ptr<ID3D11Texture2D> scaled;
+  // Requested sizes decide: a rectangle partially outside the target is
+  // cropped, not stretched.
+  if (srcRect.right - srcRect.left != dstWidth ||
+      srcRect.bottom - srcRect.top != dstHeight) {
+    // Scaled read back (save game thumbnails): D3D9 StretchRects the source
+    // rectangle to the destination size with linear filtering first.
+    D3D11_TEXTURE2D_DESC desc = {};
+    desc.Width = static_cast<UINT>(dstWidth);
+    desc.Height = static_cast<UINT>(dstHeight);
+    desc.MipLevels = 1;
+    desc.ArraySize = 1;
+    desc.Format = rt.m_Format;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET;
+
+    HRESULT hr{device->CreateTexture2D(&desc, nullptr, &scaled)};
+    win::com::com_ptr<ID3D11RenderTargetView> scaled_rtv;
+    if (SUCCEEDED(hr)) {
+      hr = device->CreateRenderTargetView(scaled, nullptr, &scaled_rtv);
+    }
+    if (FAILED(hr)) {
+      Warning("ReadPixels: unable to create %dx%d scaling target w/e %s.\n",
+              dstWidth, dstHeight,
+              win::com::com_error_category().message(hr).c_str());
+      return false;
+    }
+
+    // The back buffer scene target has no view to sample, StretchRect copies
+    // it (and resolves it when multisampled) first.
+    ID3D11ShaderResourceView *src_srv = nullptr;
+    if (!rt.m_bBackBuffer) {
+      src_srv = GetTexture(m_hRenderTargets[0]).GetSRV(false);
+      if (!src_srv) {
+        // Nothing to sample: the scaling target would stay uninitialized.
+        Warning("ReadPixels: render target can't be scaled (no shader "
+                "resource view).\n");
+        return false;
+      }
+    }
+
+    const RECT dst{0, 0, dstWidth, dstHeight};
+    StretchRect(rt.m_pResource, 0, src_srv, rt.m_nWidth, rt.m_nHeight,
+                rt.m_nSamples, rt.m_Format, s, scaled, 0, scaled_rtv,
+                desc.Width, desc.Height, rt.m_Format, dst, true);
+
+    src = scaled;
+    s = dst;
+    w = desc.Width;
+    h = desc.Height;
+  } else if (rt.m_nSamples > 1) {
+    UINT resolved_w, resolved_h;
+    if (!GetResolvedBackBufferSRV(resolved_w, resolved_h)) return false;
+    src = m_pBackBufferCopy;
+  }
 
   D3D11_TEXTURE2D_DESC desc = {};
   desc.Width = w;
@@ -2344,12 +2454,6 @@ void CShaderAPIDx11::ReadPixels(Rect_t *pSrcRect, Rect_t *pDstRect,
 
   const int dstWidth = pDstRect ? pDstRect->width : src.right - src.left;
   const int dstHeight = pDstRect ? pDstRect->height : src.bottom - src.top;
-  if (pDstRect && (pDstRect->width != src.right - src.left ||
-                   pDstRect->height != src.bottom - src.top)) {
-    // Scaled read backs are rare (tools only): copy the top left part.
-    DevWarning("ReadPixels: scaled read back not supported, cropping.\n");
-  }
-
   ReadRenderTargetPixels(src, pData, dstFormat, nDstStride, dstWidth, dstHeight);
 }
 

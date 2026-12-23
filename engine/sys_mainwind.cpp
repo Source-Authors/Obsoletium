@@ -108,6 +108,7 @@ enum GameInputEventType_t
 	IE_Close = IE_FirstAppEvent,
 	IE_WindowMove,
 	IE_AppActivated,
+	IE_DisplayChange,
 };
 
 #if defined(WIN32) && !defined(USE_SDL)
@@ -241,6 +242,7 @@ public:
 public:
 	void	HandleMsg_WindowMove( const InputEvent_t &event );
 	void	HandleMsg_ActivateApp( const InputEvent_t &event );
+	void	HandleMsg_DisplayChange( const InputEvent_t &event );
 	void	HandleMsg_Close( const InputEvent_t &event );
 
 	// Call the appropriate HandleMsg_ function.
@@ -338,6 +340,7 @@ struct GameMessageHandler_t
 GameMessageHandler_t g_GameMessageHandlers[] = 
 {
 	{ IE_AppActivated,			&CGame::HandleMsg_ActivateApp },
+	{ IE_DisplayChange,			&CGame::HandleMsg_DisplayChange },
 	{ IE_WindowMove,			&CGame::HandleMsg_WindowMove },
 	{ IE_Close,					&CGame::HandleMsg_Close },
 	{ IE_Quit,					&CGame::HandleMsg_Close },
@@ -411,6 +414,18 @@ void CGame::HandleMsg_WindowMove( const InputEvent_t &event )
 void CGame::HandleMsg_ActivateApp( const InputEvent_t &event )
 {
 	AppActivate( event.m_nData ? true : false );
+}
+
+void CGame::HandleMsg_DisplayChange( const InputEvent_t & )
+{
+#ifndef SWDS
+	// dimhotepus: In the frame loop, not in the window proc: the message also
+	// comes in the middle of exclusive fullscreen switches.
+	if ( videomode )
+	{
+		videomode->OnDesktopChanged();
+	}
+#endif
 }
 
 void CGame::HandleMsg_Close( const InputEvent_t &event )
@@ -986,6 +1001,11 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		{
 			UpdateDesktopInformation( wParam, lParam );
 		}
+
+		// dimhotepus: Windowed / borderless windows follow the new desktop,
+		// see IVideoMode::OnDesktopChanged.
+		event.m_nType = IE_DisplayChange;
+		g_pInputSystem->PostUserEvent( event );
 		break;
 
 	case WM_SETTINGCHANGE:
@@ -1146,21 +1166,19 @@ bool CGame::CreateGameWindow()
 		return false;
 	}
 
-	// Note, it's hidden
-	DWORD style = WS_POPUP | WS_CLIPSIBLINGS;
-	
-	// Give it a frame if we want a border
-	if ( videomode->IsWindowedMode() )
+	// Note, it's hidden.  dimhotepus: A normal overlapped window with a frame
+	// (no resizing frame, no max box) when windowed with a border, a popup
+	// window without a frame for borderless and fullscreen.  AdjustWindow
+	// applies the same styles on mode changes.
+	DWORD style = WS_CLIPSIBLINGS;
+	if ( videomode->IsWindowedMode() && !videomode->IsBorderlessMode() )
 	{
-		if ( !videomode->IsBorderlessMode() )
-		{
-			style |= WS_OVERLAPPEDWINDOW;
-			style &= ~WS_THICKFRAME;
-		}
+		style |= WS_OVERLAPPEDWINDOW & ~( WS_THICKFRAME | WS_MAXIMIZEBOX );
 	}
-
-	// Never a max box
-	style &= ~WS_MAXIMIZEBOX;
+	else
+	{
+		style |= WS_POPUP;
+	}
 	
 	const unsigned system_dpi{::GetDpiForSystem()};
 
@@ -1769,6 +1787,31 @@ void CGame::GetDesktopInfo( int &width, int &height, int &refreshrate )
 		}
 	}
 #else
+	// dimhotepus: The desktop of the monitor the window is on (the primary one
+	// before the window exists), queried every time: the window can move to
+	// another monitor and the desktop mode can change.  The registry mode is the
+	// desktop one: in exclusive fullscreen the current mode is the game's.
+	{
+		const HMONITOR hMonitor = m_hWindow
+			? ::MonitorFromWindow( m_hWindow, MONITOR_DEFAULTTONEAREST )
+			: ::MonitorFromPoint( POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY );
+
+		MONITORINFOEXW monitor = {};
+		monitor.cbSize = sizeof( monitor );
+		DEVMODEW mode = {};
+		mode.dmSize = sizeof( mode );
+
+		if ( hMonitor && ::GetMonitorInfoW( hMonitor, &monitor ) &&
+			 ( ::EnumDisplaySettingsW( monitor.szDevice, ENUM_REGISTRY_SETTINGS, &mode ) ||
+			   ::EnumDisplaySettingsW( monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode ) ) &&
+			 mode.dmPelsWidth && mode.dmPelsHeight )
+		{
+			m_iDesktopWidth = static_cast<int>( mode.dmPelsWidth );
+			m_iDesktopHeight = static_cast<int>( mode.dmPelsHeight );
+			m_iDesktopRefreshRate = static_cast<int>( mode.dmDisplayFrequency );
+		}
+	}
+
 	// order of initialization means that this might get called early.  In that case go ahead and grab the current
 	// screen window and setup based on that.
 	// we need to do this when initializing the base list of video modes, for example
