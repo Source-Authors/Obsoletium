@@ -445,7 +445,8 @@ SchemeEntryTranslation_t g_SchemeTranslation[] =
 	{ "Button.ArmedBgColor",			"ControlBG",		nullptr },
 	{ "Button.DepressedTextColor",		"ControlFG",		nullptr },
 	{ "Button.DepressedBgColor",		"ControlBG",		nullptr },
-	{ "Button.FocusBorderColor",		"0 0 0 255",		nullptr },
+	// dimhotepus: Fixed translation for FocusBorderColor.
+	{ "Button.FocusBorderColor",		nullptr,			"0 0 0 255" },
 
 	{ "CheckButton.TextColor",			"BaseText",				nullptr },
 	{ "CheckButton.SelectedTextColor",	"BrightControlText",	nullptr },
