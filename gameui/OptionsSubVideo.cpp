@@ -130,11 +130,14 @@ static const char* GetNameForDXLevel(int dxlevel, char (&name)[bufferSize])
 }
 
 //-----------------------------------------------------------------------------
-// Purpose: returns the string name of a given dxlevel
+// Purpose: is DirectX runtime |runtimeDllName| installed?
 //-----------------------------------------------------------------------------
 static bool HasDirectXRuntime(const char* runtimeDllName)
 {
-	s1::ScopedDll directxRuntime{runtimeDllName, LOAD_LIBRARY_SEARCH_SYSTEM32};
+	// dimhotepus: Map as image resource only: no DllMain, no driver loading
+	// (d3d12.dll was loaded for real each time the dialog opened).
+	s1::ScopedDll directxRuntime{runtimeDllName,
+		LOAD_LIBRARY_AS_DATAFILE | LOAD_LIBRARY_AS_IMAGE_RESOURCE | LOAD_LIBRARY_SEARCH_SYSTEM32};
 	return !directxRuntime.error_code();
 }
 	
