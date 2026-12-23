@@ -279,7 +279,7 @@ void COptionsSubAudio::OnApplyChanges()
 		snd_pitchquality.SetValue(false);
 		break;
 	default:
-		Assert("Undefined sound quality setting. Fallback to high quality");
+		AssertMsg( false, "Undefined sound quality setting. Fallback to high quality" );
 		[[fallthrough]];
 	case SOUNDQUALITY_HIGH:
 		dsp_slow_cpu.SetValue(false);
