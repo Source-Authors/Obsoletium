@@ -755,7 +755,7 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 							m_last_battery_status_flags = new_battery_status_flags;
 							m_last_battery_saver_status = new_battery_saver_status;
 
-							Msg("System power status changed: AC power '%s', battery charge '%s', battery saver '%s'.\n",
+							DevMsg("System power status changed: AC power '%s', battery charge '%s', battery saver '%s'.\n",
 								GetAcLineStatusDescription(new_ac_line_status),
 								GetBatteryChargeStatusDescription(new_battery_status_flags),
 								GetBatterySaverStatusDescription(new_battery_saver_status));
@@ -765,7 +765,7 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 							// is connected to AC power.
 							if (power_status.BatteryLifeTime != static_cast<DWORD>(-1))
 							{
-								Msg("System power status changed: %lu hours %.1f mins estimated battery life remaining.\n",
+								DevMsg("System power status changed: %lu hours %.1f mins estimated battery life remaining.\n",
 									power_status.BatteryLifeTime / 3600, ((power_status.BatteryLifeTime % 3600) / 60.0));
 
 								// Ok, less than 3 minutes left.
@@ -794,7 +794,7 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 				// is resuming from sleep only to immediately enter hibernation,
 				// then this event isn't delivered.  A WM_POWERBROADCAST message
 				// is not sent in this case.
-				Msg("System is resuming from sleep or hibernation by any reason.\n");
+				DevMsg("System is resuming from sleep or hibernation by any reason.\n");
 				break;
 
 			case PBT_APMRESUMESUSPEND:
@@ -803,7 +803,7 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 				//
 				// Your application should reopen files that it closed when the
 				// system entered sleep and prepare for user input.
-				Msg("System is resuming from sleep or hibernation by user input.\n");
+				DevMsg("System is resuming from sleep or hibernation by user input.\n");
 				break;
 
 			case PBT_APMSUSPEND:
@@ -818,7 +818,7 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 				// If an application is still performing operations after its
 				// time allotment has expired, the system may interrupt the
 				// application.
-				Msg("System is about to enter suspended state. Saving the game...\n");
+				DevMsg("System is about to enter suspended state. Saving the game...\n");
 				Cbuf_AddText( "save suspend-auto-save" );
 				break;
 
@@ -844,7 +844,7 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 							const MONITOR_DISPLAY_STATE display_state =
 								static_cast<MONITOR_DISPLAY_STATE>(data);
 							
-							Msg("App session display status changed to '%s'.\n",
+							DevMsg("App session display status changed to '%s'.\n",
 								display_state == MONITOR_DISPLAY_STATE::PowerMonitorOff
 								? "Off"
 								: display_state == MONITOR_DISPLAY_STATE::PowerMonitorOn
