@@ -1384,16 +1384,15 @@ LRESULT CInputSystem::WindowProc( HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lP
 	{
 	
 #if !defined( USE_SDL )
-	// Sent to both the window being activated and the window being deactivated.
-	// If the windows use the same input queue, the message is sent
-	// synchronously, first to the window procedure of the top-level window
-	// being deactivated, then to the window procedure of the top-level window
-	// being activated.  If the windows use different input queues, the message
-	// is sent asynchronously, so the window is activated immediately.
-	case WM_ACTIVATE:
+	// Sent when a window of another application is about to be activated:
+	// to the application whose window is being activated and to the one whose
+	// window is being deactivated.  Not sent when focus moves between windows
+	// of this application (own dialogs, message boxes).
+	// wParam is TRUE if our window is being activated, FALSE if deactivated.
+	// lParam is the identifier of the other application's thread.
+	case WM_ACTIVATEAPP:
 		{
-			const unsigned short window_activation_state{LOWORD( wParam )};
-			const bool is_activated{window_activation_state != WA_INACTIVE};
+			const bool is_activated{ wParam != FALSE };
 			// The high-order word specifies the minimized state of the window
 			// being activated or deactivated.  A nonzero value indicates the
 			// window is minimized.
