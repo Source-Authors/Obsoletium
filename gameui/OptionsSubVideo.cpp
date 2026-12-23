@@ -1757,7 +1757,8 @@ void COptionsSubVideo::OnResetData()
 		// Check which fullscreen displayindex is currently selected, and pick it.
 		ItemIndex = getSDLDisplayIndex();
 
-		if ( ( ItemIndex < 0 ) || ItemIndex >= ( m_pWindowed->GetItemCount() - 1 ) )
+		// dimhotepus: The last two items are windowed and borderless.
+		if ( ( ItemIndex < 0 ) || ItemIndex >= ( m_pWindowed->GetItemCount() - 2 ) )
 		{
 			Assert( 0 );
 			ItemIndex = 0;
