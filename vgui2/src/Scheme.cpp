@@ -203,6 +203,7 @@ private:
 	static const char *s_pszSearchString;
 	struct CachedBitmapHandle_t
 	{
+		// dimhotepus: nullptr means "use s_pszSearchString as the name"
 		Bitmap *pBitmap;
 		// dimhotepus: Scale UI.
 		bool isProportional;
@@ -219,17 +220,18 @@ const char *CSchemeManager::s_pszSearchString = NULL;
 bool CSchemeManager::BitmapHandleSearchFunc(const CachedBitmapHandle_t &lhs, const CachedBitmapHandle_t &rhs)
 {
 	// a NULL bitmap indicates to use the search string instead
-	if (lhs.pBitmap && rhs.pBitmap)
+	const char *lhsName = lhs.pBitmap ? lhs.pBitmap->GetName() : s_pszSearchString;
+	const char *rhsName = rhs.pBitmap ? rhs.pBitmap->GetName() : s_pszSearchString;
+
+	const int cmp = stricmp( lhsName, rhsName );
+	if ( cmp != 0 )
 	{
-		return stricmp(lhs.pBitmap->GetName(), rhs.pBitmap->GetName()) > 0 &&
-			// dimhotepus: Scale UI.
-			lhs.isProportional > rhs.isProportional;
+		// Same direction as Valve's original (descending by name).
+		return cmp > 0;
 	}
-	else if (lhs.pBitmap)
-	{
-		return stricmp(lhs.pBitmap->GetName(), s_pszSearchString) > 0;
-	}
-	return stricmp(s_pszSearchString, rhs.pBitmap->GetName()) > 0;
+
+	// dimhotepus: Scale UI. Same file scaled and unscaled are different cache entries.
+	return lhs.isProportional < rhs.isProportional;
 }
 
 
@@ -1265,14 +1267,14 @@ IImage *CSchemeManager::GetImage(const char *imageName, bool hardwareFiltered)
 // dimhotepus: Scale UI.
 IImage *CSchemeManager::GetImage(const char *imageName, bool hardwareFiltered, bool proportional)
 {
-	if ( !imageName || Q_isempty(imageName) ) // frame icons and the like are in the scheme file and may not be defined, so if this is null then fail silently
+	if ( Q_isempty(imageName) ) // frame icons and the like are in the scheme file and may not be defined, so if this is null then fail silently
 	{
 		return NULL; 
 	}
 
 	// set up to search for the bitmap
-	CachedBitmapHandle_t searchBitmap;
-	searchBitmap.pBitmap = NULL;
+	// dimhotepus: Scale UI. Search for scaled or unscaled one.
+	const CachedBitmapHandle_t searchBitmap = { nullptr, proportional };
 
 	// Prepend 'vgui/'. Resource files try to load images assuming they live in the vgui directory.
 	// Used to do this in Bitmap::Bitmap, moved so that the s_pszSearchString is searching for the
@@ -1289,12 +1291,15 @@ IImage *CSchemeManager::GetImage(const char *imageName, bool hardwareFiltered, b
 	}
 
 	s_pszSearchString = szFileName;
-	auto i = m_Bitmaps.Find( searchBitmap );
+	const auto i = m_Bitmaps.Find( searchBitmap );
+	s_pszSearchString = nullptr;
+
 	if (m_Bitmaps.IsValidIndex( i ) )
 	{
 		return m_Bitmaps[i].pBitmap;
 	}
 
+	// couldn't find the image, try and load it
 	auto *bitmap = new Bitmap( szFileName, hardwareFiltered );
 	// dimhotepus: Scale UI.
 	if ( proportional )
@@ -1306,10 +1311,9 @@ IImage *CSchemeManager::GetImage(const char *imageName, bool hardwareFiltered, b
 			GetProportionalScaledValue( tall )
 		);
 	}
-	// couldn't find the image, try and load it
-	CachedBitmapHandle_t hBitmap = { bitmap, proportional };
+	const CachedBitmapHandle_t hBitmap = { bitmap, proportional };
 	m_Bitmaps.Insert( hBitmap );
-	return hBitmap.pBitmap;
+	return bitmap;
 }
 
 //-----------------------------------------------------------------------------
@@ -1332,37 +1336,47 @@ bool CSchemeManager::DeleteImage( const char *pImageName )
 		return false;
 	}
 
-	// set up to search for the bitmap
-	CachedBitmapHandle_t searchBitmap;
-	searchBitmap.pBitmap = NULL;
-
 	// Prepend 'vgui/'. Resource files try to load images assuming they live in the vgui directory.
 	// Used to do this in Bitmap::Bitmap, moved so that the s_pszSearchString is searching for the
 	// filename with 'vgui/' already added.
-	char szFileName[256];
+	char szFileName[MAX_PATH];
 	if ( Q_stristr( pImageName, ".pic" ) )
 	{
 		V_strcpy_safe( szFileName, pImageName );
 	}
 	else
 	{
-		Q_snprintf( szFileName, sizeof(szFileName), "vgui/%s", pImageName );
+		V_sprintf_safe( szFileName, "vgui/%s", pImageName );
 	}
+
+	bool bDeleted = false;
+
 	s_pszSearchString = szFileName;
 
-	auto i = m_Bitmaps.Find( searchBitmap );
-	if ( !m_Bitmaps.IsValidIndex( i ) )
+	// dimhotepus: Scale UI. Same image may be cached both unscaled and scaled.
+	for ( const bool proportional : { false, true } )
 	{
-		// not found
-		return false;
-	}
-		
-	// no way to know if eviction occured, assume it does
-	m_Bitmaps[i].pBitmap->Evict();
-	delete  m_Bitmaps[i].pBitmap;	
-	m_Bitmaps.RemoveAt( i );
+		// set up to search for the bitmap
+		const CachedBitmapHandle_t searchBitmap = { nullptr, proportional };
 
-	return true;
+		const auto i = m_Bitmaps.Find( searchBitmap );
+		if ( !m_Bitmaps.IsValidIndex( i ) )
+		{
+			// not found
+			continue;
+		}
+
+		// no way to know if eviction occured, assume it does
+		m_Bitmaps[i].pBitmap->Evict();
+		delete m_Bitmaps[i].pBitmap;
+		m_Bitmaps.RemoveAt( i );
+
+		bDeleted = true;
+	}
+
+	s_pszSearchString = nullptr;
+
+	return bDeleted;
 }
 
 //-----------------------------------------------------------------------------
