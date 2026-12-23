@@ -278,6 +278,8 @@ private:
 
 // singleton accessor for use only by other vgui_controls
 extern AnimationController *GetAnimationController();
+// dimhotepus: Destroys the animation controller, call while vgui is still alive.
+extern void ShutdownAnimationController();
 
 } // namespace vgui
 

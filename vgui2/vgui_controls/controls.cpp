@@ -9,6 +9,8 @@
 
 #include <clocale>
 
+#include "vgui_controls/AnimationController.h"
+
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
@@ -66,6 +68,9 @@ bool VGui_InitInterfacesList( const char *moduleName, CreateInterfaceFn *, intp 
 // dimhotepus: Pair with init.
 void VGui_ShutdownInterfacesList( const char *moduleName )
 {
+	// dimhotepus: Explicitly shutdown animation controller.
+	ShutdownAnimationController();
+
 	g_szControlsModuleName[0] = '\0';
 
 	g_nYou_Must_Add_Public_Vgui_Controls_Vgui_ControlsCpp_To_Your_Project = 0;

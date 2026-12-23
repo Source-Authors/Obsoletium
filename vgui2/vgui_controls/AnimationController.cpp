@@ -35,12 +35,30 @@ static CUtlSymbolTable g_ScriptSymbols(0, 128, true);
 // singleton accessor for animation controller for use by the vgui controls
 namespace vgui
 {
+// dimhotepus: Created on first use and destroyed explicitly by
+// ShutdownAnimationController() while vgui is still alive.  Not a static
+// object: its destructor would run at module unload, when vgui2 can already
+// be shut down or unloaded, and ~Panel calls into it.
+static AnimationController *s_pAnimationController = nullptr;
+
 AnimationController *GetAnimationController()
 {
-	// dimhotepus: Ensure no leak when app closes.
-	static std::unique_ptr<AnimationController> s_pAnimationController =
-		std::make_unique<AnimationController>(nullptr);
-	return s_pAnimationController.get();
+	// dimhotepus: Add detection of leaking animation controller.
+	// GetControlsModuleName() is never null, it is emptied on vgui controls shutdown.
+	AssertMsg( !Q_isempty( GetControlsModuleName() ), "VGUI controls already shut down, animation controller will leak." );
+
+	if ( !s_pAnimationController )
+	{
+		s_pAnimationController = new AnimationController( nullptr );
+	}
+	return s_pAnimationController;
+}
+
+// dimhotepus: Pair with GetAnimationController, call before vgui shutdown.
+void ShutdownAnimationController()
+{
+	delete s_pAnimationController;
+	s_pAnimationController = nullptr;
 }
 }
 
