@@ -181,6 +181,10 @@ void COptionsSubAudio::OnResetData()
    // Get the spoken language and store it for comparison purposes
    m_nCurrentAudioLanguage = PchLanguageToELanguage( szCurrentLanguage );
 
+   // dimhotepus: OnResetData runs each time the options open: don't append
+   // the languages again.
+   m_pSpokenLanguageCombo->DeleteAllItems();
+
    // Check to see if we have a list of languages from Steam
    if ( V_strlen( szAvailableLanguages ) )
    {
