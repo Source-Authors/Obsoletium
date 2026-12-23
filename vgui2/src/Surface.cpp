@@ -3722,7 +3722,8 @@ static LRESULT CALLBACK staticProc(HWND hwnd,UINT msg,WPARAM wparam,LPARAM lpara
 	if (msg == staticShutdownMsg)
 	{
 		// we're being notified that we have to Shutdown
-		g_pIVgui->ShutdownMessage(staticShutdownMsg);
+		// dimhotepus: Pass shutdown id from lparam (sender-defined), not the message id.
+		g_pIVgui->ShutdownMessage( static_cast< unsigned int >( lparam ) );
 		return ::DefWindowProc(hwnd,msg,wparam,lparam);
 	}
 	
