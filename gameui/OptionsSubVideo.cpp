@@ -433,7 +433,7 @@ public:
 		m_pShadowDetail = new ComboBox( this, "ShadowDetail", 6, false );
 		m_pShadowDetail->AddItem("#gameui_low", NULL);
 		m_pShadowDetail->AddItem("#gameui_medium", NULL);
-			m_pShadowDetail->AddItem("#gameui_high", NULL);
+		m_pShadowDetail->AddItem("#gameui_high", NULL);
 		m_pShadowDetail->SetItemEnabled( 2, materials->SupportsShadowDepthTextures() );
 
 		ConVarRef mat_dxlevel( "mat_dxlevel" );
@@ -442,10 +442,10 @@ public:
 		// ones (an unsupported integer HDR shifted the float levels down).
 		m_pHDR = new ComboBox( this, "HDR", 6, false );
 		m_pHDR->AddItem("#GameUI_hdr_level0", NULL);
-			m_pHDR->AddItem("#GameUI_hdr_level1", NULL);
-			m_pHDR->AddItem("#GameUI_hdr_level2", NULL);
-			// dimhotepus: Add expanded HDR (float) as an 4 option.
-			m_pHDR->AddItem("#GameUI_hdr_level3", NULL);
+		m_pHDR->AddItem("#GameUI_hdr_level1", NULL);
+		m_pHDR->AddItem("#GameUI_hdr_level2", NULL);
+		// dimhotepus: Add expanded HDR (float) as an 4 option.
+		m_pHDR->AddItem("#GameUI_hdr_level3", NULL);
 		m_pHDR->SetItemEnabled( 1, materials->SupportsHDRMode( HDR_TYPE_INTEGER ) );
 		m_pHDR->SetItemEnabled( 2, materials->SupportsHDRMode( HDR_TYPE_FLOAT ) );
 		m_pHDR->SetItemEnabled( 3, materials->SupportsHDRMode( HDR_TYPE_FLOAT ) );
@@ -887,8 +887,8 @@ public:
 
 		if ( m_pFOVSlider )
 		{
-		m_pFOVSlider->ApplyChanges();
-	}
+			m_pFOVSlider->ApplyChanges();
+		}
 	}
 
 	virtual void OnResetData()
@@ -998,7 +998,7 @@ public:
 
 		if ( m_pFOVSlider )
 		{
-		m_pFOVSlider->Reset();
+			m_pFOVSlider->Reset();
 		}
 
 		int iMC = mat_queue_mode.GetInt();
@@ -1295,12 +1295,8 @@ COptionsSubVideo::COptionsSubVideo(vgui::Panel *parent) : PropertyPage(parent, N
 		break;
 	}
 
-	SetCurrentHUDAspectRatio();
-	m_pHUDAspectRatio->AddItem( "#GameUI_Achievement_Unlocked", NULL );
-	m_pHUDAspectRatio->AddItem( "#GameUI_AspectNormal", NULL );
-	m_pHUDAspectRatio->AddItem( "#GameUI_AspectWide16x9", NULL );
-	m_pHUDAspectRatio->AddItem( "#GameUI_AspectWide16x10", NULL );
-
+	// dimhotepus: The 4 items the HUD ratio combo had before 3:2 / 21:9 / 32:9
+	// were added again here: 11 items, the last 4 out of the item mapping.
 	SetCurrentHUDAspectRatio();
 
 	m_pVRMode->AddItem( "#GameUI_Disabled", NULL );
