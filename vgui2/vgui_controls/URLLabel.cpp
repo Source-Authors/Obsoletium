@@ -91,18 +91,14 @@ void URLLabel::SetURL(const char *pszURL)
 		return;
 	}
 
-	intp iNewURLSize = V_strlen(pszURL);
-	if (iNewURLSize > m_iURLSize || !m_pszURL)
-	{
-		delete [] m_pszURL;
-		m_pszURL = V_strdup(pszURL);
-	}
-	else
-	{
-		V_strncpy(m_pszURL, pszURL, m_iURLSize);
-	}
+	// dimhotepus: Always reallocate. Reusing the old buffer copied with max m_iURLSize
+	// chars (which counts the terminator) and cut off the last char of a same-length URL.
+	// Duplicate before delete so SetURL( GetURL() )-style self assignment stays valid.
+	char *pszNewURL = V_strdup(pszURL);
+	delete [] m_pszURL;
+	m_pszURL = pszNewURL;
 
-	m_iURLSize = iNewURLSize;
+	m_iURLSize = V_strlen(m_pszURL);
 }
 
 //-----------------------------------------------------------------------------
