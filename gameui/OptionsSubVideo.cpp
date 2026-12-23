@@ -1612,7 +1612,9 @@ void COptionsSubVideo::PrepareResolutionList()
 
 		int itemID = -1;
 		int iAspectMode = GetScreenAspectMode( plist->width, plist->height );
-		if ( iAspectMode > 0 )
+		// dimhotepus: 4:3 (mode 1) is always enabled, every other mode (3:2 is
+		// mode 0) only when a resolution has it.
+		if ( iAspectMode >= 0 && iAspectMode != 1 )
 		{
 			m_pAspectRatio->SetItemEnabled( iAspectMode, true );
 			m_pHUDAspectRatio->SetItemEnabled( iAspectMode + 1, true );
