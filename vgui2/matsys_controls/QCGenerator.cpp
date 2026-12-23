@@ -508,97 +508,101 @@ bool CQCGenerator::GenerateQCFile()
 		return 0;
 	}
 
-	RunCodeAtScopeExit(g_pFullFileSystem->Close(pSaveFile));
-
-	//write qc header
-	g_pFullFileSystem->FPrintf( pSaveFile, "//\n// .qc file version 1.0\n\n");
-	//write out modelname info
-	char szModelName[MAX_PATH];
-	char *modelStart = strrchrcount( szName, '\\', 2) + 1;
-	char *modelEnd = strrchr( szName, '.' );
-	Q_strncpy( szModelName, modelStart, modelEnd - modelStart + 1 );
-	V_strcat_safe( szModelName, ".mdl" );
-	g_pFullFileSystem->FPrintf( pSaveFile, "$modelname %s\n\n", szModelName );
-	//write out scale info
-	g_pFullFileSystem->FPrintf( pSaveFile, "$scale %f\n", m_QCInfo_t.fScale );
-	//write out body info
-	g_pFullFileSystem->FPrintf( pSaveFile, "$body \"Body\" \"%s\"\n", strrchr( m_QCInfo_t.pszSMDPath, '\\' ) + 1 );
-
-	if ( m_QCInfo_t.bStaticProp == true )
-	{
-		g_pFullFileSystem->FPrintf( pSaveFile, "$staticprop\n" );
-	}
-
-	if ( m_QCInfo_t.bMostlyOpaque == true )
-	{
-		g_pFullFileSystem->FPrintf( pSaveFile, "$mostlyopaque\n" );
-	}
-
-	//write out surfaceprop info
-	g_pFullFileSystem->FPrintf( pSaveFile, "$surfaceprop \"%s\"\n\n", m_QCInfo_t.pszSurfaceProperty );
-	//write materials
-
-	g_pFullFileSystem->FPrintf( pSaveFile, "$cdmaterials %s\n\n", m_QCInfo_t.pszMaterialPath);
-
-	if ( m_QCInfo_t.bStaticProp || m_QCInfo_t.bNoAnimation )
-	{
-		g_pFullFileSystem->FPrintf( pSaveFile, "// --------- Animation sequences -------\n");
-		g_pFullFileSystem->FPrintf( pSaveFile, "$sequence  \"idle\" \"%s\" fps 30\n\n", strrchr(m_QCInfo_t.pszSMDPath, '\\')+1);
-	}
-
-	//write out lod info
-	for ( auto &thisLOD : m_QCInfo_t.LODs )
-	{
-		g_pFullFileSystem->FPrintf( pSaveFile, "$lod %d\n{\n\treplacemodel \"%s\" \"%s\"\n}\n\n", thisLOD.iLOD, strrchr(m_QCInfo_t.pszSMDPath, '\\')+1, thisLOD.pszFilename );
-	}
-
-	if ( m_QCInfo_t.bDisableCollision != true )
-	{
-		//write out collision header
-		g_pFullFileSystem->FPrintf( pSaveFile, "\n" );
-		//write out collision info
-		if ( m_QCInfo_t.bReferenceAsPhys == true )
-		{
-			g_pFullFileSystem->FPrintf( pSaveFile, "$collisionmodel \"%s\"", strrchr( m_QCInfo_t.pszSMDPath, '\\' ) + 1 );
-		}
-		else 
-		{
-			if( !Q_isempty( m_QCInfo_t.pszCollisionPath ) )
-			{
-				g_pFullFileSystem->FPrintf( pSaveFile, "$collisionmodel \"%s\"", strrchr( m_QCInfo_t.pszCollisionPath, '\\' ) + 1 );
-			}
-		}
-
-		g_pFullFileSystem->FPrintf( pSaveFile, " {\n\t// Mass in kilograms\n ");
-
-		if ( m_QCInfo_t.bAutomass == true )
-		{
-			g_pFullFileSystem->FPrintf( pSaveFile, "\t$automass\n" );
-		}
-		else
-		{
-			g_pFullFileSystem->FPrintf( pSaveFile, "\t$mass %f\n", m_QCInfo_t.fMass );
-		}
-		
-		if ( m_QCInfo_t.bConcave == true )
-		{
-			g_pFullFileSystem->FPrintf( pSaveFile, "\t$concave\n" );
-		}
-		g_pFullFileSystem->FPrintf( pSaveFile, "}\n\n");
-	}
-
 	char szCommand[MAX_PATH * 3];
 	char szGamePath[MAX_PATH];
-	
-	char studiomdlPath[512];
-	g_pFullFileSystem->RelativePathToFullPath_safe( "studiomdl.bat", NULL, studiomdlPath );
 
-	// dimhotepus: Check token is present.
-	if ( !GetVConfigRegistrySetting( GAMEDIR_TOKEN, szGamePath ) )
+	char studiomdlPath[512];
+
 	{
-		Warning( "Unable to generate QC file '%s'. Game path is not found under registry token '%s'.\n",
-			szName, GAMEDIR_TOKEN );
-		return false;
+		// dimhotepus: Ensure we closed file before creating process which uses it.
+		RunCodeAtScopeExit( g_pFullFileSystem->Close( pSaveFile ) );
+
+		//write qc header
+		g_pFullFileSystem->FPrintf( pSaveFile, "//\n// .qc file version 1.0\n\n" );
+		//write out modelname info
+		char  szModelName[MAX_PATH];
+		char *modelStart = strrchrcount( szName, '\\', 2 ) + 1;
+		char *modelEnd = strrchr( szName, '.' );
+		Q_strncpy( szModelName, modelStart, modelEnd - modelStart + 1 );
+		V_strcat_safe( szModelName, ".mdl" );
+		g_pFullFileSystem->FPrintf( pSaveFile, "$modelname %s\n\n", szModelName );
+		//write out scale info
+		g_pFullFileSystem->FPrintf( pSaveFile, "$scale %f\n", m_QCInfo_t.fScale );
+		//write out body info
+		g_pFullFileSystem->FPrintf( pSaveFile, "$body \"Body\" \"%s\"\n", strrchr( m_QCInfo_t.pszSMDPath, '\\' ) + 1 );
+
+		if ( m_QCInfo_t.bStaticProp == true )
+		{
+			g_pFullFileSystem->FPrintf( pSaveFile, "$staticprop\n" );
+		}
+
+		if ( m_QCInfo_t.bMostlyOpaque == true )
+		{
+			g_pFullFileSystem->FPrintf( pSaveFile, "$mostlyopaque\n" );
+		}
+
+		//write out surfaceprop info
+		g_pFullFileSystem->FPrintf( pSaveFile, "$surfaceprop \"%s\"\n\n", m_QCInfo_t.pszSurfaceProperty );
+		//write materials
+
+		g_pFullFileSystem->FPrintf( pSaveFile, "$cdmaterials %s\n\n", m_QCInfo_t.pszMaterialPath );
+
+		if ( m_QCInfo_t.bStaticProp || m_QCInfo_t.bNoAnimation )
+		{
+			g_pFullFileSystem->FPrintf( pSaveFile, "// --------- Animation sequences -------\n" );
+			g_pFullFileSystem->FPrintf( pSaveFile, "$sequence  \"idle\" \"%s\" fps 30\n\n", strrchr( m_QCInfo_t.pszSMDPath, '\\' ) + 1 );
+		}
+
+		//write out lod info
+		for ( auto &thisLOD : m_QCInfo_t.LODs )
+		{
+			g_pFullFileSystem->FPrintf( pSaveFile, "$lod %d\n{\n\treplacemodel \"%s\" \"%s\"\n}\n\n", thisLOD.iLOD, strrchr( m_QCInfo_t.pszSMDPath, '\\' ) + 1, thisLOD.pszFilename );
+		}
+
+		if ( m_QCInfo_t.bDisableCollision != true )
+		{
+			//write out collision header
+			g_pFullFileSystem->FPrintf( pSaveFile, "\n" );
+			//write out collision info
+			if ( m_QCInfo_t.bReferenceAsPhys == true )
+			{
+				g_pFullFileSystem->FPrintf( pSaveFile, "$collisionmodel \"%s\"", strrchr( m_QCInfo_t.pszSMDPath, '\\' ) + 1 );
+			}
+			else
+			{
+				if ( !Q_isempty( m_QCInfo_t.pszCollisionPath ) )
+				{
+					g_pFullFileSystem->FPrintf( pSaveFile, "$collisionmodel \"%s\"", strrchr( m_QCInfo_t.pszCollisionPath, '\\' ) + 1 );
+				}
+			}
+
+			g_pFullFileSystem->FPrintf( pSaveFile, " {\n\t// Mass in kilograms\n " );
+
+			if ( m_QCInfo_t.bAutomass == true )
+			{
+				g_pFullFileSystem->FPrintf( pSaveFile, "\t$automass\n" );
+			}
+			else
+			{
+				g_pFullFileSystem->FPrintf( pSaveFile, "\t$mass %f\n", m_QCInfo_t.fMass );
+			}
+
+			if ( m_QCInfo_t.bConcave == true )
+			{
+				g_pFullFileSystem->FPrintf( pSaveFile, "\t$concave\n" );
+			}
+			g_pFullFileSystem->FPrintf( pSaveFile, "}\n\n" );
+		}
+
+		g_pFullFileSystem->RelativePathToFullPath_safe( "studiomdl.bat", NULL, studiomdlPath );
+
+		// dimhotepus: Check token is present.
+		if ( !GetVConfigRegistrySetting( GAMEDIR_TOKEN, szGamePath ) )
+		{
+			Warning( "Unable to generate QC file '%s'. Game path is not found under registry token '%s'.\n",
+			         szName, GAMEDIR_TOKEN );
+			return false;
+		}
 	}
 
 #ifdef WIN32
