@@ -973,12 +973,47 @@ LRESULT CGame::WindowProc( HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 		// keep Alt-Space from happening
 		break;
 
-	case WM_COPYDATA:
-		// Hammer -> engine remote console command.
-		// Return true to indicate that the message was handled.
-		Cbuf_AddText( (const char *)(((COPYDATASTRUCT *)lParam)->lpData) );
-		Cbuf_AddText( "\n" );
-		lRet = 1;
+		case WM_COPYDATA:
+		{
+			// Hammer -> engine remote console command.
+			// dimhotepus: Any process can send WM_COPYDATA, so validate the data is a
+			// sane zero-terminated string before running it as console commands.
+			// Return TRUE when handled, FALSE when rejected.
+			lRet = FALSE;
+
+			const auto *copyData = reinterpret_cast< const COPYDATASTRUCT * >( lParam );
+			// Hammer sends a few short commands, no need for more.
+			constexpr DWORD kMaxCommandsSize = 8 * 1024;
+
+			if ( !copyData || !copyData->lpData || copyData->cbData == 0 )
+			{
+				Warning( "WM_COPYDATA: Ignoring empty remote console command.\n" );
+				break;
+			}
+
+			if ( copyData->cbData > kMaxCommandsSize )
+			{
+				Warning( "WM_COPYDATA: Ignoring too long remote console command (%lu bytes > %lu).\n",
+				         copyData->cbData, kMaxCommandsSize );
+				break;
+			}
+
+			const char *commands = static_cast< const char * >( copyData->lpData );
+			// Must be terminated within the passed size, else Cbuf_AddText reads past the end.
+			if ( !memchr( commands, '\0', copyData->cbData ) )
+			{
+				Warning( "WM_COPYDATA: Ignoring not zero-terminated remote console command.\n" );
+				break;
+			}
+
+			if ( !Q_isempty( commands ) )
+			{
+				Cbuf_AddText( commands );
+				Cbuf_AddText( "\n" );
+			}
+
+			lRet = TRUE;
+		}
 		break;
 
 	case WM_PAINT:
