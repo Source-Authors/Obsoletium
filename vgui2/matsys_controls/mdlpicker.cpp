@@ -860,6 +860,16 @@ void CMDLPicker::GenerateBackpackIcons( void )
 	m_pMDLPreview->SetPos( 0, 0 );
 	m_pMDLPreview->SetSize( width, height );
 
+	// dimhotepus: Restore the preview panel to its original state on every exit path,
+	// failures below are Warning + return now instead of Error.
+	RunCodeAtScopeExit(
+		m_pMDLPreview->SetParent( pParent );
+		m_pMDLPreview->SetPos( PanelX, PanelY );
+		m_pMDLPreview->SetSize( PanelWidth, PanelHeight );
+		m_pMDLPreview->SetBackgroundColor( PanelColor );
+		((VPanel *)m_pMDLPreview->GetVPanel())->Solve();
+	);
+
 	CColorPickerButton *m_pBackgroundColor;
 	m_pBackgroundColor = ( CColorPickerButton * )m_pScreenCapsPage->FindChildByName( "BackgroundColor" );
 
@@ -946,8 +956,14 @@ void CMDLPicker::GenerateBackpackIcons( void )
 	V_strcpy_safe( pSmallTGAName, pLargeTGAName );
 	char *_large = Q_stristr( pSmallTGAName, "_large");
 	Assert(_large);
-	// dimhotepus: Simple zero-terminate.
-	*_large = '\0';
+	if ( !_large )
+	{
+		Warning( "Large icon name '%s' has no '_large' suffix.\n", pLargeTGAName );
+		return;
+	}
+	// dimhotepus: Cut out "_large" but keep the rest (the .tga extension): foo_large.tga -> foo.tga
+	constexpr size_t kLargeLen = ssize( "_large" ) - 1;
+	memmove( _large, _large + kLargeLen, strlen( _large + kLargeLen ) + 1 );
 
 	// Load up the large icon
 	int nCheckWidth, nCheckHeight;
@@ -1056,12 +1072,7 @@ void CMDLPicker::GenerateBackpackIcons( void )
 		g_pVTex->VTex( MdlPickerFSFactory, pOutputPathGame, vTexArgc, vTexArgv );
 	}
 
-	// restore the preview panel to its original state
-	m_pMDLPreview->SetParent( pParent );
-	m_pMDLPreview->SetPos( PanelX, PanelY );
-	m_pMDLPreview->SetSize( PanelWidth, PanelHeight );
-	m_pMDLPreview->SetBackgroundColor( PanelColor );
-	((VPanel *)m_pMDLPreview->GetVPanel())->Solve();
+	// preview panel is restored to its original state by the scope guard above
 }
 
 
