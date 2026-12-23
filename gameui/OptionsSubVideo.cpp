@@ -2056,7 +2056,8 @@ void		COptionsSubVideo::EnableOrDisableWindowedForVR()
 	if( bCanBeEnabled && ( bVRNowEnabled || bVRWasEnabled ) )
 	{
 		m_pWindowed->SetEnabled( false );
-		m_pWindowed->ActivateItem( m_pWindowed->GetItemCount() - 1 );
+		// dimhotepus: Windowed is before last, the last one is borderless.
+		m_pWindowed->ActivateItem( m_pWindowed->GetItemCount() - 2 );
 		m_pWindowed->GetTooltip()->SetText( "#GameUI_WindowedTooltip" );
 	}
 	else
