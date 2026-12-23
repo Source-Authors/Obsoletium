@@ -428,30 +428,27 @@ public:
 		m_pFilteringMode->AddItem("#GameUI_Anisotropic8X", NULL);
 		m_pFilteringMode->AddItem("#GameUI_Anisotropic16X", NULL);
 
+		// dimhotepus: Item index is the setting (ApplyChanges / OnResetData /
+		// MarkDefaultSettingsAsRecommended): add all, disable unsupported ones.
 		m_pShadowDetail = new ComboBox( this, "ShadowDetail", 6, false );
 		m_pShadowDetail->AddItem("#gameui_low", NULL);
 		m_pShadowDetail->AddItem("#gameui_medium", NULL);
-		if ( materials->SupportsShadowDepthTextures() )
-		{
 			m_pShadowDetail->AddItem("#gameui_high", NULL);
-		}
+		m_pShadowDetail->SetItemEnabled( 2, materials->SupportsShadowDepthTextures() );
 
 		ConVarRef mat_dxlevel( "mat_dxlevel" );
 
+		// dimhotepus: Item index is mat_hdr_level: add all, disable unsupported
+		// ones (an unsupported integer HDR shifted the float levels down).
 		m_pHDR = new ComboBox( this, "HDR", 6, false );
 		m_pHDR->AddItem("#GameUI_hdr_level0", NULL);
-
-		if ( materials->SupportsHDRMode( HDR_TYPE_INTEGER ) )
-		{
 			m_pHDR->AddItem("#GameUI_hdr_level1", NULL);
-		}
-
-		if ( materials->SupportsHDRMode( HDR_TYPE_FLOAT ) )
-		{
 			m_pHDR->AddItem("#GameUI_hdr_level2", NULL);
 			// dimhotepus: Add expanded HDR (float) as an 4 option.
 			m_pHDR->AddItem("#GameUI_hdr_level3", NULL);
-		}
+		m_pHDR->SetItemEnabled( 1, materials->SupportsHDRMode( HDR_TYPE_INTEGER ) );
+		m_pHDR->SetItemEnabled( 2, materials->SupportsHDRMode( HDR_TYPE_FLOAT ) );
+		m_pHDR->SetItemEnabled( 3, materials->SupportsHDRMode( HDR_TYPE_FLOAT ) );
 
 		m_pHDR->SetEnabled( mat_dxlevel.GetInt() >= 80 );
 
