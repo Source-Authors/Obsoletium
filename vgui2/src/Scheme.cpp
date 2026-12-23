@@ -1149,7 +1149,8 @@ int CSchemeManager::GetProportionalScaledValue_( int, int rootTall, int normaliz
 {
 	int proH, proW;
 	g_pSurface->GetProportionalBase( proW, proH );
-	float scale = (float)rootTall / (float)proH;
+	// dimhotepus: Valve uses double here on purpose (precision).
+	double scale = (double)rootTall / (double)proH;
 
 	return (int)( normalizedValue * scale );
 }
@@ -1158,7 +1159,10 @@ int CSchemeManager::GetProportionalNormalizedValue_( int, int rootTall, int scal
 {
 	int proH, proW;
 	g_pSurface->GetProportionalBase( proW, proH );
-	float scale = (float)rootTall / (float)proH;
+	// dimhotepus: float -> double. Float scale makes exact multiples truncate
+	// one lower (e.g. 32 at 1024 tall gives 14 instead of 15), and mismatches
+	// GetProportionalScaledValue_ which uses double.
+	double scale = (double)rootTall / (double)proH;
 
 	return (int)( scaledValue / scale );
 }
