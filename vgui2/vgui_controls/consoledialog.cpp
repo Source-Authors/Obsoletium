@@ -169,20 +169,18 @@ const char *CHistoryItem::GetExtra() const
 
 void CHistoryItem::SetText( const char *text, const char *extra )
 {
+	// dimhotepus: Duplicate before delete, so item = item (or SetText( GetText(), GetExtra() ))
+	// does not read freed memory.
+	char *newText = V_strdup( text );
+	char *newExtra = extra ? V_strdup( extra ) : nullptr;
+
 	delete[] m_text;
-	m_text = V_strdup( text );
+	delete[] m_extraText;
 
-	if ( extra )
-	{
-		m_bHasExtra = true;
-
-		delete[] m_extraText;
-		m_extraText = V_strdup( extra );
-	}
-	else
-	{
-		m_bHasExtra = false;
-	}
+	m_text = newText;
+	// dimhotepus: Drop old extra when new one is absent, GetExtra() returned stale one.
+	m_extraText = newExtra;
+	m_bHasExtra = newExtra != nullptr;
 }
 
 
@@ -642,7 +640,8 @@ void CConsolePanel::OnTextChanged(Panel *panel)
 	// see if they've hit the tilde key (which opens & closes the console)
 	intp len = V_strlen(m_szPartialText);
 
-	bool hitTilde = ( m_szPartialText[len - 1] == '~' || m_szPartialText[len - 1] == '`' ) ? true : false;
+	// dimhotepus: Do not read m_szPartialText[-1] when text is empty (every submit clears it).
+	bool hitTilde = len > 0 && ( m_szPartialText[len - 1] == '~' || m_szPartialText[len - 1] == '`' );
 
 	bool altKeyDown = ( vgui::input()->IsKeyDown( KEY_LALT ) || vgui::input()->IsKeyDown( KEY_RALT ) ) ? true : false;
 	bool ctrlKeyDown = ( vgui::input()->IsKeyDown( KEY_LCONTROL ) || vgui::input()->IsKeyDown( KEY_RCONTROL ) ) ? true : false;
@@ -967,10 +966,11 @@ void CConsolePanel::AddToHistory( const char *commandText, const char *extraText
 	// error prone memset/strncpy sequence.
 	V_strdup_stack(commandText, command);
 
-	const size_t len = strlen(command) - 1;
-	if ( command[ len ] == ' ' )
+	// dimhotepus: Do not index command[-1] when command is empty.
+	const size_t len = strlen(command);
+	if ( len > 0 && command[ len - 1 ] == ' ' )
 	{
-		command[ len ] = '\0';
+		command[ len - 1 ] = '\0';
 	}
 
 	// strip the quotes off the extra text
