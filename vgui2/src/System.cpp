@@ -601,9 +601,9 @@ bool CSystem::SetRegistryString(const char *key, const char *value)
 
 bool CSystem::GetRegistryString(const char *key, char *value, int valueLen)
 {
-	if (!value)
+	if ( !value || valueLen <= 0 )
 		return false;
-	value[0] = 0;
+	value[0] = '\0';
 
 	HKEY hKey;
 
@@ -632,13 +632,21 @@ bool CSystem::GetRegistryString(const char *key, char *value, int valueLen)
 
 	RunCodeAtScopeExit(VCRHook_RegCloseKey(hKey));
 
-	unsigned long type, len=valueLen;
-	bool isRead = VCRHook_RegQueryValueEx(hKey,key1,nullptr,&type,(uchar*)value,&len)==ERROR_SUCCESS;
-	// dimhotepus: Harden checks, must be string. 
-	AssertMsg( !isRead || type == REG_SZ, "Expected string in %s, got %d\n", key, type );
-	// dimhotepus: Ensure always zero-terminate.
-	value[valueLen / sizeof(tchar)] = '\0';
-	return isRead && type == REG_SZ;
+	unsigned long type = REG_NONE, len = valueLen;
+	const bool    isRead = VCRHook_RegQueryValueEx( hKey, key1, nullptr, &type, (uchar *)value, &len ) == ERROR_SUCCESS;
+	// dimhotepus: Harden checks, must be string.
+	AssertMsg( !isRead || type == REG_SZ, "Expected string in %s, got %lu\n", key, type );
+
+	if ( !isRead || type != REG_SZ )
+	{
+		// buffer contents are undefined on failure (e.g. ERROR_MORE_DATA) or binary for other types
+		value[0] = '\0';
+		return false;
+	}
+
+	// dimhotepus: Ensure always zero-terminate, data may be stored without terminator.
+	value[len < static_cast< unsigned long >( valueLen ) ? len : valueLen - 1] = '\0';
+	return true;
 }
 
 bool CSystem::SetRegistryInteger(const char *key, int value)
