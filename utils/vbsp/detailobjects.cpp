@@ -457,6 +457,11 @@ static bool IsModelValid( const char* pModelName )
 // Add a detail to the lump.
 //-----------------------------------------------------------------------------
 static int s_nDetailOverflow = 0;
+
+// dimhotepus: Bump max detail props count (ficool). Same limit for models and sprites,
+// and keep serialized lump size (int) from overflowing.
+constexpr intp kMaxDetailProps = INT_MAX / static_cast<intp>( 2 * sizeof( DetailObjectLump_t ) );
+
 static void AddDetailToLump( const char* pModelName, const Vector& pt, const QAngle& angles, int nOrientation )
 {
 	Assert( pt.IsValid() && angles.IsValid() );
@@ -465,7 +470,7 @@ static void AddDetailToLump( const char* pModelName, const Vector& pt, const QAn
 	if (!IsModelValid(pModelName))
 		return;
 
-	if (s_DetailObjectLump.Count() == 65535)
+	if (s_DetailObjectLump.Count() >= kMaxDetailProps)
 	{
 		++s_nDetailOverflow;
 		return;
@@ -497,14 +502,13 @@ static void AddDetailSpriteToLump( const Vector &vecOrigin, const QAngle &vecAng
 								  const Vector2D *pPos, const Vector2D *pTex, float flScale, int iType,
 									int iShapeAngle = 0, int iShapeSize = 0, int iSwayAmount = 0 )
 {
+	if (s_DetailObjectLump.Count() >= kMaxDetailProps)
+	{
+		Error( "Error! Too many detail props emitted on this map! (%d max)\n", static_cast<int>( kMaxDetailProps ) );
+	}
+
 	// Insert an element into the object dictionary if it aint there...
 	intp i = s_DetailObjectLump.AddToTail( );
-
-	// dimhotepus: Bump max detail props count (ficool).
-	if (i >= INT_MAX)
-	{
-		Error( "Error! Too many detail props emitted on this map!\n" );
-	}
 
 	DetailObjectLump_t& objectLump = s_DetailObjectLump[i];
 	objectLump.m_DetailModel = AddDetailSpriteDictLump( pPos, pTex ); 
