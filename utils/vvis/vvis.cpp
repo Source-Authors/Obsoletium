@@ -10,6 +10,7 @@
 #include "vis.h"
 #include "threads.h"
 #include <cstdlib>
+#include <optional>
 #include "pacifier.h"
 #include "vmpi.h"
 #include "mpivis.h"
@@ -1160,7 +1161,19 @@ int RunVVis( int argc, char **argv )
 	V_StripExtension( source, source );
 
 	// dimhotepus: Reorder to apply command line from file, too.
-	ScopedCmdLine scopedCmdLine( argc, argv, source, "vvis" );
+	// commandline.cfg is keyed by map name (like vbsp's mapbase), not by the
+	// ExpandPath'ed `source`.
+	char cmdLineMapName[MAX_PATH];
+	V_FileBase( argv[ argc - 1 ], cmdLineMapName );
+	V_strlower( cmdLineMapName );
+
+	std::optional<ScopedCmdLine> scopedCmdLine;
+#ifdef MPI
+	if ( !g_bUseMPI || g_bMPIMaster )
+#endif
+	{
+		scopedCmdLine.emplace( argc, argv, cmdLineMapName, "vvis" );
+	}
 
 	int i = ParseCommandLine( argc, argv );
 	if (i != argc - 1)

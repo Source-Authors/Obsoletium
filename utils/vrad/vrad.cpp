@@ -9,6 +9,7 @@
 // vrad.c
 
 #include "vrad.h"
+#include <optional>
 #include "physdll.h"
 #include "lightmap.h"
 #include "tier1/strtools.h"
@@ -3032,7 +3033,22 @@ int RunVRAD( int argc, char **argv )
 
 	bool onlydetail;
 
-	const ScopedCmdLine scopedCmdLine( argc, argv, source, "vrad" );
+	// dimhotepus: commandline.cfg is keyed by map name (like vbsp's mapbase).
+	// `source` is not set yet here, so derive the name from the map argument.
+	char cmdLineMapName[MAX_PATH];
+	V_FileBase( argv[ argc - 1 ], cmdLineMapName );
+	V_strlower( cmdLineMapName );
+
+	// Valve: VMPI workers get the master's already-expanded arguments,
+	// loading commandline.cfg again would duplicate them.
+	std::optional<ScopedCmdLine> scopedCmdLine;
+#ifdef MPI
+	if ( !g_bUseMPI || g_bMPIMaster )
+#endif
+	{
+		scopedCmdLine.emplace( argc, argv, cmdLineMapName, "vrad" );
+	}
+
 	int i = ParseCommandLine( argc, argv, &onlydetail );
 	if (i == -1)
 	{
