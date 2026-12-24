@@ -4720,8 +4720,8 @@ void Panel::ApplySettings(KeyValues *inResourceData)
 			if ( pColorStr[0] == '.' || V_isdigit( pColorStr[0] ) )
 			{
 				float r = 0.0f, g = 0.0f, b = 0.0f, a = 0.0f;
-				// dimhotepus: Check all 4 color components are present.
-				if ( sscanf( pColorStr, "%f %f %f %f", &r, &g, &b, &a ) == 4 ) 
+				// dimhotepus: Check all color components are present. 3 components are ok, too, as alpha will be 0.
+				if ( sscanf( pColorStr, "%f %f %f %f", &r, &g, &b, &a ) >= 3 ) 
 				{
 					clrDest[0] = (unsigned char)r;
 					clrDest[1] = (unsigned char)g;
