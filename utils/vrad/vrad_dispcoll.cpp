@@ -861,7 +861,9 @@ bool CVRADDispColl::InitParentPatch( intp iPatch, Vector *pPoints, float &flArea
 
 	// Calculate the mins/maxs.
 	Vector vecMin( FLT_MAX, FLT_MAX, FLT_MAX );
-	Vector vecMax( FLT_MIN, FLT_MIN, FLT_MIN );
+	// dimhotepus: FLT_MIN -> -FLT_MAX. FLT_MIN is the smallest positive float,
+	// so maxs were clamped to ~0 for patches on the negative side of an axis.
+	Vector vecMax( -FLT_MAX, -FLT_MAX, -FLT_MAX );
 	for ( int iPoint = 0; iPoint < 4; ++iPoint )
 	{
 		for ( int iAxis = 0; iAxis < 3; ++iAxis )
@@ -1008,7 +1010,9 @@ bool CVRADDispColl::InitPatch( intp iPatch, intp iParentPatch, int iChild, Vecto
 
 	// Calculate the mins/maxs.
 	Vector vecMin( FLT_MAX, FLT_MAX, FLT_MAX );
-	Vector vecMax( FLT_MIN, FLT_MIN, FLT_MIN );
+	// dimhotepus: FLT_MIN -> -FLT_MAX. FLT_MIN is the smallest positive float,
+	// so maxs were clamped to ~0 for patches on the negative side of an axis.
+	Vector vecMax( -FLT_MAX, -FLT_MAX, -FLT_MAX );
 	for ( int iPoint = 0; iPoint < 3; ++iPoint )
 	{
 		for ( int iAxis = 0; iAxis < 3; ++iAxis )
