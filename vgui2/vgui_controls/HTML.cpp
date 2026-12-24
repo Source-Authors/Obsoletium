@@ -827,8 +827,8 @@ void HTML::OnKeyCodeTyped(KeyCode code)
 		{
 			if ( input()->IsKeyDown(KEY_LCONTROL) || input()->IsKeyDown(KEY_RCONTROL) )
 			{
-				// pass control-tab to parent (through baseclass)
-				BaseClass::OnKeyTyped( static_cast<wchar_t>(code) );
+				// dimhotepus: pass control-tab to parent (through baseclass): OnKeyTyped -> OnKeyCodeTyped
+				BaseClass::OnKeyCodeTyped( code );
 				return;
 			}
 			break;
