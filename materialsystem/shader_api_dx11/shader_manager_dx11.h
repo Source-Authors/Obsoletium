@@ -110,6 +110,13 @@ class CShaderManagerDx11 {
   void DestroyAllShaders();
   void SpewVertexAndPixelShaders() const;
 
+  // Device recreation.  Release drops the D3D shaders and input layouts but
+  // keeps the lookups: shader handles held by snapshots and shader DLLs stay
+  // valid.  Restore (after Init with the new device) loads every combo again
+  // and returns the number of static combos that failed.
+  void ReleaseDeviceObjects();
+  [[nodiscard]] int RestoreDeviceObjects(int &restored);
+
  private:
   // Cached parts of a .vcs file shared by all static combos.
   struct ShaderFileCache_t {

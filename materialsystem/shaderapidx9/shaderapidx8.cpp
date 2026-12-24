@@ -3814,11 +3814,18 @@ void CShaderAPIDx8::UpdateFrameSyncQuery( int queryIndex, bool bIssue )
 		}
 		m_bQueryIssued[queryIndex] = false;
 		// dimhotepus: S_FALSE can be returned when driver resetted.
-		Assert(hr == S_OK || hr == S_FALSE || hr == D3DERR_DEVICELOST);
+		Assert(hr == S_OK || hr == S_FALSE || hr == D3DERR_DEVICELOST || hr == D3DERR_DEVICEHUNG);
 
 		if ( hr == D3DERR_DEVICELOST )
 		{
 			MarkDeviceLost( );
+			return;
+		}
+
+		// dimhotepus: Handle hung device (TDR) case.
+		if ( hr == D3DERR_DEVICEHUNG )
+		{
+			MarkDeviceHung( );
 			return;
 		}
 	}
@@ -11649,11 +11656,23 @@ int CShaderAPIDx8::OcclusionQuery_GetNumPixelsRendered( ShaderAPIOcclusionQuery_
 {
 	LOCK_SHADERAPI();
 	IDirect3DQuery9 *pQuery = (IDirect3DQuery9 *)handle;
+	if ( !pQuery )
+		return OCCLUSION_QUERY_RESULT_ERROR;
+
+	// dimhotepus: The query dies with the device (lost / hung / reset pending).
+	// Its result never comes, so do not let callers wait for it.
+	if ( IsDeactivated() )
+		return OCCLUSION_QUERY_RESULT_ERROR;
 
 	tmZone( TELEMETRY_LEVEL1, TMZF_NONE, "%s", __FUNCTION__ );
 
-	DWORD nPixels;
+	DWORD nPixels = 0;
 	HRESULT hr = pQuery->GetData( &nPixels, sizeof( nPixels ), bFlush ? D3DGETDATA_FLUSH : 0 );
+
+	// This means the query isn't finished yet, game will have to use the previous query's
+	// results and not reissue the query; wait for query to finish later.
+	if ( hr == S_FALSE )
+		return OCCLUSION_QUERY_RESULT_PENDING;
 
 	// This means that the query will not finish and resulted in an error, game should use
 	// the previous query's results and not reissue the query
@@ -11664,15 +11683,19 @@ int CShaderAPIDx8::OcclusionQuery_GetNumPixelsRendered( ShaderAPIOcclusionQuery_
 		return OCCLUSION_QUERY_RESULT_ERROR;
 	}
 
+	// dimhotepus: Handle hung device (TDR) case.
+	if ( hr == D3DERR_DEVICEHUNG )
+	{
+		MarkDeviceHung( );
+		return OCCLUSION_QUERY_RESULT_ERROR;
+	}
+
 	// This means that the query will not finish and resulted in an error, game should use
 	// the previous query's results and not reissue the query
-	if ( hr == D3DERR_NOTAVAILABLE )
+	// dimhotepus: Any other failure (D3DERR_NOTAVAILABLE, D3DERR_DEVICEREMOVED,
+	// D3DERR_DRIVERINTERNALERROR, ...) leaves nPixels unset, never return it.
+	if ( FAILED( hr ) )
 		return OCCLUSION_QUERY_RESULT_ERROR;
-
-	// This means the query isn't finished yet, game will have to use the previous query's
-	// results and not reissue the query; wait for query to finish later.
-	if ( hr == S_FALSE )
-		return OCCLUSION_QUERY_RESULT_PENDING;
 
 	// NOTE: This appears to work around a driver bug for ATI on Vista
 	if ( nPixels & 0x80000000 )

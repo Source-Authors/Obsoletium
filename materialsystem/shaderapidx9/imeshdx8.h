@@ -14,6 +14,7 @@
 #endif
 
 
+#include "locald3dtypes.h"
 #include "meshbase.h"
 #include "shaderapi/ishaderapi.h"
 
@@ -94,5 +95,37 @@ public:
 
 	virtual void MarkUnusedVertexFields( unsigned int nFlags, int nTexCoordCount, bool *pUnusedTexCoords ) = 0;
 };
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Device buffers that must survive a real GPU reset (TDR).
+//
+// Direct3D 9Ex keeps no copy of D3DPOOL_DEFAULT buffers.  After the adapter
+// was reset the old buffers are dead, so static buffers keep their contents in
+// system memory and are recreated from it after IDirect3DDevice9Ex::ResetEx.
+// Dynamic buffers just drop their D3D buffers, the next lock recreates them.
+//-----------------------------------------------------------------------------
+abstract_class IDeviceResetBuffer
+{
+public:
+	// Drops the D3D buffer of the old device.  Contents are kept.
+	virtual void ReleaseDeviceBuffer() = 0;
+
+	// Recreates the D3D buffer on the reset device and uploads the contents.
+	// Returns false when the buffer could not be created.  Adds uploaded bytes.
+	virtual bool RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes ) = 0;
+
+protected:
+	~IDeviceResetBuffer() = default;
+};
+
+// Called by the buffers themselves (construction / destruction).
+void RegisterDeviceResetBuffer( IDeviceResetBuffer *pBuffer );
+void UnregisterDeviceResetBuffer( IDeviceResetBuffer *pBuffer );
+
+// Called by the device around ResetEx after a real GPU reset.  The material
+// system must be single threaded (resources released) during both calls.
+void ReleaseDeviceResetBuffers();
+void RestoreDeviceResetBuffers( IDirect3DDevice9Ex *pD3D, int &nRestored, int &nFailed, size_t &nUploadedBytes );
 
 #endif // IMESHDX8_H

@@ -20,6 +20,8 @@
 #define NOMINMAX
 #include <d3d11_4.h>
 
+#include <vector>
+
 #include "locald3dtypes.h"
 #include "pipeline_state_dx11.h"
 #include "bitmap/imageformat.h"
@@ -33,6 +35,22 @@ class CPixelWriter;
 
 namespace s1::shaderapidx11 {
 
+// System memory copy of one subresource that TexLock writes into, like the
+// system memory copy of a D3D9 managed texture: D3D9 locks keep the texture
+// contents, and callers rely on it (lightmap pages are locked whole, then
+// only one surface is written).
+struct TextureLockShadowDx11_t {
+  UINT m_nSubresource{0};
+  // Row pitch and row count (block rows for compressed formats) of the
+  // whole subresource.
+  int m_nPitch{0};
+  int m_nRows{0};
+  // The read back failed (device removed, out of memory): the copy is not
+  // the texture contents, drop it on unlock.
+  bool m_bDiscardOnUnlock{false};
+  std::vector<unsigned char> m_Bits;
+};
+
 // One D3D11 texture with its views.
 struct TextureResourceDx11_t {
   s1::win::com::com_ptr<ID3D11Resource> m_pResource;
@@ -45,6 +63,11 @@ struct TextureResourceDx11_t {
   s1::win::com::com_ptr<ID3D11DepthStencilView> m_pDSV;
   // Read only depth stencil view, depth textures only.
   s1::win::com::com_ptr<ID3D11DepthStencilView> m_pReadOnlyDSV;
+  // Lock copies of subresources TexLock wrote, see TextureLockShadowDx11_t.
+  std::vector<TextureLockShadowDx11_t> m_LockShadows;
+  // Something may have written the resource since it was created: the
+  // first lock has to read it back.  New resources are zeroed.
+  bool m_bMayHaveContents{false};
 
   void Release();
   bool IsValid() const { return m_pResource.GetInterfacePtr() != nullptr; }
@@ -185,11 +208,15 @@ void LoadTextureImage(Texture_t &tex, int nCopy, int level, int face, int zOffse
 void LoadTextureFromVTF(Texture_t &tex, int nCopy, IVTFTexture *pVTF,
                         int iVTFFrame);
 
-// Locks part of a texture for writing with a pixel writer.  The data is
-// uploaded on unlock.
+// Locks part of a texture for writing with a pixel writer.  The pixel writer
+// gets the current texture contents (a lock copy, read back from the GPU on
+// the first lock), the locked rectangle is uploaded on unlock.
 bool LockTexture(Texture_t &tex, int nCopy, int level, int face, int xOffset,
                  int yOffset, int width, int height, CPixelWriter &writer);
 void UnlockTexture(Texture_t &tex, int nCopy, int level, int face);
+// Drops the lock copies of every copy of |tex|.  Call it after anything but
+// TexLock writes the texture, the next lock reads it back again.
+void InvalidateLockShadows(Texture_t &tex);
 
 }  // namespace s1::shaderapidx11
 

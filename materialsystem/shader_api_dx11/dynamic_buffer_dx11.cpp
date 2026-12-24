@@ -2,6 +2,8 @@
 
 #include "dynamic_buffer_dx11.h"
 
+#include <mutex>
+
 #include "locald3dtypes.h"
 #include "shaderapi_global.h"
 
@@ -33,6 +35,11 @@ ID3D11DeviceContext4 *Context() {
   return g_pShaderDeviceDx11->D3D11DeviceContext().GetInterfacePtr();
 }
 
+// Live buffers, see CBufferDx11Base::ReleaseAllDeviceBuffers.  Buffers are
+// created and destroyed on loader threads too.
+std::mutex g_BufferListMutex;
+CBufferDx11Base *g_pFirstBuffer{nullptr};
+
 }  // namespace
 
 CBufferDx11Base::CBufferDx11Base(D3D11_BIND_FLAG bind, int nBufferSize,
@@ -43,18 +50,24 @@ CBufferDx11Base::CBufferDx11Base(D3D11_BIND_FLAG bind, int nBufferSize,
       m_pSysmemBuffer{nullptr},
       m_nSysmemBufferStartBytes{0},
       m_nSysmemBufferEndBytes{0},
+      m_pShadow{nullptr},
       m_pLockMemory{nullptr},
       m_nLockMemorySize{0},
       m_nLockOffset{0},
       m_nLockSize{0},
       m_nWrittenBytes{0},
       m_pDebugName{pDebugName},
+      m_pPrevBuffer{nullptr},
+      m_pNextBuffer{nullptr},
       m_bDynamic{bDynamic},
       m_bLocked{false},
       m_bMapped{false},
       m_bFlush{true},
       m_bLockReadOnly{false},
-      m_bLateCreateShouldDiscard{false} {
+      m_bLateCreateShouldDiscard{false},
+      m_bLockScratch{false} {
+  Link();
+
   if (!bCreateNow) return;
 
   if (!g_pShaderUtil->IsRenderThreadSafe()) {
@@ -66,9 +79,16 @@ CBufferDx11Base::CBufferDx11Base(D3D11_BIND_FLAG bind, int nBufferSize,
 }
 
 CBufferDx11Base::~CBufferDx11Base() {
+  Unlink();
+
   if (m_bMapped) {
     Context()->Unmap(m_pBuffer, 0);
     m_bMapped = false;
+  }
+
+  if (m_pShadow) {
+    MemAlloc_FreeAligned(m_pShadow);
+    m_pShadow = nullptr;
   }
 
   if (m_pLockMemory) {
@@ -98,6 +118,12 @@ bool CBufferDx11Base::Create() {
 
   const HRESULT hr{Device()->CreateBuffer(&desc, nullptr, &m_pBuffer)};
   if (FAILED(hr)) {
+    // Device removed: created again when the device is recreated.
+    if (IsDeviceRemovedError(hr) || g_pShaderDeviceDx11->IsDeactivated()) {
+      g_pShaderDeviceDx11->NotifyDeviceRemoved(hr);
+      return false;
+    }
+
     Warning(__FUNCTION__
             ": ID3D11Device::CreateBuffer(size = %d, bind = 0x%x, dynamic = "
             "%s) failed w/e %s.\n",
@@ -125,6 +151,10 @@ unsigned char *CBufferDx11Base::LockBytes(int nOffset, int nSize,
   if (!m_pSysmemBuffer && !g_pShaderUtil->IsRenderThreadSafe()) {
     m_pSysmemBuffer =
         static_cast<unsigned char *>(MemAlloc_AllocAligned(m_nBufferSize, 16));
+    // Static buffers keep their previous contents (D3D9 semantics).
+    if (!m_bDynamic && m_pShadow) {
+      memcpy(m_pSysmemBuffer, m_pShadow, m_nBufferSize);
+    }
     m_nSysmemBufferStartBytes = nOffset;
     m_nSysmemBufferEndBytes = nOffset;
   }
@@ -139,74 +169,72 @@ unsigned char *CBufferDx11Base::LockBytes(int nOffset, int nSize,
     return m_pSysmemBuffer + nOffset;
   }
 
-  if (!m_pBuffer && !Create()) return nullptr;
+  (void)bReadback;
 
   if (m_bDynamic) {
-    D3D11_MAPPED_SUBRESOURCE mapped;
-    const HRESULT hr{Context()->Map(
-        m_pBuffer, 0,
-        bDiscard ? D3D11_MAP_WRITE_DISCARD : D3D11_MAP_WRITE_NO_OVERWRITE, 0,
-        &mapped)};
-    if (FAILED(hr)) {
+    // E_FAIL: Create failed (and warned, or reported the device removed).
+    HRESULT hr{E_FAIL};
+    if (m_pBuffer || Create()) {
+      D3D11_MAPPED_SUBRESOURCE mapped;
+      hr = Context()->Map(
+          m_pBuffer, 0,
+          bDiscard ? D3D11_MAP_WRITE_DISCARD : D3D11_MAP_WRITE_NO_OVERWRITE, 0,
+          &mapped);
+      if (SUCCEEDED(hr)) {
+        m_bMapped = true;
+        m_bLocked = true;
+        return static_cast<unsigned char *>(mapped.pData) + nOffset;
+      }
+    }
+
+    if (IsDeviceRemovedError(hr) || g_pShaderDeviceDx11->IsDeactivated()) {
+      // Device removed: callers (CMeshBuilder) must get memory to write, the
+      // data is dropped.  The buffer is recreated with the device.
+      g_pShaderDeviceDx11->NotifyDeviceRemoved(hr);
+
+      if (m_nLockMemorySize < nSize) {
+        if (m_pLockMemory) MemAlloc_FreeAligned(m_pLockMemory);
+        m_pLockMemory = static_cast<unsigned char *>(
+            MemAlloc_AllocAligned(max(nSize, 16), 16));
+        m_nLockMemorySize = max(nSize, 16);
+      }
+
+      m_bLockScratch = true;
+      m_bLocked = true;
+      return m_pLockMemory;
+    }
+
+    if (m_pBuffer) {
       Warning(__FUNCTION__
               ": ID3D11DeviceContext::Map(offset = 0x%x, size = 0x%x, "
               "discard = %s) failed w/e %s.\n",
               nOffset, nSize, bDiscard ? "yes" : "no",
               s1::win::com::com_error_category().message(hr).c_str());
-      return nullptr;
     }
-
-    m_bMapped = true;
-    m_bLocked = true;
-    return static_cast<unsigned char *>(mapped.pData) + nOffset;
+    return nullptr;
   }
 
-  // Static buffer: CPU memory, uploaded on unlock.
-  if (m_nLockMemorySize < nSize) {
-    if (m_pLockMemory) MemAlloc_FreeAligned(m_pLockMemory);
-    m_pLockMemory =
-        static_cast<unsigned char *>(MemAlloc_AllocAligned(nSize, 16));
-    m_nLockMemorySize = nSize;
-  }
-
-  // D3D9 keeps the previous contents of a static buffer, read them back if
-  // this lock covers data that was written already.
-  if (bReadback && nOffset < m_nWrittenBytes && nSize > 0) {
-    D3D11_BUFFER_DESC desc = {};
-    desc.ByteWidth = static_cast<UINT>(nSize);
-    desc.Usage = D3D11_USAGE_STAGING;
-    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-
-    s1::win::com::com_ptr<ID3D11Buffer> staging;
-    HRESULT hr{Device()->CreateBuffer(&desc, nullptr, &staging)};
-    if (SUCCEEDED(hr)) {
-      D3D11_BOX box = {static_cast<UINT>(nOffset), 0, 0,
-                       static_cast<UINT>(nOffset + nSize), 1, 1};
-      Context()->CopySubresourceRegion(staging, 0, 0, 0, 0, m_pBuffer, 0,
-                                       &box);
-
-      D3D11_MAPPED_SUBRESOURCE mapped;
-      hr = Context()->Map(staging, 0, D3D11_MAP_READ, 0, &mapped);
-      if (SUCCEEDED(hr)) {
-        memcpy(m_pLockMemory, mapped.pData, nSize);
-        Context()->Unmap(staging, 0);
-      }
-    }
-
-    if (FAILED(hr)) {
-      Warning(__FUNCTION__ ": Unable to read back static buffer w/e %s.\n",
-              s1::win::com::com_error_category().message(hr).c_str());
-      memset(m_pLockMemory, 0, nSize);
-    }
+  // Static buffer: the system memory copy, uploaded on unlock.  It keeps the
+  // previous contents like D3D9 (no GPU read back) and works while the
+  // device is removed.  The D3D buffer is created at upload.
+  if (!m_pShadow) {
+    m_pShadow =
+        static_cast<unsigned char *>(MemAlloc_AllocAligned(m_nBufferSize, 16));
+    memset(m_pShadow, 0, m_nBufferSize);
   }
 
   m_bLocked = true;
-  return m_pLockMemory;
+  return m_pShadow + nOffset;
 }
 
 void CBufferDx11Base::UnlockBytes(int nWrittenSize) {
   if (!m_bLocked) return;
   m_bLocked = false;
+
+  if (m_bLockScratch) {
+    m_bLockScratch = false;
+    return;
+  }
 
   if (m_pSysmemBuffer) {
     if (!m_bLockReadOnly) {
@@ -222,48 +250,86 @@ void CBufferDx11Base::UnlockBytes(int nWrittenSize) {
     return;
   }
 
-  if (m_bLockReadOnly || nWrittenSize <= 0 || !m_pBuffer) return;
+  if (m_bLockReadOnly || nWrittenSize <= 0 || m_bDynamic) return;
 
   nWrittenSize = min(nWrittenSize, m_nLockSize);
-  D3D11_BOX box = {static_cast<UINT>(m_nLockOffset), 0, 0,
-                   static_cast<UINT>(m_nLockOffset + nWrittenSize), 1, 1};
-  Context()->UpdateSubresource(m_pBuffer, 0, &box, m_pLockMemory, 0, 0);
   m_nWrittenBytes = max(m_nWrittenBytes, m_nLockOffset + nWrittenSize);
+  UploadStaticRange(m_nLockOffset, nWrittenSize);
+}
+
+void CBufferDx11Base::UploadStaticRange(int nOffset, int nSize) {
+  Assert(!m_bDynamic && m_pShadow);
+  if (nSize <= 0 || !m_pShadow) return;
+
+  // Created while the device was removed: the data stays in the copy and is
+  // uploaded when the device is recreated.
+  if (!m_pBuffer && !Create()) return;
+
+  D3D11_BOX box = {static_cast<UINT>(nOffset), 0, 0,
+                   static_cast<UINT>(nOffset + nSize), 1, 1};
+  Context()->UpdateSubresource(m_pBuffer, 0, &box, m_pShadow + nOffset, 0, 0);
 }
 
 void CBufferDx11Base::HandleLateCreation() {
   if (!m_pSysmemBuffer) return;
 
-  if (!m_pBuffer && !Create()) return;
-
   const int nStart = m_nSysmemBufferStartBytes;
   const int nBytes = m_nSysmemBufferEndBytes - nStart;
 
-  if (nBytes > 0) {
-    if (m_bDynamic) {
-      D3D11_MAPPED_SUBRESOURCE mapped;
-      const HRESULT hr{Context()->Map(m_pBuffer, 0,
-                                      m_bLateCreateShouldDiscard
-                                          ? D3D11_MAP_WRITE_DISCARD
-                                          : D3D11_MAP_WRITE_NO_OVERWRITE,
-                                      0, &mapped)};
-      if (FAILED(hr)) {
-        Warning(__FUNCTION__ ": ID3D11DeviceContext::Map failed w/e %s.\n",
-                s1::win::com::com_error_category().message(hr).c_str());
-        AssertMsg(false, "Failed to map buffer.");
-        // Retry later.
-        return;
+  if (!m_bDynamic) {
+    // Static: into the system memory copy, uploaded when the D3D buffer can
+    // be created (now, or after device recreation).
+    if (nBytes > 0) {
+      if (!m_pShadow) {
+        m_pShadow = static_cast<unsigned char *>(
+            MemAlloc_AllocAligned(m_nBufferSize, 16));
+        memset(m_pShadow, 0, m_nBufferSize);
       }
 
+      memcpy(m_pShadow + nStart, m_pSysmemBuffer + nStart, nBytes);
+      m_nWrittenBytes = max(m_nWrittenBytes, nStart + nBytes);
+      UploadStaticRange(nStart, nBytes);
+    } else if (!m_pBuffer) {
+      // Nothing written: still create it, like before (bound as is).
+      (void)Create();
+    }
+
+    m_bLateCreateShouldDiscard = false;
+    MemAlloc_FreeAligned(m_pSysmemBuffer);
+    m_pSysmemBuffer = nullptr;
+    m_nSysmemBufferStartBytes = 0;
+    m_nSysmemBufferEndBytes = 0;
+    return;
+  }
+
+  // Dynamic data written while the device is removed is dropped, like the
+  // scratch locks.
+  bool bDrop = false;
+  if (!m_pBuffer && !Create()) {
+    if (!g_pShaderDeviceDx11->IsDeactivated()) return;  // Retry later.
+    bDrop = true;
+  }
+
+  if (nBytes > 0 && !bDrop) {
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    const HRESULT hr{Context()->Map(m_pBuffer, 0,
+                                    m_bLateCreateShouldDiscard
+                                        ? D3D11_MAP_WRITE_DISCARD
+                                        : D3D11_MAP_WRITE_NO_OVERWRITE,
+                                    0, &mapped)};
+    if (SUCCEEDED(hr)) {
       memcpy(static_cast<unsigned char *>(mapped.pData) + nStart,
              m_pSysmemBuffer + nStart, nBytes);
       Context()->Unmap(m_pBuffer, 0);
+    } else if (IsDeviceRemovedError(hr) ||
+               g_pShaderDeviceDx11->IsDeactivated()) {
+      g_pShaderDeviceDx11->NotifyDeviceRemoved(hr);
     } else {
-      D3D11_BOX box = {static_cast<UINT>(nStart), 0, 0,
-                       static_cast<UINT>(nStart + nBytes), 1, 1};
-      Context()->UpdateSubresource(m_pBuffer, 0, &box,
-                                   m_pSysmemBuffer + nStart, 0, 0);
-      m_nWrittenBytes = max(m_nWrittenBytes, nStart + nBytes);
+      Warning(__FUNCTION__ ": ID3D11DeviceContext::Map failed w/e %s.\n",
+              s1::win::com::com_error_category().message(hr).c_str());
+      AssertMsg(false, "Failed to map buffer.");
+      // Retry later.
+      return;
     }
   }
 
@@ -272,6 +338,57 @@ void CBufferDx11Base::HandleLateCreation() {
   m_pSysmemBuffer = nullptr;
   m_nSysmemBufferStartBytes = 0;
   m_nSysmemBufferEndBytes = 0;
+}
+
+void CBufferDx11Base::Link() {
+  std::scoped_lock lock{g_BufferListMutex};
+  m_pPrevBuffer = nullptr;
+  m_pNextBuffer = g_pFirstBuffer;
+  if (g_pFirstBuffer) g_pFirstBuffer->m_pPrevBuffer = this;
+  g_pFirstBuffer = this;
+}
+
+void CBufferDx11Base::Unlink() {
+  std::scoped_lock lock{g_BufferListMutex};
+  if (m_pPrevBuffer) {
+    m_pPrevBuffer->m_pNextBuffer = m_pNextBuffer;
+  } else {
+    Assert(g_pFirstBuffer == this);
+    g_pFirstBuffer = m_pNextBuffer;
+  }
+  if (m_pNextBuffer) m_pNextBuffer->m_pPrevBuffer = m_pPrevBuffer;
+  m_pPrevBuffer = m_pNextBuffer = nullptr;
+}
+
+void CBufferDx11Base::ReleaseAllDeviceBuffers() {
+  std::scoped_lock lock{g_BufferListMutex};
+  for (CBufferDx11Base *b{g_pFirstBuffer}; b; b = b->m_pNextBuffer) {
+    // Recovery runs between frames, nothing is locked then.
+    Assert(!b->m_bMapped);
+    if (b->m_bMapped) {
+      Context()->Unmap(b->m_pBuffer, 0);
+      b->m_bMapped = false;
+    }
+    SafeRelease(b->m_pBuffer);
+  }
+}
+
+void CBufferDx11Base::RestoreAllDeviceBuffers(int &count, size_t &bytes) {
+  count = 0;
+  bytes = 0;
+
+  std::scoped_lock lock{g_BufferListMutex};
+  for (CBufferDx11Base *b{g_pFirstBuffer}; b; b = b->m_pNextBuffer) {
+    // Dynamic buffers: created on their next lock, contents are per frame.
+    // Static ones never written: created on their first upload.
+    if (b->m_bDynamic || !b->m_pShadow || b->m_nWrittenBytes <= 0) continue;
+
+    b->UploadStaticRange(0, b->m_nWrittenBytes);
+    if (b->m_pBuffer) {
+      ++count;
+      bytes += static_cast<size_t>(b->m_nBufferSize);
+    }
+  }
 }
 
 //-----------------------------------------------------------------------------

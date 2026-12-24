@@ -20,6 +20,8 @@
 
 #ifdef _WIN32
 #include "windows/com_ptr.h"
+
+#include <atomic>
 #endif
 
 
@@ -326,23 +328,51 @@ protected:
 	int					m_DeviceSupportsCreateQuery;
 
 	ShaderDeviceInfo_t	m_PendingVideoModeChangeConfig;
-	DeviceState_t		m_DeviceState;
+	// dimhotepus: Written on the device thread, read on any (IsDeactivated).
+	std::atomic<DeviceState_t>	m_DeviceState;
 
-	bool				m_bOtherAppInitializing : 1;
+	// dimhotepus: Flags written by more than one thread (main and material queue /
+	// device thread) are atomics.  They were bit fields sharing one memory
+	// location, so a write to one could overwrite a concurrent write to another
+	// (like a "device lost" from an occlusion query on the main thread).
+	std::atomic_bool	m_bOtherAppInitializing;
 	// D3DERR_DEVICELOST support handling support.
-	bool				m_bQueuedDeviceLost : 1;
+	std::atomic_bool	m_bQueuedDeviceLost;
 	// dimhotepus: Add D3DERR_DEVICEHUNG handling support.
-	bool				m_bQueuedDeviceHung : 1;
+	std::atomic_bool	m_bQueuedDeviceHung;
 	// dimhotepus: Add D3DERR_OUTOFVIDEOMEMORY handling support. Similar to D3DERR_DEVICEHUNG + try to free GPU memory.
-	bool				m_bQueuedDeviceOutOfGpuMemory: 1;
+	std::atomic_bool	m_bQueuedDeviceOutOfGpuMemory;
 	// dimhotepus: Add S_PRESENT_MODE_CHANGED handling support.
-	bool				m_bQueuedDeviceDisplayModeChange: 1;
+	std::atomic_bool	m_bQueuedDeviceDisplayModeChange;
 	// dimhotepus: Add S_PRESENT_OCCLUDED handling support.
-	bool				m_bRenderingOccluded : 1;
-	bool				m_IsResizing : 1;
-	bool				m_bPendingVideoModeChange : 1;
-	bool				m_bUsingStencil : 1;
-	bool				m_bResourcesReleased : 1;
+	std::atomic_bool	m_bRenderingOccluded;
+	std::atomic_bool	m_bPendingVideoModeChange;
+	std::atomic_bool	m_bResourcesReleased;
+	// Written on device creation only.
+	bool				m_IsResizing;
+	bool				m_bUsingStencil;
+
+	// dimhotepus: The GPU was reset (TDR) or the device lost / hung / removed.  All
+	// D3DPOOL_DEFAULT buffers must be freed before ResetEx.  Set from any thread
+	// (occlusion queries run on the main one), so not a bit field sharing a
+	// memory location with the flags above.
+	std::atomic_bool	m_bAdapterReset;
+	// dimhotepus: The adapter reset was simulated by mat_forcelostdevice / mat_forcehungdevice.
+	// Device thread only.
+	bool				m_bAdapterResetSimulated;
+	// dimhotepus: Static buffers were freed for the adapter reset and must be restored.
+	// Device thread only.
+	bool				m_bDeviceBuffersReleased;
+
+	// dimhotepus: ResetEx in ResizeWindow failed, resources stay released until
+	// TryDeviceReset succeeds.  Device thread only.
+	bool				m_bResizeResetFailed;
+
+	// dimhotepus: When ResetEx started to fail while foreground after an adapter
+	// reset or a failed ResizeWindow, 0 if not.
+	double				m_flAdapterResetFailStart;
+	// dimhotepus: Times of the last real GPU reset recoveries, 0 if empty.
+	double				m_flAdapterResetTimes[3];
 
 	// amount of stencil variation we have available
 	int					m_iStencilBufferBits;
@@ -361,7 +391,8 @@ protected:
 	// for every ReleaseResources call there should be a matching call to
 	// ReacquireResources, only the last top-level ReacquireResources will
 	// have effect. Nested ReleaseResources calls are bugs.
-	int	m_numReleaseResourcesRefCount;
+	// dimhotepus: Written on the device thread, read on any (IsDeactivated).
+	std::atomic_int	m_numReleaseResourcesRefCount;
 
 #ifdef DEBUG
 	// dimhotepus: Some DirectX API calls require to be performed on the same

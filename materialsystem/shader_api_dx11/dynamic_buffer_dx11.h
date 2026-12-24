@@ -6,11 +6,14 @@
 // * Dynamic buffers are D3D11_USAGE_DYNAMIC and are locked with
 //   D3D11_MAP_WRITE_NO_OVERWRITE (append) or D3D11_MAP_WRITE_DISCARD (wrap /
 //   flush), exactly like D3DLOCK_NOOVERWRITE / D3DLOCK_DISCARD.
-// * Static buffers are D3D11_USAGE_DEFAULT.  A lock returns CPU memory which
-//   is uploaded with UpdateSubresource on unlock.  D3D9 keeps the previous
-//   contents of a static buffer when it is locked again, so a lock over data
-//   that was already written reads it back first (static buffers are
-//   normally written once, so that is rare).
+// * Static buffers are D3D11_USAGE_DEFAULT.  They keep a system memory copy
+//   (D3DPOOL_MANAGED style): a lock returns it, unlock uploads the locked
+//   range with UpdateSubresource.  The copy keeps the previous contents of a
+//   static buffer when it is locked again, like D3D9, and restores the
+//   buffer after the device is recreated (device removed, adapter change).
+// * Dynamic buffers are recreated empty after device recreation, like D3D9
+//   default pool buffers after a reset.  While the device is removed their
+//   locks return scratch memory: writes are dropped.
 // * Off the render thread (queued material system) data goes to system
 //   memory and is uploaded in HandleLateCreation, like D3D9.
 
@@ -20,6 +23,7 @@
 #define NOMINMAX
 #include <d3d11_4.h>
 #include <atomic>
+#include <cstddef>
 
 #include "windows/com_ptr.h"
 #include "materialsystem/imaterialsystem.h"
@@ -61,15 +65,26 @@ class CBufferDx11Base {
 
 
   // Locks [nOffset, nOffset + nSize) for writing (or reading).  bDiscard is
-  // used for dynamic buffers only.
+  // used for dynamic buffers only.  bReadback is unused: static buffers keep
+  // a system memory copy with the previous contents.
   unsigned char *LockBytes(int nOffset, int nSize, bool bDiscard,
                            bool bReadOnly, bool bReadback);
   // Ends a lock.  nWrittenSize bytes from the lock start are uploaded for
   // static buffers.
   void UnlockBytes(int nWrittenSize);
 
+  // Device recreation.  Release drops the D3D buffers of every live buffer,
+  // Restore recreates static buffers from their system memory copies (dynamic
+  // ones are created again on their next lock).  Render thread, no buffer
+  // locked.  |count| / |bytes| are the restored static buffers.
+  static void ReleaseAllDeviceBuffers();
+  static void RestoreAllDeviceBuffers(int &count, size_t &bytes);
+
  protected:
   bool Create();
+  // Static buffers: uploads [nOffset, nOffset + nSize) of the system memory
+  // copy when the D3D buffer exists (or can be created).
+  void UploadStaticRange(int nOffset, int nSize);
 
   s1::win::com::com_ptr<ID3D11Buffer> m_pBuffer;
   D3D11_BIND_FLAG m_BindFlag;
@@ -80,7 +95,10 @@ class CBufferDx11Base {
   int m_nSysmemBufferStartBytes;
   int m_nSysmemBufferEndBytes;
 
-  // Static buffer lock.
+  // Static buffers: system memory copy of the whole buffer, locks return it.
+  unsigned char *m_pShadow;
+  // Dynamic buffers: lock target while the device is removed (writes are
+  // dropped).
   unsigned char *m_pLockMemory;
   int m_nLockMemorySize;
   int m_nLockOffset;
@@ -90,12 +108,22 @@ class CBufferDx11Base {
 
   const char *m_pDebugName;
 
+  // Live buffers, for device recreation.
+  CBufferDx11Base *m_pPrevBuffer;
+  CBufferDx11Base *m_pNextBuffer;
+
   bool m_bDynamic : 1;
   bool m_bLocked : 1;
   bool m_bMapped : 1;
   bool m_bFlush : 1;
   bool m_bLockReadOnly : 1;
   bool m_bLateCreateShouldDiscard : 1;
+  // Lock went to m_pLockMemory (device removed), nothing to unmap / upload.
+  bool m_bLockScratch : 1;
+
+ private:
+  void Link();
+  void Unlink();
 };
 
 class CVertexBuffer final : public CBufferDx11Base {

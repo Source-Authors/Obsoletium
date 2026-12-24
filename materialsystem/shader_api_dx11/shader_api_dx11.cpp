@@ -9,6 +9,7 @@
 #include <type_traits>
 
 #include "com_ptr_release_dx11.h"
+#include "dynamic_buffer_dx11.h"
 #include "input_layout_dx11.h"
 #include "shader_device_dx11.h"
 #include "shader_manager_dx11.h"
@@ -453,6 +454,99 @@ void CShaderAPIDx11::ReleaseShaderObjects() {
   ResetDeviceContextState();
 }
 
+void CShaderAPIDx11::ReleaseDeviceObjects() {
+  LOCK_SHADERAPI();
+
+  // Dynamic meshes and buffered primitives belong to the old device.  The
+  // device is removed: nothing to draw them with.
+  MeshMgr()->ReleaseBuffers();
+  CBufferDx11Base::ReleaseAllDeviceBuffers();
+  // Desired streams point to released buffers: the next mesh binds its own.
+  for (auto &stream : m_Streams) stream = {};
+  m_pIndexBuffer = nullptr;
+
+  // The material system deleted its textures in ReleaseShaderObjects.  Any
+  // left belong to someone else: their D3D resources go, the handles stay.
+  int textures{0};
+  for (ShaderAPITextureHandle_t h = m_Textures.Head();
+       h != m_Textures.InvalidIndex(); h = m_Textures.Next(h)) {
+    if (TextureIsAllocated(h)) ++textures;
+  }
+  if (textures) {
+    Warning("shaderapidx11: %d texture(s) outside the material system lost "
+            "their contents with the device.\n",
+            textures);
+  }
+  ReleaseAllTextures();
+
+  ReleasePooledDepthBuffers();
+  SafeRelease(m_pBackBufferCopySRV);
+  SafeRelease(m_pBackBufferCopy);
+
+  // Freed by the occlusion query manager in ReleaseShaderObjects already.
+  Assert(m_OcclusionQueries.Count() == 0);
+  for (auto &q : m_OcclusionQueries) SafeRelease(q);
+  m_OcclusionQueries.Purge();
+  SafeRelease(m_pSyncQuery);
+  SafeRelease(m_pAnnotation);
+
+  m_UtilityShaders.Shutdown();
+  m_ConstantBuffers.Shutdown();
+  // Bumps the generation: state memos and per texture samplers are dropped.
+  m_StateCache.Shutdown();
+
+  g_pShaderManagerDx11->ReleaseDeviceObjects();
+
+  ResetDeviceContextState();
+}
+
+bool CShaderAPIDx11::RestoreDeviceObjects() {
+  LOCK_SHADERAPI();
+
+  ID3D11Device5 *device = g_pShaderDeviceDx11->Device();
+  ID3D11DeviceContext4 *context = g_pShaderDeviceDx11->Context();
+  if (!device || !context) return false;
+
+  m_StateCache.Init(device);
+  if (!m_ConstantBuffers.Init(device)) return false;
+  if (!m_UtilityShaders.Init(device)) return false;
+
+  {
+    D3D11_QUERY_DESC desc{};
+    desc.Query = D3D11_QUERY_EVENT;
+    if (FAILED(device->CreateQuery(&desc, &m_pSyncQuery))) {
+      SafeRelease(m_pSyncQuery);
+    }
+  }
+
+  if (FAILED(context->QueryInterface(IID_PPV_ARGS(&m_pAnnotation)))) {
+    SafeRelease(m_pAnnotation);
+  }
+
+  // Shaders from disk again, under the same handles.
+  int shaders{0};
+  const int failed_shaders{g_pShaderManagerDx11->RestoreDeviceObjects(shaders)};
+  if (failed_shaders) {
+    Warning("shaderapidx11: %d shader combo(s) could not be restored.\n",
+            failed_shaders);
+  }
+
+  int buffers{0};
+  size_t buffer_bytes{0};
+  CBufferDx11Base::RestoreAllDeviceBuffers(buffers, buffer_bytes);
+  MeshMgr()->RestoreBuffers();
+
+  DevMsg("shaderapidx11: Restored %d static shader combo(s), %d static "
+         "buffer(s) (%.1f MiB).\n",
+         shaders, buffers, buffer_bytes / (1024.0 * 1024.0));
+
+  InvalidateDeviceState();
+  SetRenderTarget();
+  ResetViewportToBackBuffer();
+  ClearBuffers(true, true, true, -1, -1);
+  return true;
+}
+
 void CShaderAPIDx11::RestoreShaderObjects() {
   // Scene targets may have changed size.
   SetRenderTarget();
@@ -867,6 +961,13 @@ void CShaderAPIDx11::ForceHardwareSync() {
   }
 
   if (FAILED(hr)) {
+    // A hung / reset GPU shows up here first when the engine syncs each
+    // frame: start the recovery right away instead of warning.
+    if (IsDeviceRemovedError(hr)) {
+      g_pShaderDeviceDx11->NotifyDeviceRemoved(hr);
+      return;
+    }
+
     Warning(__FUNCTION__ ": ID3D11DeviceContext::GetData failed w/e %s.\n",
             win::com::com_error_category().message(hr).c_str());
   }

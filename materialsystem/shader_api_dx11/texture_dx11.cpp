@@ -2,6 +2,8 @@
 
 #include "texture_dx11.h"
 
+#include <algorithm>
+
 #include "shader_device_dx11.h"
 #include "shaderapi_global.h"
 #include "com_ptr_release_dx11.h"
@@ -26,6 +28,18 @@ namespace {
 ID3D11Device5 *Device() { return g_pShaderDeviceDx11->Device(); }
 
 ID3D11DeviceContext4 *Context() { return g_pShaderDeviceDx11->Context(); }
+
+// Drops the outstanding lock if it is into |res|, see
+// TextureResourceDx11_t::Release.
+void ForgetLockOf(const TextureResourceDx11_t &res);
+
+// Drops the lock copies of |res| before something else writes it.  A lock
+// into |res| would write freed memory on unlock, drop it too (writing a
+// locked texture is a caller bug, D3D9 doesn't allow it either).
+void DropLockShadows(TextureResourceDx11_t &res) {
+  ForgetLockOf(res);
+  res.m_LockShadows.clear();
+}
 
 bool IsFormatSupported(DXGI_FORMAT format, UINT required) {
   if (format == DXGI_FORMAT_UNKNOWN) return false;
@@ -159,6 +173,9 @@ void SetName(ID3D11DeviceChild *child, const char *pDebugName,
 }  // namespace
 
 void TextureResourceDx11_t::Release() {
+  // A lock into a released resource would write freed lock copy memory on
+  // unlock.
+  ForgetLockOf(*this);
   SafeRelease(m_pSRV[0]);
   SafeRelease(m_pSRV[1]);
   for (auto &rtvs : m_RTVs) {
@@ -168,6 +185,9 @@ void TextureResourceDx11_t::Release() {
   SafeRelease(m_pDSV);
   SafeRelease(m_pReadOnlyDSV);
   SafeRelease(m_pResource);
+  // Free the memory, not only the elements.
+  std::vector<TextureLockShadowDx11_t>().swap(m_LockShadows);
+  m_bMayHaveContents = false;
 }
 
 Texture_t::Texture_t()
@@ -391,6 +411,8 @@ bool CreateD3DTexture(Texture_t &tex, int nCopy, ImageFormat dstFormat,
     if (SUCCEEDED(hr)) {
       res.m_pResource.Attach(texture.GetInterfacePtr(), true);
       if (bIsCubeMap) tex.m_Flags |= Texture_t::IS_CUBEMAP;
+      // Render targets are drawn to and cleared.
+      res.m_bMayHaveContents = bIsRenderTarget;
     }
   }
 
@@ -648,6 +670,7 @@ void UploadRegion(Texture_t &tex, TextureResourceDx11_t &res, int level,
     pitch = dst_pitch;
   }
 
+  res.m_bMayHaveContents = true;
   Context()->UpdateSubresource(res.m_pResource,
                                SubresourceIndex(tex, level, bVolume ? 0 : face),
                                &box, pData, pitch,
@@ -664,6 +687,8 @@ void LoadTextureImage(Texture_t &tex, int nCopy, int level, int face,
   if (level >= tex.m_NumLevels) return;
 
   TextureResourceDx11_t &res = tex.m_Copies[nCopy];
+  // The lock copies are stale now.
+  DropLockShadows(res);
   UploadRegion(tex, res, level, face, zOffset, xOffset, yOffset, width, height,
                srcFormat, pSrcData, srcStride);
 }
@@ -674,6 +699,9 @@ void LoadTextureFromVTF(Texture_t &tex, int nCopy, IVTFTexture *pVTF,
 
   TextureResourceDx11_t &res = tex.m_Copies[nCopy];
   if (!res.m_pResource) return;
+
+  // The lock copies are stale now.
+  DropLockShadows(res);
 
   const bool bVolume = (tex.m_Flags & Texture_t::IS_VOLUME) != 0;
   const bool bCube = (tex.m_Flags & Texture_t::IS_CUBEMAP) != 0;
@@ -719,15 +747,124 @@ namespace {
 // One outstanding texture lock (TexLock is not reentrant in D3D9 either).
 struct TextureLock_t {
   Texture_t *m_pTexture{nullptr};
+  const TextureResourceDx11_t *m_pResource{nullptr};
   int m_nCopy{0};
   int m_nLevel{0};
   int m_nFace{0};
   int m_x{0}, m_y{0}, m_w{0}, m_h{0};
   int m_nPitch{0};
+  // Locked rectangle in the lock copy, or in m_Memory when there is no lock
+  // copy (volume and depth textures).
+  const unsigned char *m_pBits{nullptr};
   CUtlMemory<unsigned char> m_Memory;
 };
 
 TextureLock_t s_Lock;
+
+void ForgetLockOf(const TextureResourceDx11_t &res) {
+  if (s_Lock.m_pTexture && s_Lock.m_pResource == &res) {
+    AssertMsg(false, "Releasing a locked texture.");
+    s_Lock.m_pTexture = nullptr;
+    s_Lock.m_pResource = nullptr;
+    s_Lock.m_pBits = nullptr;
+  }
+}
+
+// Reads subresource |nSubresource| (|mip_w| x |mip_h|) of a 2D / cube texture
+// into |shadow|.  Stalls until the GPU is done with the texture, happens once
+// per lock copy.
+bool ReadBackSubresource(TextureResourceDx11_t &res, UINT nSubresource,
+                         ImageFormat format, int mip_w, int mip_h,
+                         TextureLockShadowDx11_t &shadow) {
+  if (g_pShaderDeviceDx11->IsDeactivated()) return false;
+
+  s1::win::com::com_ptr<ID3D11Texture2D> src;
+  if (FAILED(res.m_pResource->QueryInterface(IID_PPV_ARGS(&src)))) return false;
+
+  D3D11_TEXTURE2D_DESC src_desc;
+  src->GetDesc(&src_desc);
+  if (src_desc.SampleDesc.Count > 1) return false;
+
+  // Block compressed subresources are copied in whole 4x4 blocks, within the
+  // physical (block padded) mip size, see UploadRegion.
+  const bool bCompressed = ImageLoader::IsCompressed(format);
+  const UINT w = bCompressed ? AlignValue(static_cast<UINT>(mip_w), 4U)
+                             : static_cast<UINT>(mip_w);
+  const UINT h = bCompressed ? AlignValue(static_cast<UINT>(mip_h), 4U)
+                             : static_cast<UINT>(mip_h);
+
+  D3D11_TEXTURE2D_DESC desc = {};
+  desc.Width = w;
+  desc.Height = h;
+  desc.MipLevels = 1;
+  desc.ArraySize = 1;
+  desc.Format = src_desc.Format;
+  desc.SampleDesc.Count = 1;
+  desc.Usage = D3D11_USAGE_STAGING;
+  desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+
+  s1::win::com::com_ptr<ID3D11Texture2D> staging;
+  HRESULT hr{Device()->CreateTexture2D(&desc, nullptr, &staging)};
+  if (FAILED(hr)) {
+    if (IsDeviceRemovedError(hr)) {
+      g_pShaderDeviceDx11->NotifyDeviceRemoved(hr);
+    } else {
+      Warning(__FUNCTION__ ": Unable to create staging texture w/e %s.\n",
+              s1::win::com::com_error_category().message(hr).c_str());
+    }
+    return false;
+  }
+
+  const D3D11_BOX box{0, 0, 0, w, h, 1};
+  Context()->CopySubresourceRegion(staging, 0, 0, 0, 0, src, nSubresource,
+                                   &box);
+
+  D3D11_MAPPED_SUBRESOURCE mapped;
+  hr = Context()->Map(staging, 0, D3D11_MAP_READ, 0, &mapped);
+  if (FAILED(hr)) {
+    if (IsDeviceRemovedError(hr)) {
+      g_pShaderDeviceDx11->NotifyDeviceRemoved(hr);
+    } else {
+      Warning(__FUNCTION__ ": Unable to map staging texture w/e %s.\n",
+              s1::win::com::com_error_category().message(hr).c_str());
+    }
+    return false;
+  }
+
+  const size_t row_bytes = static_cast<size_t>(shadow.m_nPitch);
+  const auto *pSrc = static_cast<const unsigned char *>(mapped.pData);
+  for (int row = 0; row < shadow.m_nRows; ++row) {
+    memcpy(shadow.m_Bits.data() + row * row_bytes,
+           pSrc + static_cast<size_t>(row) * mapped.RowPitch,
+           min(row_bytes, static_cast<size_t>(mapped.RowPitch)));
+  }
+  Context()->Unmap(staging, 0);
+  return true;
+}
+
+// Lock copy of |nSubresource|, created (and read back) on the first lock.
+TextureLockShadowDx11_t &FindOrCreateLockShadow(TextureResourceDx11_t &res,
+                                                UINT nSubresource,
+                                                ImageFormat format, int mip_w,
+                                                int mip_h) {
+  for (auto &shadow : res.m_LockShadows) {
+    if (shadow.m_nSubresource == nSubresource) return shadow;
+  }
+
+  TextureLockShadowDx11_t &shadow = res.m_LockShadows.emplace_back();
+  shadow.m_nSubresource = nSubresource;
+  shadow.m_nPitch = RowPitch(format, mip_w);
+  shadow.m_nRows = RowCount(format, mip_h);
+  // Zeroes are what a new D3D11 texture has: no read back for textures
+  // nothing wrote yet (lightmap pages are locked right after creation).
+  shadow.m_Bits.assign(
+      static_cast<size_t>(shadow.m_nPitch) * shadow.m_nRows, 0);
+  if (res.m_bMayHaveContents &&
+      !ReadBackSubresource(res, nSubresource, format, mip_w, mip_h, shadow)) {
+    shadow.m_bDiscardOnUnlock = true;
+  }
+  return shadow;
+}
 
 }  // namespace
 
@@ -740,12 +877,30 @@ bool LockTexture(Texture_t &tex, int nCopy, int level, int face, int xOffset,
   if (nCopy < 0 || nCopy >= tex.m_Copies.Count() ||
       !tex.m_Copies[nCopy].m_pResource)
     return false;
+  if (level < 0 || level >= tex.m_NumLevels) return false;
+  if (!(tex.m_Flags & Texture_t::IS_VOLUME) &&
+      (face < 0 || face >= tex.Faces()))
+    return false;
 
+  TextureResourceDx11_t &res = tex.m_Copies[nCopy];
   const ImageFormat format = tex.m_StorageFormat;
-  const int pitch = RowPitch(format, width);
-  const int rows = RowCount(format, height);
+
+  int mip_w, mip_h, mip_d;
+  MipDimensions(tex, level, mip_w, mip_h, mip_d);
+
+  // D3D9 fails locks outside of the surface too.
+  if (xOffset < 0 || yOffset < 0 || width <= 0 || height <= 0 ||
+      xOffset + width > mip_w || yOffset + height > mip_h) {
+    AssertMsg(false, "Texture lock rectangle is outside of the texture.");
+    return false;
+  }
+  if (ImageLoader::IsCompressed(format) && ((xOffset % 4) || (yOffset % 4))) {
+    AssertMsg(false, "Compressed texture lock is not on a 4x4 block.");
+    return false;
+  }
 
   s_Lock.m_pTexture = &tex;
+  s_Lock.m_pResource = &res;
   s_Lock.m_nCopy = nCopy;
   s_Lock.m_nLevel = level;
   s_Lock.m_nFace = face;
@@ -753,11 +908,33 @@ bool LockTexture(Texture_t &tex, int nCopy, int level, int face, int xOffset,
   s_Lock.m_y = yOffset;
   s_Lock.m_w = width;
   s_Lock.m_h = height;
+
+  const bool bShadowed =
+      (tex.m_Flags &
+       (Texture_t::IS_VOLUME | Texture_t::IS_DEPTH_STENCIL |
+        Texture_t::IS_DEPTH_STENCIL_TEXTURE)) == 0;
+  if (bShadowed) {
+    // D3D9 locks keep the texture contents: write into the lock copy.
+    TextureLockShadowDx11_t &shadow = FindOrCreateLockShadow(
+        res, SubresourceIndex(tex, level, face), format, mip_w, mip_h);
+    unsigned char *pBits = shadow.m_Bits.data() +
+                           static_cast<size_t>(RowCount(format, yOffset)) *
+                               shadow.m_nPitch +
+                           RowPitch(format, xOffset);
+    s_Lock.m_nPitch = shadow.m_nPitch;
+    s_Lock.m_pBits = pBits;
+    writer.SetPixelMemory(format, pBits, shadow.m_nPitch);
+    return true;
+  }
+
+  // No lock copy for volume slices and depth textures (never locked by the
+  // engine): the rectangle starts zeroed.
+  const int pitch = RowPitch(format, width);
+  const int rows = RowCount(format, height);
   s_Lock.m_nPitch = pitch;
   s_Lock.m_Memory.EnsureCapacity(pitch * rows);
-  // D3D9 locks keep texture contents, callers usually overwrite the whole
-  // locked rectangle (procedural textures).
   memset(s_Lock.m_Memory.Base(), 0, pitch * rows);
+  s_Lock.m_pBits = s_Lock.m_Memory.Base();
 
   writer.SetPixelMemory(format, s_Lock.m_Memory.Base(), pitch);
   return true;
@@ -768,13 +945,41 @@ void UnlockTexture(Texture_t &tex, int nCopy, int level, int face) {
       s_Lock.m_nLevel != level || s_Lock.m_nFace != face) {
     AssertMsg(false, "Unlocking a texture which is not locked.");
     s_Lock.m_pTexture = nullptr;
+    s_Lock.m_pResource = nullptr;
+    s_Lock.m_pBits = nullptr;
     return;
   }
 
-  UploadRegion(tex, tex.m_Copies[nCopy], level, face, 0, s_Lock.m_x,
-               s_Lock.m_y, s_Lock.m_w, s_Lock.m_h, tex.m_StorageFormat,
-               s_Lock.m_Memory.Base(), s_Lock.m_nPitch);
+  TextureResourceDx11_t &res = tex.m_Copies[nCopy];
+  UploadRegion(tex, res, level, face, 0, s_Lock.m_x, s_Lock.m_y, s_Lock.m_w,
+               s_Lock.m_h, tex.m_StorageFormat, s_Lock.m_pBits,
+               s_Lock.m_nPitch);
+
+  // Render targets are drawn to, a lock copy would go stale: read them back
+  // on every lock instead.  Copies whose read back failed are not the
+  // texture contents either.
+  if (tex.m_Flags & Texture_t::IS_RENDER_TARGET) {
+    res.m_LockShadows.clear();
+  } else {
+    auto &shadows = res.m_LockShadows;
+    shadows.erase(std::remove_if(shadows.begin(), shadows.end(),
+                                 [](const TextureLockShadowDx11_t &s) {
+                                   return s.m_bDiscardOnUnlock;
+                                 }),
+                  shadows.end());
+  }
+
   s_Lock.m_pTexture = nullptr;
+  s_Lock.m_pResource = nullptr;
+  s_Lock.m_pBits = nullptr;
+}
+
+void InvalidateLockShadows(Texture_t &tex) {
+  for (auto &res : tex.m_Copies) {
+    DropLockShadows(res);
+    // Called before GPU copies into the texture.
+    res.m_bMayHaveContents = true;
+  }
 }
 
 }  // namespace s1::shaderapidx11

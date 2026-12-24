@@ -1010,6 +1010,10 @@ static void ResetMeshRenderState()
 	SafeRelease( &g_pLastIndex );
 	g_pLastIndexBuffer = 0;
 	g_pLastVertex = 0;
+	// dimhotepus: The D3D buffer too: after device recreation a new buffer
+	// can get the address of a released one and the bind would be skipped.
+	g_pLastVertexBuffer = 0;
+	g_nLastVertStride = 0;
 	g_nLastVertOffsetInBytes = 0;
 	g_pLastColorMesh = 0;
 	g_nLastColorMeshVertOffsetInBytes = 0;

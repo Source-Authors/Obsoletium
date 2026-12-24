@@ -57,6 +57,17 @@ static ConVar mat_hdr_peak_nits(
     "display.",
     true, 0, true, 10000);
 
+// Tests device removal recovery without a driver reset (see also
+// dxcap -forcetdr from Windows Graphics Tools for a real one).
+CON_COMMAND(mat_dx11_simulate_device_removed,
+            "Simulates GPU device removal: the DirectX 11 device is recreated "
+            "and all resources are restored.") {
+  using s1::shaderapidx11::g_pShaderDeviceDx11;
+  if (g_pShaderDeviceDx11 && g_pShaderDeviceDx11->IsUsingGraphics()) {
+    g_pShaderDeviceDx11->SimulateDeviceRemoved();
+  }
+}
+
 // Frame latency.
 static ConVar mat_dx11_max_frame_latency(
     "mat_dx11_max_frame_latency", "2", FCVAR_ARCHIVE,
@@ -533,6 +544,52 @@ void CShaderDeviceMgrDx11::RefreshDxgiFactoryIfStale() {
   m_dxgi_factory = factory;
 }
 
+unsigned CShaderDeviceMgrDx11::FindAdapterForRecovery(const LUID &luid) {
+  LOCK_SHADERAPI();
+
+  const bool was_current{m_dxgi_factory && m_dxgi_factory->IsCurrent()};
+  RefreshDxgiFactoryIfStale();
+  if (!m_dxgi_factory) return UINT_MAX;
+
+  const auto find = [this, &luid]() -> unsigned {
+    const unsigned count{GetAdapterCount()};
+    for (unsigned i{0}; i < count; ++i) {
+      s1::win::com::com_ptr<IDXGIAdapter4> adapter;
+      if (FAILED(m_dxgi_factory->EnumAdapterByGpuPreference(
+              i, KDxgiGpuPreference, IID_PPV_ARGS(&adapter)))) {
+        break;
+      }
+
+      DXGI_ADAPTER_DESC1 desc;
+      if (SUCCEEDED(adapter->GetDesc1(&desc)) &&
+          desc.AdapterLuid.LowPart == luid.LowPart &&
+          desc.AdapterLuid.HighPart == luid.HighPart) {
+        return i;
+      }
+    }
+    return UINT_MAX;
+  };
+
+  unsigned adapter_no{find()};
+  if (adapter_no == UINT_MAX && !was_current) {
+    // Adapters changed (driver update, GPU removed): enumerate them again.
+    m_cached_modes_adapter = UINT_MAX;
+    m_cached_modes.clear();
+    if (!InitGpuInfo()) return UINT_MAX;
+    adapter_no = find();
+  }
+
+  if (adapter_no == UINT_MAX) {
+    if (!GetAdapterCount()) return UINT_MAX;
+
+    Warning("GPU adapter of the removed device is gone, using the default "
+            "adapter.\n");
+    adapter_no = 0;
+  }
+
+  return adapter_no;
+}
+
 // Gets the number of adapters...
 unsigned CShaderDeviceMgrDx11::GetAdapterCount() const {
   return static_cast<unsigned>(m_Adapters.Count());
@@ -831,9 +888,25 @@ CreateInterfaceFn CShaderDeviceMgrDx11::SetMode(
     Warning("Unable to reconfigure DirectX 11 swap chain, recreating device.\n");
   }
 
-  const bool should_restore_resources{g_pShaderDeviceDx11->IsUsingGraphics()};
-  if (should_restore_resources) g_pShaderDeviceDx11->ReleaseResources();
+  if (g_pShaderDeviceDx11->IsUsingGraphics()) {
+    // Other adapter (or the swap chain couldn't be reconfigured): new device.
+    // Like after device removal the shader API keeps snapshots, shader
+    // handles and static buffers, the material system restores the rest.
+    g_pShaderDeviceDx11->ReleaseResources();
+    if (!g_pShaderDeviceDx11->RecreateDevice(hwnd, adapter_no, set_mode,
+                                             false)) {
+      return nullptr;
+    }
 
+    g_pShaderDevice = g_pShaderDeviceDx11;
+    g_pShaderAPI = g_pShaderAPIDx11;
+    g_pShaderShadow = g_pShaderShadowDx11;
+
+    g_pShaderDeviceDx11->ReacquireResources();
+    return ShaderInterfaceFactory;
+  }
+
+  // First mode set: no device yet.
   if (g_pShaderAPI) {
     g_pShaderAPI->OnDeviceShutdown();
     g_pShaderAPI = nullptr;
@@ -855,8 +928,6 @@ CreateInterfaceFn CShaderDeviceMgrDx11::SetMode(
   g_pShaderShadow = g_pShaderShadowDx11;
 
   if (!g_pShaderAPIDx11->OnDeviceInit()) return nullptr;
-
-  if (should_restore_resources) g_pShaderDeviceDx11->ReacquireResources();
 
   return ShaderInterfaceFactory;
 }
@@ -908,6 +979,14 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
   s1::win::com::com_ptr<IDXGIAdapter4> adapter{
       g_ShaderDeviceMgrDx11.GetAdapter(adapter_no)};
   if (!adapter) return false;
+
+  // To find the adapter again after device removal (its index may change).
+  {
+    DXGI_ADAPTER_DESC1 adapter_desc;
+    m_adapter_luid = SUCCEEDED(adapter->GetDesc1(&adapter_desc))
+                         ? adapter_desc.AdapterLuid
+                         : LUID{};
+  }
 
   UINT device_flags{0};
 #if !defined(NDEBUG)
@@ -1088,7 +1167,34 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
 }
 
 // Shuts down the mode
-void CShaderDeviceDx11::ShutdownDevice() {
+void CShaderDeviceDx11::ShutdownDevice() { DestroyDevice(false); }
+
+int CShaderDeviceDx11::ReleaseDeviceShaders() {
+  int count{0};
+
+  for (auto i = m_VertexShaderDict.Head(); i != m_VertexShaderDict.InvalidIndex();
+       i = m_VertexShaderDict.Next(i)) {
+    ReleaseInputLayouts(i);
+    count += !!m_VertexShaderDict[i].m_pShader;
+    SafeRelease(m_VertexShaderDict[i].m_pShader);
+  }
+
+  const auto release = [&count](auto &dict) {
+    for (auto i = dict.Head(); i != dict.InvalidIndex(); i = dict.Next(i)) {
+      count += !!dict[i].m_pShader;
+      SafeRelease(dict[i].m_pShader);
+    }
+  };
+  release(m_GeometryShaderDict);
+  release(m_PixelShaderDict);
+  release(m_HullShaderDict);
+  release(m_DomainShaderDict);
+  release(m_ComputeShaderDict);
+
+  return count;
+}
+
+void CShaderDeviceDx11::DestroyDevice(bool keep_shader_lookups) {
   LOCK_SHADERAPI();
 
   if (m_d3d11_immediate_context) {
@@ -1099,7 +1205,20 @@ void CShaderDeviceDx11::ShutdownDevice() {
   DestroySceneTargets();
   DestroySwapChain();
 
-  g_pShaderManagerDx11->Shutdown();
+  if (keep_shader_lookups) {
+    // Shader handles stay valid, combos are loaded again on the new device.
+    g_pShaderManagerDx11->ReleaseDeviceObjects();
+
+    // Not used by the game, created from IShaderBuffer without keeping the
+    // byte code: they can't come back.
+    if (const int lost{ReleaseDeviceShaders()}; lost > 0) {
+      Warning("shaderapidx11: %d shader(s) created with IShaderDevice are "
+              "lost with the device.\n",
+              lost);
+    }
+  } else {
+    g_pShaderManagerDx11->Shutdown();
+  }
   m_present_pass.Shutdown();
 
   UnregisterDeviceRemovedEvent();
@@ -1409,8 +1528,8 @@ void CShaderDeviceDx11::Present() {
     // There is a window covering our entire rendering area.
     // Don't render until we're visible again.
     m_is_rendering_occluded = true;
-  } else if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
-    HandleDeviceRemoved(hr);
+  } else if (IsDeviceRemovedError(hr)) {
+    HandleDeviceRemoved(hr, false);
     return;
   } else if (SUCCEEDED(hr)) {
     // Now that we're no longer occluded allow us to render again.
@@ -2030,8 +2149,7 @@ bool CShaderDeviceDx11::ResizeSwapChain(unsigned width, unsigned height,
     BindSceneRenderTargets();
     // Targets were unbound behind the shader API state cache.
     if (g_pShaderAPIDx11) g_pShaderAPIDx11->InvalidateDeviceState();
-    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
-      HandleDeviceRemoved(hr);
+    if (IsDeviceRemovedError(hr)) HandleDeviceRemoved(hr, false);
     return false;
   }
 
@@ -2616,22 +2734,127 @@ void CShaderDeviceDx11::UnregisterDeviceRemovedEvent() {
   m_device_removed_cookie = 0;
 }
 
-void CShaderDeviceDx11::HandleDeviceRemoved(HRESULT present_hr) {
-  if (m_is_device_removed) return;
-  m_is_device_removed = true;
+void CShaderDeviceDx11::HandleDeviceRemoved(HRESULT hr, bool is_simulated) {
+  // Once: any thread can see the removal (Present, Map, CreateBuffer, the
+  // removed event), and IsDeactivated stops rendering until recovery.
+  if (m_is_device_removed.exchange(true, std::memory_order_acq_rel)) return;
 
-  const HRESULT reason{m_d3d11_device ? m_d3d11_device->GetDeviceRemovedReason()
-                                      : present_hr};
-  Warning("GPU device has been removed (0x%x): %s\n",
-          static_cast<unsigned>(reason), GetDXGIErrorDescription(reason));
+  HRESULT reason{hr};
+  if (!is_simulated && m_d3d11_device) {
+    const HRESULT device_reason{m_d3d11_device->GetDeviceRemovedReason()};
+    if (FAILED(device_reason)) reason = device_reason;
+  }
+  m_device_removed_reason = reason;
+  m_is_device_removal_simulated = is_simulated;
 
-  // TODO(dimhotepus): Recreate device and reupload resources via
-  // ReleaseResources / ReacquireResources, like D3D9 device lost.  Needs
-  // texture and buffer managers (later phases).
-  Error(
-      "Your GPU driver has stopped responding or the GPU was removed "
-      "(0x%x).\n\n%s",
-      static_cast<unsigned>(reason), GetDXGIErrorDescription(reason));
+  Warning("GPU device has been removed%s (0x%x): %s\n",
+          is_simulated ? " (simulated)" : "", static_cast<unsigned>(reason),
+          GetDXGIErrorDescription(reason));
+
+  // Removed again while recovering (the new device failed): don't post, the
+  // material system is iterating its thread events.  RecoverFromDeviceRemoved
+  // sees it and retries.
+  if (m_is_recovering) return;
+
+  // Release / reacquire run the engine and material system callbacks: main
+  // thread only, between frames (CMaterialSystem::EndFrame calls
+  // HandleThreadEvent with the render thread stopped), like D3D9 device loss.
+  if (!ShaderUtil()) {
+    Error(
+        "Your GPU driver has stopped responding or the GPU was removed "
+        "(0x%x).\n\n%s",
+        static_cast<unsigned>(reason), GetDXGIErrorDescription(reason));
+  }
+  ShaderUtil()->OnThreadEvent(SHADER_THREAD_DEVICE_LOST);
+}
+
+void CShaderDeviceDx11::HandleThreadEvent(uint32 thread_event) {
+  if (thread_event == SHADER_THREAD_DEVICE_LOST) RecoverFromDeviceRemoved();
+}
+
+void CShaderDeviceDx11::RecoverFromDeviceRemoved() {
+  if (!IsDeactivated() || !m_d3d11_device) return;
+
+  const HRESULT reason{m_device_removed_reason};
+
+  // A driver that keeps failing (or a GPU that is gone for good) would loop.
+  // Simulated removals don't count.
+  if (!m_is_device_removal_simulated) {
+    const double now{Plat_FloatTime()};
+    int recent{0};
+    for (const double t : m_device_recovery_times) {
+      if (t > 0 && now - t < kDeviceRecoveryWindowSeconds) ++recent;
+    }
+    if (recent >= kMaxDeviceRecoveries) {
+      Error(
+          "Your GPU driver has stopped responding or the GPU was removed "
+          "(0x%x) %d times in %.0f seconds.\n\n%s",
+          static_cast<unsigned>(reason), recent + 1,
+          kDeviceRecoveryWindowSeconds, GetDXGIErrorDescription(reason));
+    }
+    m_device_recovery_times[m_next_device_recovery] = now;
+    m_next_device_recovery =
+        (m_next_device_recovery + 1) % kMaxDeviceRecoveries;
+  }
+
+  Msg("Recreating DirectX 11 device after GPU device removal...\n");
+
+  // A mode change queued before the removal is applied after recreation.
+  const bool has_pending_mode{m_has_pending_mode};
+  const ShaderDeviceInfo_t pending_mode{m_pending_mode};
+
+  // Material system / engine objects (textures, render targets, lightmaps,
+  // world meshes) go first.  Already released when the refcount is up (e.g.
+  // the app is minimized): the pending ReacquireResources restores them.
+  const bool should_release{m_release_resources_refcount == 0};
+
+  m_is_recovering = true;
+  if (should_release) ReleaseResources();
+
+  if (!RecreateDevice(m_hWnd, m_nAdapter, m_mode, true)) {
+    Error(
+        "Unable to recreate the DirectX 11 device after the GPU driver "
+        "stopped responding or the GPU was removed (0x%x).\n\n%s",
+        static_cast<unsigned>(reason), GetDXGIErrorDescription(reason));
+  }
+
+  if (should_release) ReacquireResources();
+  m_is_recovering = false;
+
+  if (has_pending_mode) QueueVideoModeChange(pending_mode);
+
+  // The new device was removed too (HandleDeviceRemoved didn't post while
+  // recovering): again, within the retry limit.
+  if (IsDeactivated()) {
+    Warning("GPU device was removed again while recovering.\n");
+    RecoverFromDeviceRemoved();
+    return;
+  }
+
+  Msg("Recreated DirectX 11 device.\n");
+}
+
+bool CShaderDeviceDx11::RecreateDevice(void *hwnd, unsigned adapter_no,
+                                       const ShaderDeviceInfo_t &mode,
+                                       bool is_same_adapter) {
+  LOCK_SHADERAPI();
+
+  // Copies: members are reset by DestroyDevice.
+  const ShaderDeviceInfo_t new_mode{mode};
+  const LUID luid{m_adapter_luid};
+
+  if (g_pShaderAPIDx11) g_pShaderAPIDx11->ReleaseDeviceObjects();
+  DestroyDevice(true);
+
+  if (is_same_adapter) adapter_no = g_ShaderDeviceMgrDx11.FindAdapterForRecovery(luid);
+  if (adapter_no == UINT_MAX) {
+    Warning("No GPU adapter to create the DirectX 11 device on.\n");
+    return false;
+  }
+
+  if (!InitDevice(hwnd, adapter_no, new_mode)) return false;
+
+  return !g_pShaderAPIDx11 || g_pShaderAPIDx11->RestoreDeviceObjects();
 }
 
 void CShaderDeviceDx11::BeginFrame() {
@@ -2639,7 +2862,7 @@ void CShaderDeviceDx11::BeginFrame() {
 
   if (m_device_removed_event &&
       ::WaitForSingleObject(m_device_removed_event, 0) == WAIT_OBJECT_0) {
-    HandleDeviceRemoved(DXGI_ERROR_DEVICE_REMOVED);
+    HandleDeviceRemoved(DXGI_ERROR_DEVICE_REMOVED, false);
     return;
   }
 
@@ -2661,10 +2884,31 @@ void CShaderDeviceDx11::BeginFrame() {
     BOOL is_fullscreen{FALSE};
     if (SUCCEEDED(m_dxgi_swap_chain->GetFullscreenState(&is_fullscreen,
                                                         nullptr))) {
+      const bool was_fullscreen{m_is_fullscreen};
       m_is_fullscreen = is_fullscreen != FALSE;
       if (!m_is_fullscreen) {
         m_fullscreen_target_width = m_fullscreen_target_height = 0;
-        if (m_is_fullscreen_retry_allowed) (void)ApplyFullscreenState();
+
+        // Resizes the buffers when it enters exclusive fullscreen again.
+        const bool is_applied{m_is_fullscreen_retry_allowed &&
+                              ApplyFullscreenState()};
+
+        if (was_fullscreen && !is_applied && !m_is_fullscreen) {
+          // DXGI left exclusive fullscreen by itself (Alt+Tab, device
+          // removal) inside Present, and we stay windowed for now (not
+          // foreground).  Flip model swap chain must resize its buffers after
+          // any fullscreen transition, else every Present fails with
+          // DXGI_ERROR_INVALID_CALL.  Keep the current size: the window may be
+          // minimized, EnsureSwapChainSize adjusts it later.
+          SpewModeChange("exclusive fullscreen left by DXGI");
+
+          DXGI_SWAP_CHAIN_DESC1 desc;
+          if (SUCCEEDED(m_dxgi_swap_chain->GetDesc1(&desc)) &&
+              desc.Width && desc.Height) {
+            (void)ResizeSwapChain(desc.Width, desc.Height,
+                                  m_swap_chain_format);
+          }
+        }
       }
     }
   }

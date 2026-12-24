@@ -16,6 +16,8 @@
 #include "tier0/platform.h"
 #include "tier0/systeminformation.h"
 
+#include <unordered_set>
+
 // fixme - stick this in a header file.
 #if !defined(NDEBUG)
 // define this if you want to range check all indices when drawing
@@ -83,7 +85,7 @@ enum
 // Code related to vertex buffers start here
 //
 //-----------------------------------------------------------------------------
-class CVertexBufferDx8 final : public CVertexBufferBase
+class CVertexBufferDx8 final : public CVertexBufferBase, public IDeviceResetBuffer
 {
 	typedef CVertexBufferBase BaseClass;
 
@@ -122,12 +124,31 @@ public:
 	// Used to measure how much static buffer memory is touched each frame 
 	void HandlePerFrameTextureStats( int nFrame );
 
+	// IDeviceResetBuffer
+	void ReleaseDeviceBuffer() override;
+	bool RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes ) override;
+
 protected:
+	// dimhotepus: Static buffers: copies [nOffset, nOffset + nBytes) of the shadow to the D3D buffer.
+	bool UploadShadow( int nOffset, int nBytes );
+	// dimhotepus: Allocates the D3D buffer, for static ones keeps the append
+	// offset and uploads the whole shadow.
+	bool AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes );
+
 	s1::win::com::com_ptr<IDirect3DVertexBuffer9> m_pVertexBuffer;
 	VertexFormat_t m_VertexFormat;
 	int m_nVertexCount;
 	int m_nBufferSize;
 	int m_nFirstUnwrittenOffset;	// Used only for dynamic buffers, indicates where it's safe to write (nooverwrite)
+
+	// dimhotepus: Static buffers keep their contents in system memory: locks
+	// write there, unlock uploads.  A real GPU reset (TDR) recreates the D3D
+	// buffer from it.  Null for dynamic buffers.
+	byte *m_pShadow;
+	int m_nShadowLockOffset;
+	// dimhotepus: Guards the D3D buffer and the lock state against the GPU reset
+	// on the render thread.  Never held between Lock and Unlock.
+	CThreadFastMutex m_ResetMutex;
 
 	// Is it locked?
 	bool m_bIsLocked : 1;
@@ -151,7 +172,7 @@ protected:
 // Code related to index buffers start here
 //
 //-----------------------------------------------------------------------------
-class CIndexBufferDx8 final : public CIndexBufferBase
+class CIndexBufferDx8 final : public CIndexBufferBase, public IDeviceResetBuffer
 {
 	typedef CIndexBufferBase BaseClass;
 
@@ -196,12 +217,31 @@ public:
 	unsigned short GetShadowIndex( int i ) const;
 #endif
 
+	// IDeviceResetBuffer
+	void ReleaseDeviceBuffer() override;
+	bool RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes ) override;
+
 private:
+	// dimhotepus: Static buffers: copies [nOffset, nOffset + nBytes) of the shadow to the D3D buffer.
+	bool UploadShadow( int nOffset, int nBytes );
+	// dimhotepus: Allocates the D3D buffer, for static ones keeps the append
+	// offset and uploads the whole shadow.
+	bool AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes );
+
 	s1::win::com::com_ptr<IDirect3DIndexBuffer9> m_pIndexBuffer;
 	MaterialIndexFormat_t m_IndexFormat;
 	int m_nIndexCount;
 	int m_nBufferSize;
 	int m_nFirstUnwrittenOffset;	// Used only for dynamic buffers, indicates where it's safe to write (nooverwrite)
+
+	// dimhotepus: Static buffers keep their contents in system memory: locks
+	// write there, unlock uploads.  A real GPU reset (TDR) recreates the D3D
+	// buffer from it.  Null for dynamic buffers.
+	byte *m_pShadow;
+	int m_nShadowLockOffset;
+	// dimhotepus: Guards the D3D buffer and the lock state against the GPU reset
+	// on the render thread.  Never held between Lock and Unlock.
+	CThreadFastMutex m_ResetMutex;
 
 	// Is it locked?
 	bool m_bIsLocked : 1;
@@ -1024,6 +1064,11 @@ static void ResetMeshRenderState()
 	SafeRelease( &g_pLastIndex );
 	g_pLastIndexBuffer = 0;
 	g_pLastVertex = 0;
+	// dimhotepus: The IVertexBuffer path (SetVertexStreamState) compares these.
+	// ResetEx unbinds every stream, and a recreated buffer may get the address of
+	// the freed one: left set, binding the new buffer was skipped.
+	g_pLastVertexBuffer = 0;
+	g_nLastVertStride = 0;
 	g_nLastVertOffsetInBytes = 0;
 	g_pLastColorMesh = 0;
 	g_nLastColorMeshVertOffsetInBytes = 0;
@@ -1031,6 +1076,104 @@ static void ResetMeshRenderState()
 	g_bUsingVertexID = false;
 	g_bFlexMeshStreamSet = false;
 	g_LastVertexFormat = 0;
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Buffers recreated after a real GPU reset (TDR), see IDeviceResetBuffer.
+//-----------------------------------------------------------------------------
+namespace
+{
+
+struct DeviceResetBufferRegistry
+{
+	CThreadMutex m_Mutex;
+	std::unordered_set<IDeviceResetBuffer *> m_Buffers;
+};
+
+DeviceResetBufferRegistry &GetDeviceResetBufferRegistry()
+{
+	// Never destroyed: static meshes may die after static destructors ran.
+	static DeviceResetBufferRegistry *s_pRegistry = new DeviceResetBufferRegistry;
+	return *s_pRegistry;
+}
+
+}  // namespace
+
+void RegisterDeviceResetBuffer( IDeviceResetBuffer *pBuffer )
+{
+	auto &registry = GetDeviceResetBufferRegistry();
+	AUTO_LOCK( registry.m_Mutex );
+	registry.m_Buffers.insert( pBuffer );
+}
+
+void UnregisterDeviceResetBuffer( IDeviceResetBuffer *pBuffer )
+{
+	auto &registry = GetDeviceResetBufferRegistry();
+	AUTO_LOCK( registry.m_Mutex );
+	registry.m_Buffers.erase( pBuffer );
+}
+
+void ReleaseDeviceResetBuffers()
+{
+	// The device keeps references to bound streams / indices: unbind them, so
+	// releasing our references really frees the buffers before ResetEx.
+	if ( IDirect3DDevice9Ex *pD3D = Dx9Device() )
+	{
+		D3DCAPS9 caps;
+		BitwiseClear( caps );
+		const DWORD nMaxStreams = SUCCEEDED( pD3D->GetDeviceCaps( &caps ) ) && caps.MaxStreams
+			? caps.MaxStreams
+			: 1;
+
+		pD3D->SetIndices( nullptr );
+		for ( DWORD i = 0; i < nMaxStreams; ++i )
+		{
+			pD3D->SetStreamSource( i, nullptr, 0, 0 );
+		}
+	}
+
+	{
+		auto &registry = GetDeviceResetBufferRegistry();
+		AUTO_LOCK( registry.m_Mutex );
+
+		for ( IDeviceResetBuffer *pBuffer : registry.m_Buffers )
+		{
+			pBuffer->ReleaseDeviceBuffer();
+		}
+	}
+
+	// Cached stream / index bindings point to released buffers.  Outside the
+	// registry lock: it may drop the last reference to an index buffer.
+	ResetMeshRenderState();
+}
+
+void RestoreDeviceResetBuffers( IDirect3DDevice9Ex *pD3D, int &nRestored, int &nFailed, size_t &nUploadedBytes )
+{
+	nRestored = 0;
+	nFailed = 0;
+	nUploadedBytes = 0;
+
+	{
+		auto &registry = GetDeviceResetBufferRegistry();
+		AUTO_LOCK( registry.m_Mutex );
+
+		for ( IDeviceResetBuffer *pBuffer : registry.m_Buffers )
+		{
+			if ( pBuffer->RestoreDeviceBuffer( pD3D, nUploadedBytes ) )
+			{
+				++nRestored;
+			}
+			else
+			{
+				++nFailed;
+			}
+		}
+	}
+
+	// Cached stream / index bindings point to released buffers.  Outside the
+	// registry lock: it may drop the last reference to an index buffer.
+	ResetMeshRenderState();
 }
 
 
@@ -1085,11 +1228,29 @@ CIndexBufferDx8::CIndexBufferDx8( ShaderBufferType_t bufferType,
 #ifdef VPROF_ENABLED
 	m_nVProfFrame = -1;
 #endif
+
+	// dimhotepus: Static buffer contents for GPU reset (TDR) recovery.
+	m_pShadow = nullptr;
+	m_nShadowLockOffset = 0;
+	if ( !m_bIsDynamic && m_nBufferSize > 0 )
+	{
+		m_pShadow = ( byte * )MemAlloc_AllocAligned( m_nBufferSize, 16 );
+		memset( m_pShadow, 0, m_nBufferSize );
+	}
+	RegisterDeviceResetBuffer( this );
 }
 
 CIndexBufferDx8::~CIndexBufferDx8()
 {
+	UnregisterDeviceResetBuffer( this );
+
 	Free();
+
+	if ( m_pShadow )
+	{
+		MemAlloc_FreeAligned( m_pShadow );
+		m_pShadow = nullptr;
+	}
 }
 
 
@@ -1276,7 +1437,112 @@ void CIndexBufferDx8::Flush()
 //-----------------------------------------------------------------------------
 IDirect3DIndexBuffer9* CIndexBufferDx8::GetDx9Buffer()
 {
+	// dimhotepus: Another thread may allocate it in Lock right now.  Only the
+	// device thread frees it (GPU reset), so the pointer stays valid for it.
+	AUTO_LOCK( m_ResetMutex );
 	return m_pIndexBuffer;
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Static buffer shadow and GPU reset (TDR) support
+//-----------------------------------------------------------------------------
+bool CIndexBufferDx8::UploadShadow( int nOffset, int nBytes )
+{
+	Assert( m_pShadow && nOffset >= 0 && nOffset + nBytes <= m_nBufferSize );
+	if ( nOffset < 0 || nOffset >= m_nBufferSize )
+		return false;
+	nBytes = min( nBytes, m_nBufferSize - nOffset );
+	if ( !m_pIndexBuffer || nBytes <= 0 )
+		return false;
+
+	void *pWritePtr = nullptr;
+	const HRESULT hr = m_pIndexBuffer->Lock( nOffset, nBytes, &pWritePtr, D3DLOCK_NOSYSLOCK );
+	if ( FAILED( hr ) || !pWritePtr )
+	{
+		Warning( __FUNCTION__ ": IDirect3DIndexBuffer9::Lock(offset = 0x%x, size = 0x%x, flags = 0x%x) failed w/e %s.\n",
+			nOffset,
+			nBytes,
+			D3DLOCK_NOSYSLOCK,
+			s1::win::com::com_error_category().message(hr).c_str() );
+		return false;
+	}
+
+	memcpy( pWritePtr, m_pShadow + nOffset, nBytes );
+
+	const HRESULT hr2 = m_pIndexBuffer->Unlock();
+	if ( FAILED( hr2 ) )
+	{
+		Warning( __FUNCTION__ ": IDirect3DIndexBuffer9::Unlock() failed w/e %s.\n",
+			s1::win::com::com_error_category().message(hr2).c_str() );
+		return false;
+	}
+	return true;
+}
+
+bool CIndexBufferDx8::AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes )
+{
+	Assert( !m_pIndexBuffer );
+
+	// Allocate resets the append offset, static contents stay where they are.
+	const int nFirstUnwrittenOffset = m_nFirstUnwrittenOffset;
+	if ( !Allocate( pD3D ) )
+	{
+		if ( m_pShadow )
+		{
+			m_nFirstUnwrittenOffset = nFirstUnwrittenOffset;
+		}
+		return false;
+	}
+
+	if ( m_pShadow )
+	{
+		m_nFirstUnwrittenOffset = nFirstUnwrittenOffset;
+
+#ifdef CHECK_INDICES
+		if ( m_pShadowIndices )
+		{
+			memcpy( m_pShadowIndices, m_pShadow, m_nBufferSize );
+		}
+#endif
+
+		if ( UploadShadow( 0, m_nBufferSize ) )
+		{
+			nUploadedBytes += static_cast<size_t>( m_nBufferSize );
+		}
+	}
+	return true;
+}
+
+void CIndexBufferDx8::ReleaseDeviceBuffer()
+{
+	AUTO_LOCK( m_ResetMutex );
+
+	// A dynamic buffer locked by another thread is being written right now.  The
+	// next reset attempt frees it (ResetEx fails until then).
+	if ( !m_pShadow && m_bIsLocked )
+		return;
+
+	// Static buffers keep the append offset, the shadow keeps the contents.
+	// Dynamic ones are allocated by the next lock (offset 0, discard).
+	const int nFirstUnwrittenOffset = m_nFirstUnwrittenOffset;
+	Free();
+	m_nFirstUnwrittenOffset = m_pShadow ? nFirstUnwrittenOffset : 0;
+	m_bFlush = false;
+}
+
+bool CIndexBufferDx8::RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes )
+{
+	AUTO_LOCK( m_ResetMutex );
+
+	// Dynamic buffers are allocated by the next lock.
+	if ( !m_pShadow )
+		return true;
+
+	// Created on the old device after the release: dead.
+	ReleaseDeviceBuffer();
+
+	return AllocateDeviceBuffer( pD3D, nUploadedBytes );
 }
 
 
@@ -1341,6 +1607,8 @@ bool CIndexBufferDx8::Lock( int nMaxIndexCount, bool bAppend, IndexDesc_t &desc 
 	// FIXME: Why do we need to sync matrices now?
 	ShaderUtil()->SyncMatrices();
 	g_ShaderMutex.Lock();
+	// dimhotepus: No GPU reset of this buffer while locking it.
+	m_ResetMutex.Lock();
 
 	VPROF( "CIndexBufferX8::Lock" );
 
@@ -1368,7 +1636,9 @@ bool CIndexBufferDx8::Lock( int nMaxIndexCount, bool bAppend, IndexDesc_t &desc 
 	// We might not have a buffer owing to alt-tab type stuff
 	if ( !m_pIndexBuffer )
 	{
-		if ( !Allocate( Dx9Device() ) )
+		// dimhotepus: Static buffers get their shadow back (GPU reset, failed restore).
+		size_t nUploadedBytes = 0;
+		if ( !AllocateDeviceBuffer( Dx9Device(), nUploadedBytes ) )
 			goto indexBufferLockFailed;
 	}
 
@@ -1406,19 +1676,28 @@ bool CIndexBufferDx8::Lock( int nMaxIndexCount, bool bAppend, IndexDesc_t &desc 
 		}
 	}
 
-	hr = m_pIndexBuffer->Lock(
-		m_nFirstUnwrittenOffset,
-		nMemoryRequired,
-		&pLockedData,
-		nLockFlags );
-	if (FAILED(hr))
+	if ( m_pShadow )
 	{
-		Warning( __FUNCTION__ ": IDirect3DIndexBuffer9::Lock(offset = 0x%x, size = 0x%x, flags = 0x%x) failed w/e %s.\n",
+		// dimhotepus: Static buffer: write into the shadow, unlock uploads it.
+		pLockedData = m_pShadow + m_nFirstUnwrittenOffset;
+		m_nShadowLockOffset = m_nFirstUnwrittenOffset;
+	}
+	else
+	{
+		hr = m_pIndexBuffer->Lock(
 			m_nFirstUnwrittenOffset,
 			nMemoryRequired,
-			nLockFlags,
-			s1::win::com::com_error_category().message(hr).c_str() );
-		goto indexBufferLockFailed;
+			&pLockedData,
+			nLockFlags );
+		if (FAILED(hr))
+		{
+			Warning( __FUNCTION__ ": IDirect3DIndexBuffer9::Lock(offset = 0x%x, size = 0x%x, flags = 0x%x) failed w/e %s.\n",
+				m_nFirstUnwrittenOffset,
+				nMemoryRequired,
+				nLockFlags,
+				s1::win::com::com_error_category().message(hr).c_str() );
+			goto indexBufferLockFailed;
+		}
 	}
 
 	desc.m_pIndices = (unsigned short*)( pLockedData );
@@ -1442,9 +1721,11 @@ bool CIndexBufferDx8::Lock( int nMaxIndexCount, bool bAppend, IndexDesc_t &desc 
 	m_nLockIndexOffset = m_nFirstUnwrittenOffset;
 #endif // CHECK_INDICES
 
+	m_ResetMutex.Unlock();
 	return true;
 
 indexBufferLockFailed:
+	m_ResetMutex.Unlock();
 	g_ShaderMutex.Unlock();
 
 	// Set up a bogus index descriptor
@@ -1464,11 +1745,19 @@ void CIndexBufferDx8::Unlock( int nWrittenIndexCount, IndexDesc_t &desc )
 	if ( !m_bIsLocked )
 		return;
 
+	// dimhotepus: No GPU reset of this buffer while unlocking it.
+	m_ResetMutex.Lock();
+
 #ifdef CHECK_INDICES
 	memcpy( (unsigned char*)m_pShadowIndices + m_nLockIndexOffset, m_pLockIndexBuffer, nWrittenIndexCount * IndexSize() );
 #endif // CHECK_INDICES
 
-	if ( m_pIndexBuffer )
+	if ( m_pShadow )
+	{
+		// dimhotepus: Static buffer: upload what was written into the shadow.
+		UploadShadow( m_nShadowLockOffset, nWrittenIndexCount * IndexSize() );
+	}
+	else if ( m_pIndexBuffer )
 	{
 		const HRESULT hr = m_pIndexBuffer->Unlock();
 		if (FAILED(hr))
@@ -1481,6 +1770,7 @@ void CIndexBufferDx8::Unlock( int nWrittenIndexCount, IndexDesc_t &desc )
 
 	m_nFirstUnwrittenOffset += nWrittenIndexCount * IndexSize();
 	m_bIsLocked = false;
+	m_ResetMutex.Unlock();
 	g_ShaderMutex.Unlock();
 }
 
@@ -1538,11 +1828,29 @@ CVertexBufferDx8::CVertexBufferDx8(	ShaderBufferType_t type,
 	}
 	m_nVProfFrame = -1;
 #endif
+
+	// dimhotepus: Static buffer contents for GPU reset (TDR) recovery.
+	m_pShadow = nullptr;
+	m_nShadowLockOffset = 0;
+	if ( !m_bIsDynamic && m_nBufferSize > 0 )
+	{
+		m_pShadow = ( byte * )MemAlloc_AllocAligned( m_nBufferSize, 16 );
+		memset( m_pShadow, 0, m_nBufferSize );
+	}
+	RegisterDeviceResetBuffer( this );
 }
 
 CVertexBufferDx8::~CVertexBufferDx8()
 {
+	UnregisterDeviceResetBuffer( this );
+
 	Free();
+
+	if ( m_pShadow )
+	{
+		MemAlloc_FreeAligned( m_pShadow );
+		m_pShadow = nullptr;
+	}
 }
 
 
@@ -1624,6 +1932,12 @@ bool CVertexBufferDx8::Allocate( IDirect3DDevice9Ex *pD3D )
 				return false;
 			}
 		}
+	}
+
+	// dimhotepus: Any other creation failure left no buffer, do not track / lock it.
+	if ( !m_pVertexBuffer )
+	{
+		return false;
 	}
 
 	// Track VB allocations
@@ -1709,7 +2023,105 @@ void CVertexBufferDx8::Flush()
 //-----------------------------------------------------------------------------
 IDirect3DVertexBuffer9* CVertexBufferDx8::GetDx9Buffer()
 {
+	// dimhotepus: Another thread may allocate it in Lock right now.  Only the
+	// device thread frees it (GPU reset), so the pointer stays valid for it.
+	AUTO_LOCK( m_ResetMutex );
 	return m_pVertexBuffer;
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Static buffer shadow and GPU reset (TDR) support
+//-----------------------------------------------------------------------------
+bool CVertexBufferDx8::UploadShadow( int nOffset, int nBytes )
+{
+	Assert( m_pShadow && nOffset >= 0 && nOffset + nBytes <= m_nBufferSize );
+	if ( nOffset < 0 || nOffset >= m_nBufferSize )
+		return false;
+	nBytes = min( nBytes, m_nBufferSize - nOffset );
+	if ( !m_pVertexBuffer || nBytes <= 0 )
+		return false;
+
+	void *pWritePtr = nullptr;
+	const HRESULT hr = m_pVertexBuffer->Lock( nOffset, nBytes, &pWritePtr, D3DLOCK_NOSYSLOCK );
+	if ( FAILED( hr ) || !pWritePtr )
+	{
+		Warning( __FUNCTION__ ": IDirect3DVertexBuffer9::Lock(offset = 0x%x, size = 0x%x, flags = 0x%x) failed w/e %s.\n",
+			nOffset,
+			nBytes,
+			D3DLOCK_NOSYSLOCK,
+			s1::win::com::com_error_category().message(hr).c_str() );
+		return false;
+	}
+
+	memcpy( pWritePtr, m_pShadow + nOffset, nBytes );
+
+	const HRESULT hr2 = m_pVertexBuffer->Unlock();
+	if ( FAILED( hr2 ) )
+	{
+		Warning( __FUNCTION__ ": IDirect3DVertexBuffer9::Unlock() failed w/e %s.\n",
+			s1::win::com::com_error_category().message(hr2).c_str() );
+		return false;
+	}
+	return true;
+}
+
+bool CVertexBufferDx8::AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes )
+{
+	Assert( !m_pVertexBuffer );
+
+	// Allocate resets the append offset, static contents stay where they are.
+	const int nFirstUnwrittenOffset = m_nFirstUnwrittenOffset;
+	if ( !Allocate( pD3D ) )
+	{
+		if ( m_pShadow )
+		{
+			m_nFirstUnwrittenOffset = nFirstUnwrittenOffset;
+		}
+		return false;
+	}
+
+	if ( m_pShadow )
+	{
+		m_nFirstUnwrittenOffset = nFirstUnwrittenOffset;
+
+		if ( UploadShadow( 0, m_nBufferSize ) )
+		{
+			nUploadedBytes += static_cast<size_t>( m_nBufferSize );
+		}
+	}
+	return true;
+}
+
+void CVertexBufferDx8::ReleaseDeviceBuffer()
+{
+	AUTO_LOCK( m_ResetMutex );
+
+	// A dynamic buffer locked by another thread is being written right now.  The
+	// next reset attempt frees it (ResetEx fails until then).
+	if ( !m_pShadow && m_bIsLocked )
+		return;
+
+	// Static buffers keep the append offset, the shadow keeps the contents.
+	// Dynamic ones are allocated by the next lock (offset 0, discard).
+	const int nFirstUnwrittenOffset = m_nFirstUnwrittenOffset;
+	Free();
+	m_nFirstUnwrittenOffset = m_pShadow ? nFirstUnwrittenOffset : 0;
+	m_bFlush = false;
+}
+
+bool CVertexBufferDx8::RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes )
+{
+	AUTO_LOCK( m_ResetMutex );
+
+	// Dynamic buffers are allocated by the next lock.
+	if ( !m_pShadow )
+		return true;
+
+	// Created on the old device after the release: dead.
+	ReleaseDeviceBuffer();
+
+	return AllocateDeviceBuffer( pD3D, nUploadedBytes );
 }
 
 
@@ -1771,6 +2183,8 @@ bool CVertexBufferDx8::Lock( int nMaxVertexCount, bool bAppend, VertexDesc_t &de
 	// FIXME: Why do we need to sync matrices now?
 	ShaderUtil()->SyncMatrices();
 	g_ShaderMutex.Lock();
+	// dimhotepus: No GPU reset of this buffer while locking it.
+	m_ResetMutex.Lock();
 
 	VPROF( "CVertexBufferDx8::Lock" );		
 
@@ -1798,7 +2212,9 @@ bool CVertexBufferDx8::Lock( int nMaxVertexCount, bool bAppend, VertexDesc_t &de
 	// We might not have a buffer owing to alt-tab type stuff
 	if ( !m_pVertexBuffer )
 	{
-		if ( !Allocate( Dx9Device() ) )
+		// dimhotepus: Static buffers get their shadow back (GPU reset, failed restore).
+		size_t nUploadedBytes = 0;
+		if ( !AllocateDeviceBuffer( Dx9Device(), nUploadedBytes ) )
 			goto vertexBufferLockFailed;
 	}
 
@@ -1836,16 +2252,25 @@ bool CVertexBufferDx8::Lock( int nMaxVertexCount, bool bAppend, VertexDesc_t &de
 		}
 	}
 
-	hr = m_pVertexBuffer->Lock( m_nFirstUnwrittenOffset, nMemoryRequired, &pLockedData, nLockFlags );
-	if (FAILED(hr))
+	if ( m_pShadow )
 	{
-		Assert(false);
-		Warning( __FUNCTION__ ": IDirect3DVertexBuffer9::Lock(offset = 0x%x, size = 0x%x, flags = 0x%x) failed w/e %s.\n",
-			m_nFirstUnwrittenOffset,
-			nMemoryRequired,
-			nLockFlags,
-			s1::win::com::com_error_category().message(hr).c_str() );
-		goto vertexBufferLockFailed;
+		// dimhotepus: Static buffer: write into the shadow, unlock uploads it.
+		pLockedData = m_pShadow + m_nFirstUnwrittenOffset;
+		m_nShadowLockOffset = m_nFirstUnwrittenOffset;
+	}
+	else
+	{
+		hr = m_pVertexBuffer->Lock( m_nFirstUnwrittenOffset, nMemoryRequired, &pLockedData, nLockFlags );
+		if (FAILED(hr))
+		{
+			Assert(false);
+			Warning( __FUNCTION__ ": IDirect3DVertexBuffer9::Lock(offset = 0x%x, size = 0x%x, flags = 0x%x) failed w/e %s.\n",
+				m_nFirstUnwrittenOffset,
+				nMemoryRequired,
+				nLockFlags,
+				s1::win::com::com_error_category().message(hr).c_str() );
+			goto vertexBufferLockFailed;
+		}
 	}
 
 	ComputeVertexDescription( (unsigned char*)pLockedData, m_VertexFormat, desc );
@@ -1861,9 +2286,16 @@ bool CVertexBufferDx8::Lock( int nMaxVertexCount, bool bAppend, VertexDesc_t &de
 		Assert( m_nFirstUnwrittenOffset == VertexSize() * desc.m_nFirstVertex );
 	}
 	m_bIsLocked = true;
+	m_ResetMutex.Unlock();
 	return true;
 
 vertexBufferLockFailed:
+	m_ResetMutex.Unlock();
+	// dimhotepus: Unlock does not unlock the mutex of a failed lock (it returns
+	// early when not locked), so unlock it here like the index buffer does.
+	// Deactivated devices (Alt+Tab, GPU reset) fail every lock.
+	g_ShaderMutex.Unlock();
+
 	ComputeVertexDescription( 0, 0, desc );
 	desc.m_nFirstVertex = 0;
 	desc.m_nOffset = 0; 
@@ -1880,7 +2312,15 @@ void CVertexBufferDx8::Unlock( int nWrittenVertexCount, VertexDesc_t &desc )
 	if ( !m_bIsLocked )
 		return;
 
-	if ( m_pVertexBuffer )
+	// dimhotepus: No GPU reset of this buffer while unlocking it.
+	m_ResetMutex.Lock();
+
+	if ( m_pShadow )
+	{
+		// dimhotepus: Static buffer: upload what was written into the shadow.
+		UploadShadow( m_nShadowLockOffset, nWrittenVertexCount * VertexSize() );
+	}
+	else if ( m_pVertexBuffer )
 	{
 		const HRESULT hr = m_pVertexBuffer->Unlock();
 		if (FAILED(hr))
@@ -1893,6 +2333,7 @@ void CVertexBufferDx8::Unlock( int nWrittenVertexCount, VertexDesc_t &desc )
 
 	m_nFirstUnwrittenOffset += nWrittenVertexCount * VertexSize();
 	m_bIsLocked = false;
+	m_ResetMutex.Unlock();
 	g_ShaderMutex.Unlock();
 }
 

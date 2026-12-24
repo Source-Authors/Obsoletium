@@ -11,6 +11,7 @@
 #endif
 
 #include "locald3dtypes.h"
+#include "imeshdx8.h"
 #include "recording.h"
 #include "shaderapidx8_global.h"
 #include "shaderapidx8.h"
@@ -30,10 +31,18 @@ void Unbind( IDirect3DIndexBuffer9 *pIndexBuffer );
 
 #define SPEW_INDEX_BUFFER_STALLS //uncomment to allow buffer stall spewing.
 
-class CIndexBuffer
+// dimhotepus: Static buffers keep their contents in system memory (m_pShadow):
+// locks write there and unlock uploads the written range.  This replaces the
+// late creation system memory buffer for them and lets a real GPU reset (TDR)
+// recreate them, see IDeviceResetBuffer.
+class CIndexBuffer final : public IDeviceResetBuffer
 {
 public:
 	CIndexBuffer( IDirect3DDevice9Ex *pD3D, int count, bool bSoftwareVertexProcessing, bool dynamic = false );
+
+	// IDeviceResetBuffer
+	void ReleaseDeviceBuffer() override;
+	bool RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes ) override;
 
 	int AddRef() { return ++m_nReferenceCount; }
 	int Release() 
@@ -129,6 +138,12 @@ public:
 
 private:
 	void Create( IDirect3DDevice9Ex *pD3D );
+
+	// dimhotepus: Static buffer contents, see m_pShadow.
+	void MarkShadowDirty( int nStartBytes, int nEndBytes );
+	bool UploadShadowDirty();
+	bool HasShadowDirty() const { return m_nShadowDirtyEnd > m_nShadowDirtyStart; }
+
 	inline void ReallyUnlock( [[maybe_unused]] int unlockBytes )
 	{
 #if DX_TO_GL_ABSTRACTION
@@ -156,6 +171,20 @@ private:
 	int			m_Position;
 	byte		*m_pSysmemBuffer;
 	int			m_nSysmemBufferStartBytes;
+
+	// dimhotepus: Static buffers only.  Contents in system memory, the range
+	// not uploaded to m_pIB yet and the range of the current lock.
+	byte		*m_pShadow;
+	int			m_nShadowDirtyStart;
+	int			m_nShadowDirtyEnd;
+	int			m_nShadowLockStart;
+	int			m_nShadowLockEnd;
+	bool		m_bShadowLockReadOnly;
+	// dimhotepus: Guards the shadow state above and the D3D buffer of a static
+	// buffer: locks run on any thread, draws (late creation) and GPU reset on
+	// the render thread.  Never held between Lock and Unlock.
+	CThreadFastMutex	m_ShadowMutex;
+
 	unsigned char	m_bLocked : 1;
 	unsigned char	m_bFlush : 1;
 	unsigned char	m_bDynamic : 1;
@@ -211,6 +240,13 @@ inline CIndexBuffer::CIndexBuffer( IDirect3DDevice9Ex *pD3D, int count,
 	m_LockedStartIndex = 0;
 	m_LockedNumIndices = 0;
 
+	m_pShadow = nullptr;
+	m_nShadowDirtyStart = 0;
+	m_nShadowDirtyEnd = 0;
+	m_nShadowLockStart = 0;
+	m_nShadowLockEnd = 0;
+	m_bShadowLockReadOnly = false;
+
 	// For write-combining, ensure we always have locked memory aligned to 4-byte boundaries
 	count = AlignValue( count, 2 );
 	m_IndexCount = count; 
@@ -236,7 +272,23 @@ inline CIndexBuffer::CIndexBuffer( IDirect3DDevice9Ex *pD3D, int count,
 	m_NumIndices = m_IndexCount;
 #endif
 
-	if ( g_pShaderUtil->GetThreadMode() != MATERIAL_SINGLE_THREADED || !ThreadInMainThread() )
+	const bool bLateCreation = g_pShaderUtil->GetThreadMode() != MATERIAL_SINGLE_THREADED || !ThreadInMainThread();
+	if ( !m_bDynamic )
+	{
+		// dimhotepus: Static buffer: contents live in the shadow, the D3D buffer
+		// is created now or on the first draw (late creation) and on GPU reset.
+		m_pShadow = ( byte * )MemAlloc_AllocAligned( count * IndexSize(), 16 );
+		memset( m_pShadow, 0, count * IndexSize() );
+		m_pSysmemBuffer = NULL;
+
+		if ( !bLateCreation )
+		{
+			Create( pD3D );
+		}
+
+		RegisterDeviceResetBuffer( this );
+	}
+	else if ( bLateCreation )
 	{
 		// dimhotepus: Make aligned to pair vertex one.
 		m_pSysmemBuffer = ( byte * )MemAlloc_AllocAligned( count * IndexSize(), 16 );
@@ -363,6 +415,12 @@ void CIndexBuffer::Create( IDirect3DDevice9Ex *pD3D )
 
 inline CIndexBuffer::~CIndexBuffer()
 {
+	// dimhotepus: No GPU reset restore of a dying buffer.
+	if ( m_pShadow )
+	{
+		UnregisterDeviceResetBuffer( this );
+	}
+
 #ifndef NDEBUG
 	if ( !m_bExternalMemory )
 	{
@@ -385,6 +443,12 @@ inline CIndexBuffer::~CIndexBuffer()
 		// dimhotepus: Make aligned to pair vertex one.
 		MemAlloc_FreeAligned( m_pSysmemBuffer );
 		m_pSysmemBuffer = NULL;
+	}
+
+	if ( m_pShadow )
+	{
+		MemAlloc_FreeAligned( m_pShadow );
+		m_pShadow = nullptr;
 	}
 
 #ifdef MEASURE_DRIVER_ALLOCATIONS
@@ -456,6 +520,38 @@ inline unsigned short* CIndexBuffer::Lock( bool bReadOnly, int numIndices, int& 
 	if ( numIndices > m_IndexCount ) 
 	{ 
 		Error( "Too many indices for index buffer. . tell a programmer (%d>%d)\n", numIndices, m_IndexCount );
+	}
+
+	// dimhotepus: Static buffer: lock the shadow, unlock uploads the range.
+	// Works from any thread, the upload waits for a render thread.
+	if ( m_pShadow )
+	{
+		AUTO_LOCK( m_ShadowMutex );
+
+		const int position = ( startPosition >= 0 ) ? startPosition : m_Position;
+		if ( position < 0 || position + numIndices > m_IndexCount )
+		{
+			Assert( 0 );
+			Warning( __FUNCTION__ ": Index buffer lock out of range (%d + %d > %d).\n", position, numIndices, m_IndexCount );
+			return NULL;
+		}
+
+		RECORD_COMMAND( DX8_LOCK_INDEX_BUFFER, 4 );
+		RECORD_INT( m_UID );
+		RECORD_INT( position * IndexSize() );
+		RECORD_INT( numIndices * IndexSize() );
+		RECORD_INT( bReadOnly ? ( D3DLOCK_NOSYSLOCK | D3DLOCK_READONLY ) : D3DLOCK_NOSYSLOCK );
+
+		m_LockedStartIndex = position;
+		m_LockedNumIndices = numIndices;
+
+		m_nShadowLockStart = position * IndexSize();
+		m_nShadowLockEnd = ( position + numIndices ) * IndexSize();
+		m_bShadowLockReadOnly = bReadOnly;
+
+		startIndex = position;
+		m_bLocked = true;
+		return ( unsigned short * )( m_pShadow + m_nShadowLockStart );
 	}
 	
 	if ( !m_pIB && !m_pSysmemBuffer )
@@ -561,6 +657,33 @@ inline void CIndexBuffer::Unlock( int numIndices )
 	if ( !m_bLocked )
 		return;
 
+	// dimhotepus: Static buffer: upload the locked range of the shadow.  Not a
+	// render thread (or no D3D buffer yet): the next draw does it (late creation).
+	if ( m_pShadow )
+	{
+		AUTO_LOCK( m_ShadowMutex );
+
+		RECORD_COMMAND( DX8_UNLOCK_INDEX_BUFFER, 1 );
+		RECORD_INT( m_UID );
+
+		if ( !m_bShadowLockReadOnly )
+		{
+			MarkShadowDirty( m_nShadowLockStart, m_nShadowLockEnd );
+			if ( m_pIB && g_pShaderUtil->IsRenderThreadSafe() )
+			{
+				UploadShadowDirty();
+			}
+		}
+
+		m_Position += numIndices;
+		m_bShadowLockReadOnly = false;
+		m_bLocked = false;
+
+		m_LockedStartIndex = 0;
+		m_LockedNumIndices = 0;
+		return;
+	}
+
 	// For write-combining, ensure we always have locked memory aligned to 4-byte boundaries
 //	if( m_bDynamic )
 //		numIndices = AlignValue( numIndices, 2 );
@@ -599,6 +722,44 @@ inline void CIndexBuffer::Unlock( int numIndices )
 
 inline void CIndexBuffer::HandleLateCreation( IDirect3DDevice9Ex *pD3D )
 {
+	// dimhotepus: Static buffer: create the D3D buffer if needed and upload what
+	// was written into the shadow off the render thread.
+	if ( m_pShadow )
+	{
+		// dimhotepus: Draws are skipped while deactivated (SetRenderState), and a
+		// buffer created now on a lost / resetting device would be freed again
+		// before the next ResetEx attempt: the whole shadow would be uploaded
+		// every frame for nothing.  The first draw after recovery does it.
+		if ( g_pShaderDeviceDx8->IsDeactivated() )
+		{
+			return;
+		}
+
+		AUTO_LOCK( m_ShadowMutex );
+
+		if ( m_pIB && !HasShadowDirty() )
+		{
+			return;
+		}
+
+		if ( !m_pIB )
+		{
+			bool bPrior = g_VBAllocTracker->TrackMeshAllocations( "HandleLateCreation" );
+			Create( pD3D );
+			if ( !bPrior )
+			{
+				g_VBAllocTracker->TrackMeshAllocations( NULL );
+			}
+		}
+
+		// A lock in progress (other thread) uploads on unlock.
+		if ( m_pIB && !m_bLocked )
+		{
+			UploadShadowDirty();
+		}
+		return;
+	}
+
 	if ( !m_pSysmemBuffer )
 	{
 		return;
@@ -650,6 +811,92 @@ inline void CIndexBuffer::HandleLateCreation( IDirect3DDevice9Ex *pD3D )
 	// dimhotepus: Make aligned to pair vertex one.
 	MemAlloc_FreeAligned( m_pSysmemBuffer );
 	m_pSysmemBuffer = NULL;
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Static buffer shadow and GPU reset support
+//-----------------------------------------------------------------------------
+inline void CIndexBuffer::MarkShadowDirty( int nStartBytes, int nEndBytes )
+{
+	Assert( m_pShadow && nStartBytes >= 0 && nEndBytes <= m_IndexCount * IndexSize() );
+	if ( nEndBytes <= nStartBytes )
+		return;
+
+	if ( !HasShadowDirty() )
+	{
+		m_nShadowDirtyStart = nStartBytes;
+		m_nShadowDirtyEnd = nEndBytes;
+		return;
+	}
+
+	m_nShadowDirtyStart = Min( m_nShadowDirtyStart, nStartBytes );
+	m_nShadowDirtyEnd = Max( m_nShadowDirtyEnd, nEndBytes );
+}
+
+inline bool CIndexBuffer::UploadShadowDirty()
+{
+	Assert( m_pShadow && m_pIB );
+	if ( !HasShadowDirty() )
+		return true;
+
+	const int nOffset = m_nShadowDirtyStart;
+	const int nBytes = m_nShadowDirtyEnd - m_nShadowDirtyStart;
+
+	void *pWritePtr = nullptr;
+	const HRESULT hr = m_pIB->Lock( nOffset, nBytes, &pWritePtr, D3DLOCK_NOSYSLOCK );
+	if ( FAILED( hr ) || !pWritePtr )
+	{
+		// Keep it dirty, the next draw (late creation) or GPU reset retries.
+		Warning( __FUNCTION__ ": IDirect3DIndexBuffer9::Lock(offset = 0x%x, size = 0x%x, flags = 0x%x) failed w/e %s.\n",
+			nOffset,
+			nBytes,
+			D3DLOCK_NOSYSLOCK,
+			s1::win::com::com_error_category().message(hr).c_str() );
+		return false;
+	}
+
+	memcpy( pWritePtr, m_pShadow + nOffset, nBytes );
+	ReallyUnlock( nBytes );
+
+	m_nShadowDirtyStart = 0;
+	m_nShadowDirtyEnd = 0;
+	return true;
+}
+
+inline void CIndexBuffer::ReleaseDeviceBuffer()
+{
+	Assert( m_pShadow );
+	AUTO_LOCK( m_ShadowMutex );
+
+	// _com_ptr_t::Release throws on a null pointer.
+	if ( m_pIB )
+	{
+		m_pIB.Release();
+	}
+
+	// Everything goes to the new D3D buffer.
+	MarkShadowDirty( 0, m_IndexCount * IndexSize() );
+}
+
+inline bool CIndexBuffer::RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes )
+{
+	Assert( m_pShadow );
+	AUTO_LOCK( m_ShadowMutex );
+
+	// Created on the old device after the release (late creation of a draw): dead.
+	ReleaseDeviceBuffer();
+
+	Create( pD3D );
+	if ( !m_pIB )
+		return false;
+
+	// A lock in progress (other thread) uploads on unlock.
+	if ( !m_bLocked && UploadShadowDirty() )
+	{
+		nUploadedBytes += static_cast<size_t>( m_IndexCount * IndexSize() );
+	}
+	return true;
 }
 
 

@@ -782,6 +782,51 @@ void CShaderManagerDx11::DestroyAllShaders() {
   m_FileCache.clear();
 }
 
+void CShaderManagerDx11::ReleaseDeviceObjects() {
+  const auto release = [](CUtlFixedLinkedList<ShaderLookup_t> &dict) {
+    for (auto i = dict.Head(); i != dict.InvalidIndex(); i = dict.Next(i)) {
+      for (auto &combo : dict[i].m_Combos) {
+        SafeRelease(combo.m_VertexShader);
+        SafeRelease(combo.m_PixelShader);
+        combo.m_Linked.clear();
+      }
+    }
+  };
+
+  release(m_VertexShaders);
+  release(m_PixelShaders);
+  // Input signatures (reflection) don't depend on the device, layouts do.
+  m_InputLayouts.clear();
+  SafeRelease(m_device);
+}
+
+int CShaderManagerDx11::RestoreDeviceObjects(int &restored) {
+  restored = 0;
+  Assert(m_device);
+  if (!m_device) return 0;
+
+  int failed{0};
+  const auto restore = [&](CUtlFixedLinkedList<ShaderLookup_t> &dict) {
+    for (auto i = dict.Head(); i != dict.InvalidIndex(); i = dict.Next(i)) {
+      ShaderLookup_t &lookup{dict[i]};
+      // Failed lookups stay failed, like on first load.
+      if (lookup.m_bFailed) continue;
+
+      if (LoadShaders(lookup, nullptr)) {
+        ++restored;
+      } else {
+        lookup.m_bFailed = true;
+        lookup.m_Combos.clear();
+        ++failed;
+      }
+    }
+  };
+
+  restore(m_VertexShaders);
+  restore(m_PixelShaders);
+  return failed;
+}
+
 void CShaderManagerDx11::SpewVertexAndPixelShaders() const {
   const auto spew = [this](const char *kind,
                            const CUtlFixedLinkedList<ShaderLookup_t> &dict) {

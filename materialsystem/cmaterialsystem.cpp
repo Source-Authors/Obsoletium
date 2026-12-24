@@ -84,6 +84,84 @@ EXPOSE_SINGLE_INTERFACE_GLOBALVAR( MaterialSystem_Config_t, MaterialSystem_Confi
 CThreadFastMutex g_MatSysMutex;
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Waits for a job of the render (MatQueue) thread pool.
+//
+// The main thread owns the game window.  With queued rendering the render thread
+// calls Present / SetFullscreenState / ResizeBuffers, and those send messages
+// (style, size, activation) to the window and wait for the reply: DXGI leaves
+// exclusive fullscreen inside Present on Alt+Tab or device removal.  The main
+// thread blocked here for the render thread without answering them deadlocked
+// both threads.  So the main thread answers sent (non-queued) messages while
+// it waits.  Posted messages, the input, stay queued for the regular pump.
+//
+// The handlers which can run here (engine, inputsystem, vguimatsurface, DXGI,
+// shaderapi IPC window) only post events, set flags or defer, same as when the
+// main thread is blocked in SendMessage itself.
+//-----------------------------------------------------------------------------
+static void WaitForMatQueueJob( CJob *pJob )
+{
+	if ( !pJob || pJob->IsFinished() )
+		return;
+
+#ifdef _WIN32
+	if ( !ThreadInMainThread() )
+	{
+		pJob->WaitForFinish();
+		return;
+	}
+
+	// Usual case: job finishes soon.  Thread pool spins, then waits briefly.
+	if ( pJob->WaitForFinish( 1 ) )
+		return;
+
+	const HANDLE hCompleted = pJob->AccessEvent()->GetHandle();
+	unsigned nAnswered = 0;
+
+	for (;;)
+	{
+		// Count before dispatching: messages can arrive during the short wait
+		// above, before the first wake below.  HIWORD: currently in queue.
+		if ( HIWORD( ::GetQueueStatus( QS_SENDMESSAGE ) ) & QS_SENDMESSAGE )
+			++nAnswered;
+
+		// Dispatches pending sent messages only, removes no posted message.
+		MSG msg;
+		(void)::PeekMessageW( &msg, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE );
+
+		if ( pJob->IsFinished() )
+			break;
+
+		// MWMO_INPUTAVAILABLE: wake for sent messages which arrived before this
+		// call too, not only for new ones.
+		const DWORD rc = ::MsgWaitForMultipleObjectsEx( 1, &hCompleted, INFINITE,
+			QS_SENDMESSAGE, MWMO_INPUTAVAILABLE );
+		// Completed (checked above after answering messages) or sent message.
+		if ( rc == WAIT_OBJECT_0 || rc == WAIT_OBJECT_0 + 1 )
+			continue;
+
+		const DWORD error = ::GetLastError();
+		ExecuteOnce( Warning( "Waiting for render thread failed (rc 0x%lx, error 0x%lx), window messages will not be answered.\n",
+			rc, error ) );
+		pJob->WaitForFinish();
+		break;
+	}
+
+	if ( nAnswered )
+	{
+		// Owned by the shader API, may be missing (-noshaderapi).
+		const ConVarRef mat_modechange_spew( "mat_modechange_spew", true );
+		if ( mat_modechange_spew.IsValid() && mat_modechange_spew.GetBool() )
+		{
+			DevMsg( "[modechange] main thread answered window messages %u time(s) while waiting for the render thread.\n",
+				nAnswered );
+		}
+	}
+#else
+	pJob->WaitForFinish();
+#endif
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: additional materialsystem information, internal use only
 //-----------------------------------------------------------------------------
 struct MaterialSystem_Config_Internal_t
@@ -1078,10 +1156,7 @@ void CMaterialSystem::ForceSingleThreaded()
 	}
 	if ( GetThreadMode() != MATERIAL_SINGLE_THREADED )
 	{
-		if ( m_pActiveAsyncJob && !m_pActiveAsyncJob->IsFinished() )
-		{
-			m_pActiveAsyncJob->WaitForFinish();
-		}
+		WaitForMatQueueJob( m_pActiveAsyncJob );
 		SafeRelease( m_pActiveAsyncJob );
 
 		ThreadRelease();
@@ -3313,10 +3388,7 @@ void CMaterialSystem::EndFrame( void )
 				ThreadAcquire( true );
 			}
 
-			if ( m_pActiveAsyncJob && !m_pActiveAsyncJob->IsFinished() )
-			{
-				m_pActiveAsyncJob->WaitForFinish();
-			}
+			WaitForMatQueueJob( m_pActiveAsyncJob );
 			SafeRelease( m_pActiveAsyncJob );
 
 			OnRenderingAsyncComplete();
@@ -3380,7 +3452,7 @@ void CMaterialSystem::EndFrame( void )
 			{
 				if ( m_pActiveAsyncJob )
 				{
-					m_pActiveAsyncJob->WaitForFinish();
+					WaitForMatQueueJob( m_pActiveAsyncJob );
 					SafeRelease( m_pActiveAsyncJob );
 				}
 				// probably have a queued context set here, need hardware to flush the queue if the job isn't active
@@ -3443,7 +3515,7 @@ void CMaterialSystem::EndFrame( void )
 					IThreadPool *pThreadPool = CreateMatQueueThreadPool();
 					pThreadPool->AddJob( pActiveAsyncJob );
 					// dimhotepus: We need to wait for job to finish as m_bThreadHasOwnership must be set only after it.
-					pActiveAsyncJob->WaitForFinish();
+					WaitForMatQueueJob( pActiveAsyncJob );
 
 					SafeRelease( pActiveAsyncJob );
 
@@ -4288,7 +4360,7 @@ void CMaterialSystem::ThreadRelease( )
 	auto *pActiveAsyncJob = new CThreadRelease();
 	IThreadPool *pThreadPool = CreateMatQueueThreadPool();
 	pThreadPool->AddJob( pActiveAsyncJob );
-	pActiveAsyncJob->WaitForFinish();
+	WaitForMatQueueJob( pActiveAsyncJob );
 
 	SafeRelease( pActiveAsyncJob );
 
@@ -4333,7 +4405,7 @@ void CMaterialSystem::ThreadAcquire( bool bForce )
 	IThreadPool *pThreadPool = CreateMatQueueThreadPool();
 	pThreadPool->AddJob( pActiveAsyncJob );
 	// dimhotepus: We need to wait for job to finish as m_bThreadHasOwnership must be set only after it.
-	pActiveAsyncJob->WaitForFinish();
+	WaitForMatQueueJob( pActiveAsyncJob );
 
 	SafeRelease( pActiveAsyncJob );
 
@@ -4365,7 +4437,7 @@ MaterialLock_t CMaterialSystem::Lock()
 	// Rick's optimization: not sure this is needed anymore
 	if ( pCurContext != &m_HardwareRenderContext && m_pActiveAsyncJob )
 	{
-		m_pActiveAsyncJob->WaitForFinish();
+		WaitForMatQueueJob( m_pActiveAsyncJob );
 		// threadsafety note: not releasing or nulling pointer.
 	}
 

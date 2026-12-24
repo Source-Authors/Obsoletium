@@ -11,6 +11,7 @@
 #include "shaderdevicebase.h"
 
 #define NOMINMAX
+#include <atomic>
 #include <string_view>
 #include <vector>
 #include <d3d11_4.h>
@@ -21,6 +22,12 @@
 #include "present_pass_dx11.h"
 
 namespace s1::shaderapidx11 {
+
+// The device is gone and has to be recreated: removed, reset or hung.
+[[nodiscard]] constexpr bool IsDeviceRemovedError(HRESULT hr) noexcept {
+  return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET ||
+         hr == DXGI_ERROR_DEVICE_HUNG;
+}
 
 // Shader device manager on DirectX 11 hardware.
 class CShaderDeviceMgrDx11 final : public CShaderDeviceMgrBase {
@@ -73,6 +80,11 @@ class CShaderDeviceMgrDx11 final : public CShaderDeviceMgrBase {
   // Recreates DXGI factory when it is stale (adapters or outputs changed,
   // e.g. HDR toggled in Windows display settings).
   void RefreshDxgiFactoryIfStale();
+
+  // Device recreation after removal: index of the adapter with |luid| (the
+  // adapter list is enumerated again when it changed), else the default
+  // adapter 0.  UINT_MAX when there is no adapter at all.
+  [[nodiscard]] unsigned FindAdapterForRecovery(const LUID &luid);
 
   // Used to enumerate adapters, attach to windows
   win::com::com_ptr<IDXGIFactory6> m_dxgi_factory;
@@ -156,7 +168,9 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   void EnableNonInteractiveMode(MaterialNonInteractiveMode_t,
                                 ShaderNonInteractiveInfo_t *) override {}
   void RefreshFrontBufferNonInteractive() override {}
-  void HandleThreadEvent(uint32) override {}
+  // Main thread, between frames: recovers from device removal
+  // (SHADER_THREAD_DEVICE_LOST).
+  void HandleThreadEvent(uint32 thread_event) override;
 
   const char *GetDisplayDeviceName() override;
 
@@ -174,7 +188,9 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   bool InitDevice(void *hwnd, unsigned nAdapter,
                   const ShaderDeviceInfo_t &mode) override;
   void ShutdownDevice() override;
-  bool IsDeactivated() const override { return m_is_device_removed; }
+  bool IsDeactivated() const override {
+    return m_is_device_removed.load(std::memory_order_acquire);
+  }
   bool IsAAEnabled() const override { return m_scene_samples.Count > 1; }
   int StencilBufferBits() const override { return 8; }
   bool DetermineHardwareCaps();
@@ -190,6 +206,23 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   // Called at frame start: waits for swap chain frame latency, restores
   // exclusive fullscreen after Alt+Tab and follows display HDR changes.
   void BeginFrame();
+
+  // A D3D call returned DXGI_ERROR_DEVICE_REMOVED / RESET / HUNG (any
+  // thread): rendering stops and the device is recreated on the main thread
+  // at the end of the frame.
+  void NotifyDeviceRemoved(HRESULT hr) { HandleDeviceRemoved(hr, false); }
+  // mat_dx11_simulate_device_removed: same path without a real removal.
+  void SimulateDeviceRemoved() {
+    HandleDeviceRemoved(DXGI_ERROR_DEVICE_REMOVED, true);
+  }
+
+  // Replaces the device (same window) on |adapter_no|, or on the adapter of
+  // the current device when |is_same_adapter|.  Call between
+  // ReleaseResources and ReacquireResources: the shader API keeps its
+  // snapshots, shader handles and static buffers.
+  [[nodiscard]] bool RecreateDevice(void *hwnd, unsigned adapter_no,
+                                    const ShaderDeviceInfo_t &mode,
+                                    bool is_same_adapter);
 
   // Binds scene color (UNORM or sRGB view) + depth as render targets.
   void BindSceneRenderTargets(bool is_srgb_write = false);
@@ -350,7 +383,16 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   // Device removal.
   void RegisterDeviceRemovedEvent();
   void UnregisterDeviceRemovedEvent();
-  void HandleDeviceRemoved(HRESULT present_hr);
+  // |hr| is the failing call result.  |is_simulated| for
+  // mat_dx11_simulate_device_removed.
+  void HandleDeviceRemoved(HRESULT hr, bool is_simulated);
+  void RecoverFromDeviceRemoved();
+  // ShutdownDevice, optionally keeping shader manager lookups (handles) for
+  // RecreateDevice.
+  void DestroyDevice(bool keep_shader_lookups);
+  // Releases shaders created through IShaderDevice::Create*Shader.  Returns
+  // how many there were: they have no byte code to be created again.
+  int ReleaseDeviceShaders();
 
   void ApplyPendingVideoModeChange();
 
@@ -412,7 +454,20 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   // Device removal.
   HANDLE m_device_removed_event;
   DWORD m_device_removed_cookie;
-  bool m_is_device_removed;
+  std::atomic_bool m_is_device_removed;
+  // Removal reason, for messages.
+  HRESULT m_device_removed_reason{S_OK};
+  // mat_dx11_simulate_device_removed: not counted for the recovery limit.
+  bool m_is_device_removal_simulated{false};
+  // RecoverFromDeviceRemoved is running (main thread).
+  bool m_is_recovering{false};
+  // Adapter of the device, to find it again after removal.
+  LUID m_adapter_luid{};
+  // Times of the last recoveries, to give up on a driver that keeps failing.
+  static constexpr int kMaxDeviceRecoveries{3};
+  static constexpr double kDeviceRecoveryWindowSeconds{60.0};
+  double m_device_recovery_times[kMaxDeviceRecoveries]{};
+  int m_next_device_recovery{0};
 
   int m_release_resources_refcount;
 

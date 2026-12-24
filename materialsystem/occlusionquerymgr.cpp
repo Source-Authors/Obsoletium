@@ -12,6 +12,8 @@
 #include "imaterialsysteminternal.h"
 #include "imatrendercontextinternal.h"
 
+#include <atomic>
+
 // NOTE: This must be the last file included!!!
 #include "tier0/memdbgon.h"
 
@@ -21,6 +23,43 @@
 //-----------------------------------------------------------------------------
 static COcclusionQueryMgr s_OcclusionQueryMgr;
 COcclusionQueryMgr *g_pOcclusionQueryMgr = &s_OcclusionQueryMgr;
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Waits until the query result is available, but not forever.  A
+// lost, hung or removed GPU (TDR) can leave a query pending for good, and an
+// unbounded wait hangs the game before Present can notice the device loss.
+//-----------------------------------------------------------------------------
+static int WaitForOcclusionQueryResult( ShaderAPIOcclusionQuery_t hQuery, int nPixels )
+{
+	constexpr double kMaxWaitSeconds = 1.0;
+
+	if ( OCCLUSION_QUERY_FINISHED( nPixels ) )
+		return nPixels;
+
+	const double flStartTime = Plat_FloatTime();
+	for (;;)
+	{
+		// We're going to reuse this query, so issue a flush to force the query results to come back.
+		nPixels = g_pShaderAPI->OcclusionQuery_GetNumPixelsRendered( hQuery, true );
+		if ( OCCLUSION_QUERY_FINISHED( nPixels ) )
+			return nPixels;
+
+		if ( Plat_FloatTime() - flStartTime > kMaxWaitSeconds )
+		{
+			// Main and material queue threads both wait on queries.
+			static std::atomic_int s_nWarnCount{ 0 };
+			if ( s_nWarnCount.fetch_add( 1, std::memory_order_relaxed ) < 5 )
+			{
+				Warning( "Occlusion query result is still not available after %.1f s, GPU may be lost or hung. Dropping query.\n",
+					kMaxWaitSeconds );
+			}
+			return OCCLUSION_QUERY_RESULT_ERROR;
+		}
+
+		ThreadPause();
+	}
+}
 
 
 //-----------------------------------------------------------------------------
@@ -73,9 +112,8 @@ void COcclusionQueryMgr::FlushQuery( OcclusionQueryObjectHandle_t hOcclusionQuer
 
 	if ( hQuery )
 	{
-		// dimhotepus: Slow, may cause wait for a long.
-		while ( OCCLUSION_QUERY_RESULT_PENDING == g_pShaderAPI->OcclusionQuery_GetNumPixelsRendered( hQuery, true ) )
-			continue;
+		// dimhotepus: Slow, may cause wait for a long.  Bounded, see WaitForOcclusionQueryResult.
+		(void)WaitForOcclusionQueryResult( hQuery, OCCLUSION_QUERY_RESULT_PENDING );
 	}
 }
 
@@ -213,11 +251,8 @@ void COcclusionQueryMgr::BeginOcclusionQueryDrawing( OcclusionQueryObjectHandle_
 					}
 				}
 
-				while( !OCCLUSION_QUERY_FINISHED( nPixels ) )
-				{
-					// We're going to reuse this query, so issue a flush to force the query results to come back.
-					nPixels = g_pShaderAPI->OcclusionQuery_GetNumPixelsRendered( hQuery, true );
-				}
+				// dimhotepus: Bounded wait, a lost / hung GPU never finishes the query.
+				nPixels = WaitForOcclusionQueryResult( hQuery, nPixels );
 
 				AUTO_LOCK(m_Mutex);
 

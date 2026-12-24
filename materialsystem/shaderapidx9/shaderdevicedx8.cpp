@@ -1520,6 +1520,15 @@ CShaderDeviceDx8::CShaderDeviceDx8()
 	m_DeviceSupportsCreateQuery = -1;
 	m_bUsingStencil = false;
 	m_bResourcesReleased = false;
+	m_bAdapterReset = false;
+	m_bAdapterResetSimulated = false;
+	m_bDeviceBuffersReleased = false;
+	m_bResizeResetFailed = false;
+	m_flAdapterResetFailStart = 0;
+	for ( auto &t : m_flAdapterResetTimes )
+	{
+		t = 0;
+	}
 	m_iStencilBufferBits = 0;
 	m_numReleaseResourcesRefCount = 0;
 #ifdef DEBUG
@@ -2367,6 +2376,11 @@ bool CShaderDeviceDx8::CreateD3DDevice( void* pHWnd, unsigned nAdapter, const Sh
 	m_bQueuedDeviceOutOfGpuMemory = false;
 	m_bQueuedDeviceDisplayModeChange = false;
 	m_bRenderingOccluded = false;
+	m_bAdapterReset = false;
+	m_bAdapterResetSimulated = false;
+	m_bDeviceBuffersReleased = false;
+	m_bResizeResetFailed = false;
+	m_flAdapterResetFailStart = 0;
 
 	m_IsResizing = info.m_bWindowed && info.m_bResizing;
 
@@ -2476,7 +2490,9 @@ void CShaderDeviceDx8::FreeFrameSyncObjects( void )
 	{
 		if ( m_pFrameSyncQueryObject[i] )
 		{
-			if ( m_bQueryIssued[i] )
+			// dimhotepus: After a GPU reset (TDR) the queries never finish: GetData
+			// returns D3DERR_DEVICELOST and waiting only stalls.  Release them.
+			if ( m_bQueryIssued[i] && !m_bAdapterReset )
 			{
 				tmZone( TELEMETRY_LEVEL1, TMZF_NONE, "D3DQueryGetData %t", tmSendCallStack( TELEMETRY_LEVEL0, 0 ) );
 
@@ -2600,6 +2616,46 @@ bool CShaderDeviceDx8::TryDeviceReset( DeviceState_t deviceState )
 	AssertMsg( m_createDeviceThreadId == ThreadGetCurrentId(),
 		"IDirect3DDevice9Ex::ResetEx can be perfomed only on same thread which created device." );
 
+	// dimhotepus: GPU reset (TDR): ResetEx fails until every D3DPOOL_DEFAULT
+	// resource is freed.  Textures, render targets, dynamic buffers and queries
+	// were released by ReleaseResources, static buffers are freed here.
+	if ( m_bAdapterReset )
+	{
+		// Once per GPU reset.
+		if ( !m_bDeviceBuffersReleased && !m_bAdapterResetSimulated )
+		{
+			// Like DX11: give up when the GPU keeps resetting.
+			const double flNow = Plat_FloatTime();
+			size_t oldest = 0;
+			for ( size_t i = 1; i < std::size( m_flAdapterResetTimes ); ++i )
+			{
+				if ( m_flAdapterResetTimes[i] < m_flAdapterResetTimes[oldest] )
+					oldest = i;
+			}
+
+			if ( m_flAdapterResetTimes[oldest] > 0 && flNow - m_flAdapterResetTimes[oldest] < 60.0 )
+			{
+				Error( "The GPU was reset more than %zu times in 60 seconds.\n"
+					"Please update your video driver, lower the video settings or check GPU overheating / overclocking.\n",
+					std::size( m_flAdapterResetTimes ) );
+			}
+
+			m_flAdapterResetTimes[oldest] = flNow;
+		}
+
+		if ( !m_bDeviceBuffersReleased )
+		{
+			Msg( "Recovering DirectX 9 device after %s...\n",
+				m_bAdapterResetSimulated ? "simulated GPU reset" : "GPU reset" );
+		}
+
+		// Every attempt: buffers created since the last one (late creation) and
+		// dynamic ones that were locked by another thread must go too.  Freed
+		// buffers are skipped.
+		ReleaseDeviceResetBuffers();
+		m_bDeviceBuffersReleased = true;
+	}
+
 	// dimhotepus: For fullscreen display mode we must initialize one. Should be nullptr when windowed.
 	// See https://learn.microsoft.com/en-us/windows/win32/api/d3d9/nf-d3d9-idirect3d9ex-createdeviceex
 	D3DDISPLAYMODEEX fullScreenDisplayMode = GetFullScreenDisplayModeFromPresentParameters( m_PresentParameters );
@@ -2636,7 +2692,68 @@ bool CShaderDeviceDx8::TryDeviceReset( DeviceState_t deviceState )
 #endif
 
 	if ( bResetSuccess )
+	{
 		m_bResourcesReleased = false;
+
+		// dimhotepus: Errors queued while releasing (like frame sync / occlusion
+		// queries returning D3DERR_DEVICELOST) belong to the old device.  Left
+		// set they keep IsDeactivated() true while resources are reacquired and
+		// textures are never uploaded.  The display mode change is kept as
+		// ResetEx does not handle it.
+		m_bQueuedDeviceLost = false;
+		m_bQueuedDeviceHung = false;
+		m_bQueuedDeviceOutOfGpuMemory = false;
+
+		if ( m_bDeviceBuffersReleased )
+		{
+			int nRestored = 0, nFailed = 0;
+			size_t nUploadedBytes = 0;
+			RestoreDeviceResetBuffers( Dx9Device(), nRestored, nFailed, nUploadedBytes );
+
+			Msg( "Restored %d buffer(s), %.1f MiB of static data uploaded.\n",
+				nRestored, nUploadedBytes / ( 1024.0 * 1024.0 ) );
+			if ( nFailed )
+			{
+				Warning( "Failed to restore %d static buffer(s) after GPU reset, some geometry may be missing.\n",
+					nFailed );
+			}
+		}
+
+		m_bAdapterReset = false;
+		m_bAdapterResetSimulated = false;
+		m_bDeviceBuffersReleased = false;
+		m_bResizeResetFailed = false;
+		m_flAdapterResetFailStart = 0;
+	}
+	else if ( ( m_bAdapterReset && !m_bAdapterResetSimulated ) || m_bResizeResetFailed )
+	{
+		// dimhotepus: Like DX11, do not hang forever on a GPU that does not come back
+		// (or on a video mode ResetEx does not accept).
+		// Count only while the user looks at us: fullscreen ResetEx fails while
+		// Alt+Tabbed / minimized.
+		const HWND hWnd = static_cast<HWND>( m_hWnd );
+		if ( GetForegroundWindow() == hWnd && !IsIconic( hWnd ) )
+		{
+			const double flNow = Plat_FloatTime();
+			if ( m_flAdapterResetFailStart <= 0 )
+			{
+				m_flAdapterResetFailStart = flNow;
+			}
+			else if ( flNow - m_flAdapterResetFailStart > 10.0 )
+			{
+				Error( "Unable to recover the DirectX 9 device after %s (%s for 10 seconds).\n"
+					"Please update your video driver, lower the video settings or check GPU overheating / overclocking.\n",
+					m_bAdapterReset ? "GPU reset" : "video mode change",
+					FAILED( hr )
+						? ( "IDirect3DDevice9Ex::ResetEx failed w/e " + s1::win::com::com_error_category().message(hr) ).c_str()
+						: "device is not ready after IDirect3DDevice9Ex::ResetEx" );
+			}
+		}
+		else
+		{
+			m_flAdapterResetFailStart = 0;
+		}
+	}
 
 	return bResetSuccess;
 }
@@ -2659,7 +2776,7 @@ void CShaderDeviceDx8::ReleaseResources()
 	// Only the initial "ReleaseResources" actually has effect
 	if ( m_numReleaseResourcesRefCount ++ != 0 )
 	{
-		Warning( "ReleaseResources has no effect, now at level %d.\n", m_numReleaseResourcesRefCount );
+		Warning( "ReleaseResources has no effect, now at level %d.\n", m_numReleaseResourcesRefCount.load() );
 		DevWarning( "ReleaseResources called twice is a bug: use IsDeactivated to check for a valid device.\n" );
 		Assert( 0 );
 		return;
@@ -2710,7 +2827,7 @@ void CShaderDeviceDx8::ReacquireResourcesInternal( bool bResetState, bool bForce
 		// If we are forcing reacquire then warn if release calls are remaining unpaired
 		if ( m_numReleaseResourcesRefCount > 1 )
 		{
-			Warning( "Forcefully resetting device (%s), resources release level was %d.\n", pszForceReason ? pszForceReason : "unspecified", m_numReleaseResourcesRefCount );
+			Warning( "Forcefully resetting device (%s), resources release level was %d.\n", pszForceReason ? pszForceReason : "unspecified", m_numReleaseResourcesRefCount.load() );
 			Assert( 0 );
 		}
 		m_numReleaseResourcesRefCount = 0;
@@ -2720,7 +2837,7 @@ void CShaderDeviceDx8::ReacquireResourcesInternal( bool bResetState, bool bForce
 		// Only the final "ReacquireResources" actually has effect
 		if ( -- m_numReleaseResourcesRefCount != 0 )
 		{
-			Warning( "ReacquireResources has no effect, now at level %d.\n", m_numReleaseResourcesRefCount );
+			Warning( "ReacquireResources has no effect, now at level %d.\n", m_numReleaseResourcesRefCount.load() );
 			DevWarning( "ReacquireResources being discarded is a bug: use IsDeactivated to check for a valid device.\n" );
 			Assert( 0 );
 
@@ -2799,6 +2916,9 @@ bool CShaderDeviceDx8::ResizeWindow( const ShaderDeviceInfo_t &info )
 
 	if ( SUCCEEDED( hr ) )
 	{
+		// dimhotepus: ReleaseResources set it, nothing waits for a reset now.
+		m_bResourcesReleased = false;
+
 		ReacquireResourcesInternal( true, true, "ResizeWindow" );
 	}
 	else
@@ -2806,6 +2926,20 @@ bool CShaderDeviceDx8::ResizeWindow( const ShaderDeviceInfo_t &info )
 		// May fail, perfectly valid.
 		DMsg( "render", 0, "IDirect3DDevice9Ex::ResetEx failed w/e %s. Continue GPU resetting...\n",
 				s1::win::com::com_error_category().message(hr).c_str() );
+
+		// dimhotepus: Resources stay released, but the device state was OK, so
+		// nothing ever retried and rendering stopped for good.  Let
+		// CheckDeviceState retry ResetEx with the new parameters (TryDeviceReset)
+		// and reacquire the resources.  A GPU reset needs the full recovery.
+		if ( hr == D3DERR_DEVICELOST ||
+			 hr == D3DERR_DEVICEHUNG ||
+			 hr == D3DERR_DEVICEREMOVED )
+		{
+			m_bAdapterReset = true;
+		}
+
+		m_bResizeResetFailed = true;
+		m_DeviceState = DEVICE_STATE_NEEDS_RESET;
 	}
 
 	if ( bLeavingFullscreen )
@@ -2952,6 +3086,10 @@ void CShaderDeviceDx8::EndPresent()
 //-----------------------------------------------------------------------------
 void CShaderDeviceDx8::MarkDeviceLost( )
 {
+	// dimhotepus: Direct3D 9Ex devices are lost only when the adapter was reset (TDR).
+	// Set before the queued flag: the device thread may act on it right away and
+	// must see the reset (FreeFrameSyncObjects, TryDeviceReset).
+	m_bAdapterReset = true;
 	m_bQueuedDeviceLost = true;
 }
 
@@ -2961,6 +3099,9 @@ void CShaderDeviceDx8::MarkDeviceLost( )
 //-----------------------------------------------------------------------------
 void CShaderDeviceDx8::MarkDeviceHung( )
 {
+	// dimhotepus: Hung device needs a full reset like after TDR.  Set before the
+	// queued flag, see MarkDeviceLost.
+	m_bAdapterReset = true;
 	m_bQueuedDeviceHung = true;
 }
 
@@ -3012,12 +3153,16 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 	{
 		mat_forcelostdevice.SetValue( 0 );
 		MarkDeviceLost();
+		// dimhotepus: Run the full GPU reset path, but do not count it as a real one.
+		m_bAdapterResetSimulated = true;
 	}
 
 	if ( mat_forcehungdevice.GetBool() )
 	{
 		mat_forcehungdevice.SetValue( 0 );
 		MarkDeviceHung();
+		// dimhotepus: Run the full GPU reset path, but do not count it as a real one.
+		m_bAdapterResetSimulated = true;
 	}
 
 	if (mat_forceoutofgpumemorydevice.GetBool())
@@ -3052,15 +3197,29 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 		// D3DERR_OUTOFVIDEOMEMORY
 		// S_PRESENT_MODE_CHANGED or S_PRESENT_OCCLUDED
 		hr = D3D9Device()->CheckDeviceState(static_cast<HWND>(m_hWnd));
+
+		// dimhotepus: GPU reset (TDR) / driver update / hang: full recovery path.
+		if ( hr == D3DERR_DEVICELOST ||
+			 hr == D3DERR_DEVICEHUNG ||
+			 hr == D3DERR_DEVICEREMOVED )
+		{
+			m_bAdapterReset = true;
+		}
+
+		// dimhotepus: Handle removed device as lost one: ResetEx is the only way back for D3D9Ex.
+		if ( hr == D3DERR_DEVICEREMOVED )
+		{
+			hr = D3DERR_DEVICELOST;
+		}
 	}
 
 	DeviceState_t newDeviceState = DEVICE_STATE_OK;
 
 	// If some other call returned device lost previously in the frame, spoof the return value from CDS
-	if ( m_bQueuedDeviceLost )
+	// dimhotepus: Test and clear at once, a mark from another thread in between is not lost.
+	if ( m_bQueuedDeviceLost.exchange( false ) )
 	{
 		hr = FAILED( hr ) ? hr : D3DERR_DEVICENOTRESET;
-		m_bQueuedDeviceLost = false;
 
 		newDeviceState = DEVICE_STATE_LOST_DEVICE;
 	}
@@ -3070,10 +3229,10 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 	}
 
 	// If some other call returned device hung previously in the frame, spoof the return value from CDS
-	if ( m_bQueuedDeviceHung )
+	// dimhotepus: Test and clear at once, a mark from another thread in between is not lost.
+	if ( m_bQueuedDeviceHung.exchange( false ) )
 	{
 		hr = FAILED( hr ) ? hr : D3DERR_DEVICENOTRESET;
-		m_bQueuedDeviceHung = false;
 
 		newDeviceState = DEVICE_STATE_HUNG_DEVICE;
 	}
@@ -3083,10 +3242,10 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 	}
 
 	// If some other call returned device out of GPU memory previously in the frame, spoof the return value from CDS
-	if ( m_bQueuedDeviceOutOfGpuMemory )
+	// dimhotepus: Test and clear at once, a mark from another thread in between is not lost.
+	if ( m_bQueuedDeviceOutOfGpuMemory.exchange( false ) )
 	{
 		hr = FAILED( hr ) ? hr : D3DERR_DEVICENOTRESET;
-		m_bQueuedDeviceOutOfGpuMemory = false;
 
 		newDeviceState = DEVICE_STATE_OUT_OF_GPU_MEMORY;
 	}
@@ -3096,10 +3255,10 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 	}
 
 	// If some other call returned display mode change previously in the frame, spoof the return value from CDS
-	if ( m_bQueuedDeviceDisplayModeChange )
+	// dimhotepus: Test and clear at once, a mark from another thread in between is not lost.
+	if ( m_bQueuedDeviceDisplayModeChange.exchange( false ) )
 	{
 		hr = FAILED( hr ) ? hr : D3DERR_DEVICENOTRESET;
-		m_bQueuedDeviceDisplayModeChange = false;
 
 		newDeviceState = DEVICE_STATE_DISPLAY_MODE_CHANGED;
 	}
@@ -3153,7 +3312,10 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 			 hr == D3DERR_OUTOFVIDEOMEMORY ||
 			 // dimhotepus: Set when error is queued from previous frame.
 			 hr == D3DERR_DEVICENOTRESET ||
-			 hr == D3DERR_DEVICELOST )
+			 hr == D3DERR_DEVICELOST ||
+			 // dimhotepus: GPU reset (TDR) always needs ResetEx.
+			 ( m_bAdapterReset &&
+			   ( m_DeviceState == DEVICE_STATE_HUNG_DEVICE || m_DeviceState == DEVICE_STATE_LOST_DEVICE ) ) )
 		{
 			m_DeviceState = DEVICE_STATE_NEEDS_RESET;
 		}
@@ -3208,7 +3370,11 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 		if ( hr == S_PRESENT_MODE_CHANGED ||
 		     hr == D3DERR_DEVICEHUNG ||
 			 hr == D3DERR_OUTOFVIDEOMEMORY ||
-			 hr == D3DERR_DEVICELOST )
+			 hr == D3DERR_DEVICELOST ||
+			 // dimhotepus: A queued GPU reset spoofs D3DERR_DEVICENOTRESET: it must
+			 // go through ResetEx too, not reacquire on the reset adapter.
+			 ( m_bAdapterReset &&
+			   ( newDeviceState == DEVICE_STATE_LOST_DEVICE || newDeviceState == DEVICE_STATE_HUNG_DEVICE ) ) )
 		{
 			m_DeviceState = newDeviceState;
 		}
@@ -3410,7 +3576,8 @@ void CShaderDeviceDx8::Present()
 					MarkDeviceOutOfGpuMemory();
 				}
 				// Last as since Direct3D 9Ex devices are rarely lost.
-				else if ( hr == D3DERR_DEVICELOST )
+				// dimhotepus: Removed device (driver update / TDR) recovers via ResetEx too.
+				else if ( hr == D3DERR_DEVICELOST || hr == D3DERR_DEVICEREMOVED )
 				{
 					MarkDeviceLost();
 				}

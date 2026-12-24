@@ -405,6 +405,14 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   void OnDeviceShutdown() override;
   void ReleaseShaderObjects() override;
   void RestoreShaderObjects() override;
+
+  // Device recreation (device removed, adapter change), between
+  // ReleaseResources and ReacquireResources: the material system released
+  // its textures and meshes already.  Release drops every D3D object of the
+  // shader API, Restore creates them on the new device.  Snapshots, shader
+  // handles, matrices and dynamic state are kept.
+  void ReleaseDeviceObjects();
+  [[nodiscard]] bool RestoreDeviceObjects();
   void BeginPIXEvent(unsigned long color, const char *szName) override;
   void EndPIXEvent() override;
   void AdvancePIXFrame() override;

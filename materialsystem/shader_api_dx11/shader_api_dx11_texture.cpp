@@ -1134,9 +1134,15 @@ void CShaderAPIDx11::TexUnlock( )
 	{
 		// No FlushBufferedPrimitives, see TexImage2D.
 
-		Texture_t& tex = GetTexture( GetModifyTextureHandle() );
-		UnlockTexture( tex, tex.m_CurrentCopy, m_ModifyTextureLockedLevel,
-			m_ModifyTextureLockedFace );
+		// dimhotepus: The texture may be gone (deleted / device recovered
+		// while locked), Release forgot the lock then.
+		const ShaderAPITextureHandle_t hTexture = GetModifyTextureHandle();
+		if ( m_Textures.IsValidIndex( hTexture ) )
+		{
+			Texture_t& tex = GetTexture( hTexture );
+			UnlockTexture( tex, tex.m_CurrentCopy, m_ModifyTextureLockedLevel,
+				m_ModifyTextureLockedFace );
+		}
 		m_ModifyTextureLockedLevel = -1;
 	}
 }
@@ -2122,6 +2128,8 @@ void CShaderAPIDx11::CopyRenderTargetToTextureEx(
   const RECT src = ToRECT(pSrcRect, rt.m_nWidth, rt.m_nHeight);
   const RECT dst = ToRECT(pDstRect, tex.GetWidth(), tex.GetHeight());
 
+  InvalidateLockShadows(tex);
+
   // Copy only into the top mip of face 0, like the D3D9 version.
   StretchRect(rt.m_pResource, 0, src_srv, rt.m_nWidth, rt.m_nHeight,
               rt.m_nSamples, rt.m_Format, src, tex.Current().m_pResource, 0,
@@ -2195,6 +2203,7 @@ void CShaderAPIDx11::CopyRenderTargetToScratchTexture(
 
   const RECT r = ToRECT(nullptr, min(src.GetWidth(), dst.GetWidth()),
                         min(src.GetHeight(), dst.GetHeight()));
+  InvalidateLockShadows(dst);
   StretchRect(src.Current().m_pResource, 0, src.GetSRV(false), src.GetWidth(),
               src.GetHeight(), 1, src.m_DxgiFormat, r, dst.Current().m_pResource,
               0, dst.GetRTV(false), dst.GetWidth(), dst.GetHeight(),
@@ -2232,6 +2241,8 @@ void CShaderAPIDx11::CopyTextureToTexture(ShaderAPITextureHandle_t srcTex,
 
   auto context = g_pShaderDeviceDx11->Context();
   const bool same_format = IsSameFormatFamily(src.m_DxgiFormat, dst.m_DxgiFormat);
+
+  InvalidateLockShadows(dst);
 
   for (int i = 0; i < count; ++i) {
     const int srcMip = srcFine + i, dstMip = dstFine + i;
@@ -2371,6 +2382,7 @@ void CShaderAPIDx11::UnlockRect(ShaderAPITextureHandle_t texHandle, int mipmap) 
       if (lock.m_bWrite && TextureIsAllocated(texHandle)) {
         Texture_t &tex = GetTexture(texHandle);
         if (tex.m_Copies.Count() && tex.Current().m_pResource) {
+          InvalidateLockShadows(tex);
           context->CopySubresourceRegion(
               tex.Current().m_pResource,
               D3D11CalcSubresource(mipmap, 0, tex.m_NumLevels), lock.m_x,

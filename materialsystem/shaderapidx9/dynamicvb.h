@@ -28,12 +28,20 @@
 void Unbind( IDirect3DVertexBuffer9 *pVertexBuffer );
 
 
-class CVertexBuffer
+// dimhotepus: Static buffers keep their contents in system memory (m_pShadow):
+// locks write there and unlock uploads the written range.  This replaces the
+// late creation system memory buffer for them and lets a real GPU reset (TDR)
+// recreate them, see IDeviceResetBuffer.
+class CVertexBuffer final : public IDeviceResetBuffer
 {
 public:
 	CVertexBuffer( IDirect3DDevice9Ex * pD3D, VertexFormat_t fmt, DWORD theFVF, int vertexSize,
 					int theVertexCount, const char *pTextureBudgetName, bool bSoftwareVertexProcessing, bool dynamic = false );
 	~CVertexBuffer();
+
+	// IDeviceResetBuffer
+	void ReleaseDeviceBuffer() override;
+	bool RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes ) override;
 	
 	IDirect3DVertexBuffer* GetInterface() const 
 	{ 
@@ -121,6 +129,12 @@ public:
 
 private:
 	void Create( IDirect3DDevice9Ex *pD3D );
+
+	// dimhotepus: Static buffer contents, see m_pShadow.
+	void MarkShadowDirty( int nStartBytes, int nEndBytes );
+	bool UploadShadowDirty();
+	bool HasShadowDirty() const { return m_nShadowDirtyEnd > m_nShadowDirtyStart; }
+
 	inline void ReallyUnlock( [[maybe_unused]] int unlockBytes )
 	{
 #if DX_TO_GL_ABSTRACTION
@@ -152,6 +166,19 @@ private:
 	DWORD			m_TheFVF;
 	byte			*m_pSysmemBuffer;
 	int				m_nSysmemBufferStartBytes;
+
+	// dimhotepus: Static buffers only.  Contents in system memory, the range
+	// not uploaded to m_pVB yet and the range of the current lock.
+	byte			*m_pShadow;
+	int				m_nShadowDirtyStart;
+	int				m_nShadowDirtyEnd;
+	int				m_nShadowLockStart;
+	int				m_nShadowLockEnd;
+	bool			m_bShadowLockReadOnly;
+	// dimhotepus: Guards the shadow state above and the D3D buffer of a static
+	// buffer: locks run on any thread, draws (late creation) and GPU reset on
+	// the render thread.  Never held between Lock and Unlock.
+	CThreadFastMutex	m_ShadowMutex;
 
 	uint			m_nLockCount;
 	unsigned char	m_bDynamic : 1;
@@ -203,6 +230,13 @@ inline CVertexBuffer::CVertexBuffer(IDirect3DDevice9Ex * pD3D, VertexFormat_t fm
 	m_nSysmemBufferStartBytes = 0;
 	m_nLockCount = 0;
 
+	m_pShadow = nullptr;
+	m_nShadowDirtyStart = 0;
+	m_nShadowDirtyEnd = 0;
+	m_nShadowLockStart = 0;
+	m_nShadowLockEnd = 0;
+	m_bShadowLockReadOnly = false;
+
 #ifdef RECORDING
 	// assign a UID
 	static unsigned int uid = 0;
@@ -231,7 +265,22 @@ inline CVertexBuffer::CVertexBuffer(IDirect3DDevice9Ex * pD3D, VertexFormat_t fm
 	}
 #endif
 
-	if ( !g_pShaderUtil->IsRenderThreadSafe() )
+	if ( !m_bDynamic )
+	{
+		// dimhotepus: Static buffer: contents live in the shadow, the D3D buffer
+		// is created now or on the first draw (late creation) and on GPU reset.
+		m_pShadow = ( byte * )MemAlloc_AllocAligned( m_nBufferSize, 16 );
+		memset( m_pShadow, 0, m_nBufferSize );
+		m_pSysmemBuffer = NULL;
+
+		if ( g_pShaderUtil->IsRenderThreadSafe() )
+		{
+			Create( pD3D );
+		}
+
+		RegisterDeviceResetBuffer( this );
+	}
+	else if ( !g_pShaderUtil->IsRenderThreadSafe() )
 	{
 		m_pSysmemBuffer = ( byte * )MemAlloc_AllocAligned( m_nBufferSize, 16 );
 		m_nSysmemBufferStartBytes = 0;
@@ -368,6 +417,12 @@ void CVertexBuffer::Create( IDirect3DDevice9Ex *pD3D )
 
 inline CVertexBuffer::~CVertexBuffer()
 {
+	// dimhotepus: No GPU reset restore of a dying buffer.
+	if ( m_pShadow )
+	{
+		UnregisterDeviceResetBuffer( this );
+	}
+
 	// Track VB allocations (even if pooled)
 	if ( m_pVB )
 	{
@@ -402,6 +457,12 @@ inline CVertexBuffer::~CVertexBuffer()
 	{
 		MemAlloc_FreeAligned( m_pSysmemBuffer );
 		m_pSysmemBuffer = NULL;
+	}
+
+	if ( m_pShadow )
+	{
+		MemAlloc_FreeAligned( m_pShadow );
+		m_pShadow = nullptr;
 	}
 
 	if ( m_pVB )
@@ -457,6 +518,28 @@ inline unsigned char* CVertexBuffer::Lock( int numVerts, int& baseVertexIndex )
 	{ 
 		Assert( 0 );
 		return 0; 
+	}
+
+	// dimhotepus: Static buffer: always lock the beginning of the shadow, unlock
+	// uploads it.  Works from any thread, the upload waits for a render thread.
+	if ( m_pShadow )
+	{
+		AUTO_LOCK( m_ShadowMutex );
+
+		RECORD_COMMAND( DX8_LOCK_VERTEX_BUFFER, 4 );
+		RECORD_INT( m_UID );
+		RECORD_INT( 0 );
+		RECORD_INT( nBufferSize );
+		RECORD_INT( D3DLOCK_NOSYSLOCK );
+
+		m_Position = 0;
+		m_nShadowLockStart = 0;
+		m_nShadowLockEnd = nBufferSize;
+		m_bShadowLockReadOnly = false;
+		m_bLocked = true;
+
+		baseVertexIndex = 0;
+		return m_pShadow;
 	}
 	
 	if ( !m_pVB && !m_pSysmemBuffer )
@@ -546,17 +629,40 @@ inline unsigned char* CVertexBuffer::Modify( bool bReadOnly, int firstVertex, in
 
 	m_nLockCount = numVerts;
 
-	// If this hits, m_pSysmemBuffer logic needs to be added to this code.
-	Assert( g_pShaderUtil->IsRenderThreadSafe() );
-	Assert( !m_pSysmemBuffer );		// if this hits, then we need to add code to handle it
-
-	Assert( m_pVB && !m_bDynamic );
+	Assert( !m_bDynamic );
 
 	if ( firstVertex + numVerts > m_VertexCount ) 
 	{ 
 		Assert( 0 );
 		return NULL;
 	}
+
+	// dimhotepus: Static buffer: modify the shadow (read only locks read it, no
+	// read back of a write only D3D buffer), unlock uploads the range.
+	if ( m_pShadow )
+	{
+		AUTO_LOCK( m_ShadowMutex );
+
+		RECORD_COMMAND( DX8_LOCK_VERTEX_BUFFER, 4 );
+		RECORD_INT( m_UID );
+		RECORD_INT( firstVertex * m_VertexSize );
+		RECORD_INT( numVerts * m_VertexSize );
+		RECORD_INT( bReadOnly ? ( D3DLOCK_NOSYSLOCK | D3DLOCK_READONLY ) : D3DLOCK_NOSYSLOCK );
+
+		m_Position = firstVertex * m_VertexSize;
+		m_nShadowLockStart = m_Position;
+		m_nShadowLockEnd = m_Position + numVerts * m_VertexSize;
+		m_bShadowLockReadOnly = bReadOnly;
+		m_bLocked = true;
+
+		return m_pShadow + m_Position;
+	}
+
+	// If this hits, m_pSysmemBuffer logic needs to be added to this code.
+	Assert( g_pShaderUtil->IsRenderThreadSafe() );
+	Assert( !m_pSysmemBuffer );		// if this hits, then we need to add code to handle it
+
+	Assert( m_pVB );
 
 	DWORD dwFlags = D3DLOCK_NOSYSLOCK;
 	if ( bReadOnly )
@@ -597,6 +703,30 @@ inline void CVertexBuffer::Unlock( int numVerts )
 	if ( !m_bLocked )
 		return;
 
+	// dimhotepus: Static buffer: upload the locked range of the shadow.  Not a
+	// render thread (or no D3D buffer yet): the next draw does it (late creation).
+	if ( m_pShadow )
+	{
+		AUTO_LOCK( m_ShadowMutex );
+
+		RECORD_COMMAND( DX8_UNLOCK_VERTEX_BUFFER, 1 );
+		RECORD_INT( m_UID );
+
+		if ( !m_bShadowLockReadOnly )
+		{
+			MarkShadowDirty( m_nShadowLockStart, m_nShadowLockEnd );
+			if ( m_pVB && g_pShaderUtil->IsRenderThreadSafe() )
+			{
+				UploadShadowDirty();
+			}
+		}
+
+		m_Position = NextLockOffset() + numVerts * m_VertexSize;
+		m_bShadowLockReadOnly = false;
+		m_bLocked = false;
+		return;
+	}
+
 	if ( !m_pVB && !m_pSysmemBuffer )
 		return;
 
@@ -628,6 +758,44 @@ inline void CVertexBuffer::Unlock( int numVerts )
 
 inline void CVertexBuffer::HandleLateCreation( IDirect3DDevice9Ex *pD3D )
 {
+	// dimhotepus: Static buffer: create the D3D buffer if needed and upload what
+	// was written into the shadow off the render thread.
+	if ( m_pShadow )
+	{
+		// dimhotepus: Draws are skipped while deactivated (SetRenderState), and a
+		// buffer created now on a lost / resetting device would be freed again
+		// before the next ResetEx attempt: the whole shadow would be uploaded
+		// every frame for nothing.  The first draw after recovery does it.
+		if ( g_pShaderDeviceDx8->IsDeactivated() )
+		{
+			return;
+		}
+
+		AUTO_LOCK( m_ShadowMutex );
+
+		if ( m_pVB && !HasShadowDirty() )
+		{
+			return;
+		}
+
+		if ( !m_pVB )
+		{
+			bool bPrior = g_VBAllocTracker->TrackMeshAllocations( "HandleLateCreation" );
+			Create( pD3D );
+			if ( !bPrior )
+			{
+				g_VBAllocTracker->TrackMeshAllocations( NULL );
+			}
+		}
+
+		// A lock in progress (other thread) uploads on unlock.
+		if ( m_pVB && !m_bLocked )
+		{
+			UploadShadowDirty();
+		}
+		return;
+	}
+
 	if ( !m_pSysmemBuffer )
 	{
 		return;
@@ -680,6 +848,92 @@ inline void CVertexBuffer::HandleLateCreation( IDirect3DDevice9Ex *pD3D )
 
 	MemAlloc_FreeAligned( m_pSysmemBuffer );
 	m_pSysmemBuffer = NULL;
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Static buffer shadow and GPU reset support
+//-----------------------------------------------------------------------------
+inline void CVertexBuffer::MarkShadowDirty( int nStartBytes, int nEndBytes )
+{
+	Assert( m_pShadow && nStartBytes >= 0 && nEndBytes <= m_nBufferSize );
+	if ( nEndBytes <= nStartBytes )
+		return;
+
+	if ( !HasShadowDirty() )
+	{
+		m_nShadowDirtyStart = nStartBytes;
+		m_nShadowDirtyEnd = nEndBytes;
+		return;
+	}
+
+	m_nShadowDirtyStart = Min( m_nShadowDirtyStart, nStartBytes );
+	m_nShadowDirtyEnd = Max( m_nShadowDirtyEnd, nEndBytes );
+}
+
+inline bool CVertexBuffer::UploadShadowDirty()
+{
+	Assert( m_pShadow && m_pVB );
+	if ( !HasShadowDirty() )
+		return true;
+
+	const int nOffset = m_nShadowDirtyStart;
+	const int nBytes = m_nShadowDirtyEnd - m_nShadowDirtyStart;
+
+	void *pWritePtr = nullptr;
+	const HRESULT hr = m_pVB->Lock( nOffset, nBytes, &pWritePtr, D3DLOCK_NOSYSLOCK );
+	if ( FAILED( hr ) || !pWritePtr )
+	{
+		// Keep it dirty, the next draw (late creation) or GPU reset retries.
+		Warning( __FUNCTION__ ": IDirect3DVertexBuffer9::Lock(offset = 0x%x, size = 0x%x, flags = 0x%x) failed w/e %s.\n",
+			nOffset,
+			nBytes,
+			D3DLOCK_NOSYSLOCK,
+			s1::win::com::com_error_category().message(hr).c_str() );
+		return false;
+	}
+
+	memcpy( pWritePtr, m_pShadow + nOffset, nBytes );
+	ReallyUnlock( nBytes );
+
+	m_nShadowDirtyStart = 0;
+	m_nShadowDirtyEnd = 0;
+	return true;
+}
+
+inline void CVertexBuffer::ReleaseDeviceBuffer()
+{
+	Assert( m_pShadow );
+	AUTO_LOCK( m_ShadowMutex );
+
+	if ( m_pVB )
+	{
+		g_VBAllocTracker->UnCountVB( m_pVB );
+		m_pVB.Release();
+	}
+
+	// Everything goes to the new D3D buffer.
+	MarkShadowDirty( 0, m_nBufferSize );
+}
+
+inline bool CVertexBuffer::RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes )
+{
+	Assert( m_pShadow );
+	AUTO_LOCK( m_ShadowMutex );
+
+	// Created on the old device after the release (late creation of a draw): dead.
+	ReleaseDeviceBuffer();
+
+	Create( pD3D );
+	if ( !m_pVB )
+		return false;
+
+	// A lock in progress (other thread) uploads on unlock.
+	if ( !m_bLocked && UploadShadowDirty() )
+	{
+		nUploadedBytes += static_cast<size_t>( m_nBufferSize );
+	}
+	return true;
 }
 
 
