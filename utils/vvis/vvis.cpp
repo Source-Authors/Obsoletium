@@ -953,6 +953,13 @@ int ParseCommandLine( int argc, char **argv )
 		}
 		else if( V_strieq( argv[i], "-radius_override" ) )
 		{
+			// dimhotepus: Check value is present.
+			if ( i + 1 >= argc )
+			{
+				Error( "Expected a value after '-radius_override'.\n" );
+				return -1;
+			}
+
 			g_bUseRadius = true;
 			// dimhotepus: atof -> V_atof
 			g_VisRadius = V_atof( argv[i+1] );
@@ -962,6 +969,13 @@ int ParseCommandLine( int argc, char **argv )
 		}
 		else if( V_strieq( argv[i], "-trace" ) )
 		{
+			// dimhotepus: Check both values are present.
+			if ( i + 2 >= argc )
+			{
+				Error( "Expected <start cluster> <end cluster> after '-trace'.\n" );
+				return -1;
+			}
+
 			g_TraceClusterStart = atoi( argv[i+1] );
 			i++;
 			g_TraceClusterStop = atoi( argv[i+1] );
@@ -1065,7 +1079,8 @@ void PrintUsage( int argc, char **argv )
 		"\n"
 		"Other options:\n"
 		"  -novconfig      : Don't bring up graphical UI on vproject errors.\n"
-		"  -radius_override: Force a vis radius, regardless of whether an\n"
+		"  -radius_override <radius>: Force a vis radius, regardless of whether an\n"
+		"                    env_fog_controller specifies one.\n"
 #ifdef MPI
 		"  -mpi_pw <pw>    : Use a password to choose a specific set of VMPI workers.\n"
 #endif
