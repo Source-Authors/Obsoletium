@@ -1107,7 +1107,7 @@ void GetPatchLight( CPatch *pPatch, bool bBump, Vector *pPatchLight )
 }
 
 extern void GetBumpNormals( const float* sVect, const float* tVect, const Vector& flatNormal, 
-					 const Vector& phongNormal, Vector bumpNormals[NUM_BUMP_VECTS] );
+					 const Vector& phongNormal, Vector (&bumpNormals)[NUM_BUMP_VECTS] );
 extern void PreGetBumpNormalsForDisp( texinfo_t *pTexinfo, Vector &vecU, Vector &vecV, Vector &vecNormal );
 
 //-----------------------------------------------------------------------------
