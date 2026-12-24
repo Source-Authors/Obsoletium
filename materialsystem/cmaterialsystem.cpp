@@ -921,8 +921,9 @@ MaterialThreadMode_t CMaterialSystem::GetThreadMode()
 
 bool CMaterialSystem::IsRenderThreadSafe( )
 {
-	return	( m_ThreadMode != MATERIAL_QUEUED_THREADED && ThreadInMainThread() ) ||
-			( m_ThreadMode == MATERIAL_QUEUED_THREADED && m_nRenderThreadID == ThreadGetCurrentId() );
+	const MaterialThreadMode_t threadMode = m_ThreadMode;
+	return	( threadMode != MATERIAL_QUEUED_THREADED && ThreadInMainThread() ) ||
+			( threadMode == MATERIAL_QUEUED_THREADED && m_nRenderThreadID.load( std::memory_order_acquire ) == ThreadGetCurrentId() );
 }
 
 
@@ -2403,6 +2404,9 @@ bool CMaterialSystem::OnDrawMesh( IMesh *pMesh, CPrimList *pLists, int nLists )
 
 void CMaterialSystem::OnThreadEvent( uint32 threadEvent )
 {
+	// dimhotepus: Posted from the render thread (device lost / display mode
+	// change in queued mode) and from the main thread.
+	AUTO_LOCK( m_threadEventsMutex );
 	m_threadEvents.AddToTail( threadEvent );
 }
 
@@ -3233,12 +3237,12 @@ void CMaterialSystem::ThreadExecuteQueuedContext( CMatQueuedRenderContext *pCont
 
 	Assert( m_bThreadHasOwnership );
 
-	m_nRenderThreadID = ThreadGetCurrentId(); 
+	m_nRenderThreadID.store( ThreadGetCurrentId(), std::memory_order_release );
 	IMatRenderContextInternal* pSavedRenderContext = m_pRenderContext.Get();
 	m_pRenderContext.Set( &m_HardwareRenderContext );
 	pContext->EndQueue( true );
 	m_pRenderContext.Set( pSavedRenderContext );
-	m_nRenderThreadID = INVALID_THREAD_ID; 
+	m_nRenderThreadID.store( INVALID_THREAD_ID, std::memory_order_release );
 }
 
 IThreadPool *CMaterialSystem::CreateMatQueueThreadPool()
@@ -3435,7 +3439,13 @@ void CMaterialSystem::EndFrame( void )
 		}
 	}
 
-	if ( m_threadEvents.Count()	)
+	bool bHasThreadEvents;
+	{
+		AUTO_LOCK( m_threadEventsMutex );
+		bHasThreadEvents = m_threadEvents.Count() > 0;
+	}
+
+	if ( bHasThreadEvents )
 	{
 		nextThreadMode = MATERIAL_SINGLE_THREADED;
 	}
@@ -3529,11 +3539,19 @@ void CMaterialSystem::EndFrame( void )
 
 	if ( m_ThreadMode == MATERIAL_SINGLE_THREADED )
 	{
-		for ( auto ev : m_threadEvents )
+		// dimhotepus: Take the events under the lock, handle them without it.  A
+		// handler may post new events (they wait for the next frame) and no
+		// render thread runs now, but the main thread itself may post.
+		CUtlVector<uint32> threadEvents;
+		{
+			AUTO_LOCK( m_threadEventsMutex );
+			threadEvents.Swap( m_threadEvents );
+		}
+
+		for ( auto ev : threadEvents )
 		{
 			g_pShaderDevice->HandleThreadEvent(ev);
 		}
-		m_threadEvents.RemoveAll();
 	}
 	Assert( m_bInFrame );
 	m_bInFrame = false;

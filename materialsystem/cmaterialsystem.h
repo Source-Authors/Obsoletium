@@ -559,7 +559,7 @@ public:
 	MaterialLock_t							Lock();
 	void									Unlock( MaterialLock_t );
 	CMatCallQueue *							GetRenderCallQueue();
-	ThreadId_t								GetRenderThreadId() const { return m_nRenderThreadID; }
+	ThreadId_t								GetRenderThreadId() const { return m_nRenderThreadID.load( std::memory_order_acquire ); }
 	void									UnbindMaterial( IMaterial *pMaterial );
 
 	IMaterialProxy							*DetermineProxyReplacements( IMaterial *pMaterial, KeyValues *pFallbackKeyValues );
@@ -610,7 +610,9 @@ private:
 	CMatQueuedRenderContext					m_QueuedRenderContexts[2];
 	int										m_iCurQueuedContext;
 
-	MaterialThreadMode_t					m_ThreadMode;
+	// dimhotepus: Written on the main thread, read on any (IsRenderThreadSafe,
+	// GetThreadMode from texture / mesh code on the render and loader threads).
+	std::atomic<MaterialThreadMode_t>		m_ThreadMode;
 	MaterialThreadMode_t					m_IdealThreadMode;
 	bool									m_bThreadingNotAvailable;		// this is true if the VirtualAlloc()'s in the threading fail to allocate
 	int										m_nServiceThread;
@@ -685,7 +687,9 @@ private:
 
 	const char *							m_pForcedTextureLoadPathID;
 	FileCacheHandle_t						m_hAsyncLoadFileCache;
-	ThreadId_t								m_nRenderThreadID;
+	// dimhotepus: Written by the render thread around each queued frame, read on
+	// any thread (IsRenderThreadSafe, GetRenderThreadId).
+	std::atomic<ThreadId_t>					m_nRenderThreadID;
 	bool									m_bAllocatingRenderTargets;
 	bool									m_bInStubMode;
 	bool									m_bGeneratedConfig;
@@ -698,6 +702,10 @@ private:
 	//---------------------------------
 
 	CJob *									m_pActiveAsyncJob;
+	// dimhotepus: Device events posted by the shader API from the render thread
+	// (device lost / mode change in queued mode) and the main thread.  Guarded
+	// by m_threadEventsMutex, handled on the main thread in EndFrame.
+	CThreadFastMutex						m_threadEventsMutex;
 	CUtlVector<uint32>						m_threadEvents;
 
 	IThreadPool *							m_pMatQueueThreadPool;
