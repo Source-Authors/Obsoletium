@@ -1315,12 +1315,13 @@ CreateInterfaceFn CShaderDeviceMgrDx8::SetMode( void *hWnd, unsigned nAdapter, c
 	if ( nDXLevel >= 100 )
 		return NULL;
 
-	bool bReacquireResourcesNeeded = false;
-	if ( g_pShaderDevice )
-	{
-		bReacquireResourcesNeeded = IsPC();
-		g_pShaderDevice->ReleaseResources();
-	}
+	// dimhotepus: Released once and reacquired after a successful mode set, also
+	// when an earlier SetMode failed in between (g_pShaderDevice is NULL then and
+	// the resources were never reacquired).  g_pShaderDevice is the same object as
+	// g_pShaderDeviceDx8, and set by SetAdapter before the first mode set.
+	// dimhotepus: The release / reacquire went through g_pShaderDevice before.
+	Assert( !g_pShaderDevice || g_pShaderDevice == g_pShaderDeviceDx8 );
+	g_pShaderDeviceDx8->ReleaseResourcesForSetMode( g_pShaderDevice != nullptr );
 
 	if ( g_pShaderAPI )
 	{
@@ -1348,10 +1349,8 @@ CreateInterfaceFn CShaderDeviceMgrDx8::SetMode( void *hWnd, unsigned nAdapter, c
 	g_pShaderAPI = g_pShaderAPIDX8;
 	g_pShaderShadow = g_pShaderShadowDx8;
 
-	if ( bReacquireResourcesNeeded )
-	{
-		g_pShaderDevice->ReacquireResources();
-	}
+	// dimhotepus: Also reacquires what a failed SetMode released.
+	g_pShaderDeviceDx8->ReacquireResourcesAfterSetMode();
 
 	return ShaderInterfaceFactory;
 }
@@ -1525,6 +1524,7 @@ CShaderDeviceDx8::CShaderDeviceDx8()
 	m_bDeviceBuffersReleased = false;
 	m_bResizeResetFailed = false;
 	m_bUncacheMaterialsOnRelease = false;
+	m_bSetModeReacquirePending = false;
 	m_flAdapterResetFailStart = 0;
 	for ( auto &t : m_flAdapterResetTimes )
 	{
@@ -2871,6 +2871,33 @@ void CShaderDeviceDx8::ReacquireResourcesInternal( bool bResetState, bool bForce
 	AllocFrameSyncObjects();
 	MeshMgr()->RestoreBuffers();
 	ShaderUtil()->RestoreShaderObjects( CShaderDeviceMgrBase::ShaderInterfaceFactory );
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: SetMode release / reacquire, see the declaration.
+//-----------------------------------------------------------------------------
+void CShaderDeviceDx8::ReleaseResourcesForSetMode( bool bDeviceInUse )
+{
+	// A failed SetMode already released them: releasing again would only raise
+	// the count (and assert), the next success reacquires once.
+	if ( bDeviceInUse && !m_bSetModeReacquirePending )
+	{
+		ReleaseResources();
+		m_bSetModeReacquirePending = true;
+	}
+}
+
+void CShaderDeviceDx8::ReacquireResourcesAfterSetMode()
+{
+	if ( m_bSetModeReacquirePending )
+	{
+		m_bSetModeReacquirePending = false;
+		if ( IsPC() )
+		{
+			ReacquireResources();
+		}
+	}
 }
 
 

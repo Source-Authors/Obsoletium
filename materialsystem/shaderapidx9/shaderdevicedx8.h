@@ -251,6 +251,16 @@ protected:
 	// on the main thread only (see the definition).
 	void UncacheUnusedMaterialsBeforeRelease();
 
+	// dimhotepus: SetMode releases the resources before it shuts the device down
+	// and reacquires them once the new device works.  A failed SetMode left them
+	// released with no device, and the next SetMode, seeing no device, never
+	// reacquired them: its device stayed deactivated.  These remember the owed
+	// reacquire across failed SetMode calls.  bDeviceInUse is each SetMode's own
+	// release test: IsActive() for the shader API one, g_pShaderDevice for the
+	// device manager one (set by SetAdapter before the first mode set too).
+	void ReleaseResourcesForSetMode( bool bDeviceInUse );
+	void ReacquireResourcesAfterSetMode();
+
 	// Queue up the fact that the device was lost
 	void MarkDeviceLost();
 
@@ -376,6 +386,10 @@ protected:
 	// resources (render thread in queued mode): purge unreferenced materials when
 	// the main thread handles SHADER_THREAD_RELEASE_RESOURCES.
 	std::atomic_bool	m_bUncacheMaterialsOnRelease;
+
+	// dimhotepus: A SetMode released the resources and no SetMode succeeded since:
+	// the next successful one reacquires them.  SetMode (main thread) only.
+	bool				m_bSetModeReacquirePending;
 
 	// dimhotepus: When ResetEx started to fail while foreground after an adapter
 	// reset or a failed ResizeWindow, 0 if not.

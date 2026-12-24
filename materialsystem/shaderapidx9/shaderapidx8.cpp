@@ -2284,14 +2284,15 @@ bool CShaderAPIDx8::SetMode( void* VD3DHWND, unsigned nAdapter, const ShaderDevi
 	// FIXME: Note that this entire function is backward compat and will go soon
 	//
 
-	bool bRestoreNeeded = false;
-
-	if ( IsActive() )
+	// dimhotepus: Released once and reacquired after a successful mode set, also
+	// when an earlier SetMode failed in between (no device then, IsActive is false,
+	// and the resources were never reacquired).
+	const bool bDeviceActive = IsActive();
+	ReleaseResourcesForSetMode( bDeviceActive );
+	if ( bDeviceActive )
 	{
-		ReleaseResources();
 		OnDeviceShutdown();
 		ShutdownDevice();
-		bRestoreNeeded = true;
 	}
 
 	LOCK_SHADERAPI();
@@ -2328,10 +2329,8 @@ bool CShaderAPIDx8::SetMode( void* VD3DHWND, unsigned nAdapter, const ShaderDevi
 	if ( !OnDeviceInit() )
 		return false;
 
-	if ( bRestoreNeeded && IsPC() )
-	{
-		ReacquireResources();
-	}
+	// dimhotepus: Also reacquires what a failed SetMode released.
+	ReacquireResourcesAfterSetMode();
 
 	return true;
 }
