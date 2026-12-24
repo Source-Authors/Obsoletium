@@ -1067,12 +1067,12 @@ void PrintUsage( int argc, char **argv )
 		"Common options:\n"
 		"\n"
 		"  -v (or -verbose): Turn on verbose output (also shows more command\n"
+		"                    line options).\n"
 		"  -fast           : Only do first quick pass on vis calculations.\n"
 #ifdef MPI
 		"  -mpi            : Use VMPI to distribute computations.\n"
 #endif
 		"  -low            : Run as an idle-priority process.\n"
-		"                    env_fog_controller specifies one.\n"
 		"\n"
 		"  -vproject <directory> : Override the VPROJECT environment variable.\n"
 		"  -game <directory>     : Same as -vproject.\n"
@@ -1084,11 +1084,10 @@ void PrintUsage( int argc, char **argv )
 #ifdef MPI
 		"  -mpi_pw <pw>    : Use a password to choose a specific set of VMPI workers.\n"
 #endif
-		"  -threads        : Control the number of threads vbsp uses (defaults to the #\n"
-		"                    or processors on your machine).\n"
+		"  -threads        : Control the number of threads vvis uses (defaults to the #\n"
+		"                    of processors on your machine).\n"
 		"  -nosort         : Don't sort portals (sorting is an optimization).\n"
 		"  -tmpin          : Make portals come from \\tmp\\<mapname>.\n"
-		"  -tmpout         : Make portals come from \\tmp\\<mapname>.\n"
 		"  -trace <start cluster> <end cluster> : Writes a linefile that traces the vis from one cluster to another for debugging map vis.\n"
 		// dimhotepus: Not supported anymore.
 		"  -FullMinidumps  : Ignored (kept for compatibility).\n"
