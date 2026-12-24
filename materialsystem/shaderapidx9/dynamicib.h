@@ -185,12 +185,16 @@ private:
 	// the render thread.  Never held between Lock and Unlock.
 	CThreadFastMutex	m_ShadowMutex;
 
-	unsigned char	m_bLocked : 1;
 	unsigned char	m_bFlush : 1;
 	unsigned char	m_bDynamic : 1;
 	unsigned char	m_bExternalMemory : 1;
 	unsigned char	m_bSoftwareVertexProcessing : 1;
 	unsigned char	m_bLateCreateShouldDiscard : 1;
+	// dimhotepus: Not a bit field.  A static buffer is locked on any thread
+	// (under m_ShadowMutex) while the render thread reads the bits above
+	// unlocked (IsDynamic, ...): writing a bit field rewrites the bits next to
+	// it, a data race (ARM included).
+	bool			m_bLocked;
 
 #ifdef VPROF_ENABLED
 	int				m_Frame;
@@ -225,12 +229,12 @@ private:
 inline CIndexBuffer::CIndexBuffer( IDirect3DDevice9Ex *pD3D, int count, 
 	bool bSoftwareVertexProcessing, bool dynamic ) :
 		m_Position(0), 
-		m_bLocked(false),
 		m_bFlush(true), 
 		m_bDynamic(dynamic),
 		m_bExternalMemory(false),
 		m_bSoftwareVertexProcessing( bSoftwareVertexProcessing ),
-		m_bLateCreateShouldDiscard( false )
+		m_bLateCreateShouldDiscard( false ),
+		m_bLocked(false)
 #ifdef VPROF_ENABLED
 		, m_Frame( -1 )
 #endif

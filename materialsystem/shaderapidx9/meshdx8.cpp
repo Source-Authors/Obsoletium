@@ -151,9 +151,13 @@ protected:
 	CThreadFastMutex m_ResetMutex;
 
 	// Is it locked?
-	bool m_bIsLocked : 1;
-	bool m_bIsDynamic : 1;
-	bool m_bFlush : 1;				// Used only for dynamic buffers, indicates to discard the next time
+	// dimhotepus: Not bit fields.  m_bIsLocked / m_bFlush are written under
+	// m_ResetMutex by the locking thread and the render thread (GPU reset)
+	// while m_bIsDynamic is read unlocked everywhere: writing a bit field
+	// rewrites the bits next to it, a data race (ARM included).
+	bool m_bIsLocked;
+	bool m_bIsDynamic;
+	bool m_bFlush;				// Used only for dynamic buffers, indicates to discard the next time
 
 #ifdef VPROF_ENABLED
 	int m_nVProfFrame;
@@ -244,9 +248,13 @@ private:
 	CThreadFastMutex m_ResetMutex;
 
 	// Is it locked?
-	bool m_bIsLocked : 1;
-	bool m_bIsDynamic : 1;
-	bool m_bFlush : 1;				// Used only for dynamic buffers, indicates to discard the next time
+	// dimhotepus: Not bit fields.  m_bIsLocked / m_bFlush are written under
+	// m_ResetMutex by the locking thread and the render thread (GPU reset)
+	// while m_bIsDynamic is read unlocked everywhere: writing a bit field
+	// rewrites the bits next to it, a data race (ARM included).
+	bool m_bIsLocked;
+	bool m_bIsDynamic;
+	bool m_bFlush;				// Used only for dynamic buffers, indicates to discard the next time
 
 #ifdef CHECK_INDICES
 	unsigned char *m_pShadowIndices;
@@ -1427,6 +1435,9 @@ bool CIndexBufferDx8::IsDynamic() const
 //-----------------------------------------------------------------------------
 void CIndexBufferDx8::Flush()
 {
+	// dimhotepus: The GPU reset writes m_bFlush on the render thread.
+	AUTO_LOCK( m_ResetMutex );
+
 	// This strange-looking line makes a flush only occur if the buffer is dynamic.
 	m_bFlush = m_bIsDynamic;
 }
@@ -2013,6 +2024,9 @@ bool CVertexBufferDx8::IsDynamic() const
 //-----------------------------------------------------------------------------
 void CVertexBufferDx8::Flush()
 {
+	// dimhotepus: The GPU reset writes m_bFlush on the render thread.
+	AUTO_LOCK( m_ResetMutex );
+
 	// This strange-looking line makes a flush only occur if the buffer is dynamic.
 	m_bFlush = m_bIsDynamic;
 }
