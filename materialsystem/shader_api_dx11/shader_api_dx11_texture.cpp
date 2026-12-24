@@ -1258,11 +1258,15 @@ void CShaderAPIDx11::SetRenderTargetEx(int nRenderTargetID,
     }
   }
 
-  // Setting the render target sets the viewport to the full target.
-  m_DynamicState.m_Viewport.X = 0;
-  m_DynamicState.m_Viewport.Y = 0;
-  m_DynamicState.m_Viewport.Width = (DWORD)-1;
-  m_DynamicState.m_Viewport.Height = (DWORD)-1;
+  // dimhotepus: Keep the viewport.  m_DynamicState is the desired state here
+  // (D3D9 m_DesiredState): D3D9 only reset its copy of the device state,
+  // because IDirect3DDevice9::SetRenderTarget resets the device viewport, and
+  // reapplied the desired viewport at the next draw.  Resetting the desired
+  // viewport to the full target lost viewports set before a render target
+  // change, e.g. save game thumbnails drew the world full screen instead of
+  // into their 180x100 corner.  D3D11 keeps the viewport across
+  // OMSetRenderTargets, and CommitViewport resolves a full target viewport
+  // (-1) against the target bound at draw time.
 }
 
 bool CShaderAPIDx11::GetRenderTargetInfo(int nRenderTargetID,

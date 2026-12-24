@@ -456,7 +456,36 @@ void CShaderAPIDx11::ReleaseShaderObjects() {
 void CShaderAPIDx11::RestoreShaderObjects() {
   // Scene targets may have changed size.
   SetRenderTarget();
+
+  // dimhotepus: The viewport set for the old size is stale after a mode
+  // change: a smaller one drew the frames until the engine set its viewport
+  // into a corner.  D3D9 resets render state on its resize path
+  // (ReacquireResourcesInternal( true, ... ) -> ResetRenderState sets the
+  // viewport to the window client rectangle): use the new back buffer.
+  ResetViewportToBackBuffer();
+
   InvalidateDeviceState();
+}
+
+void CShaderAPIDx11::ResetViewportToBackBuffer() {
+  // An explicit size, not the "full target" marker (-1): GetViewports returns
+  // it to shaders (CBaseVSShader::LoadViewportTransformScaledIntoVertexShaderConstant
+  // divides it by the back buffer size) and to PickMatrix.  D3D9 never
+  // returns the marker either.
+  int width = 0, height = 0;
+  GetBackBufferDimensions(width, height);
+
+  D3DVIEWPORT9 &viewport = m_DynamicState.m_Viewport;
+  viewport.X = viewport.Y = 0;
+  if (width > 0 && height > 0) {
+    viewport.Width = static_cast<DWORD>(width);
+    viewport.Height = static_cast<DWORD>(height);
+  } else {
+    // No back buffer yet: full target, whatever it is at draw time.
+    viewport.Width = viewport.Height = 0xFFFFFFFF;
+  }
+  viewport.MinZ = 0.0f;
+  viewport.MaxZ = 1.0f;
 }
 
 void CShaderAPIDx11::HandleDeviceLost() {
@@ -700,10 +729,7 @@ void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
   }
 
   // Viewport defaults to the window size
-  m_DynamicState.m_Viewport.X = m_DynamicState.m_Viewport.Y =
-      m_DynamicState.m_Viewport.Width = m_DynamicState.m_Viewport.Height =
-          0xFFFFFFFF;
-  m_DynamicState.m_Viewport.MinZ = m_DynamicState.m_Viewport.MaxZ = 0.0;
+  ResetViewportToBackBuffer();
 
   // Be sure scissoring is off
   m_DynamicState.m_bScissorEnable = false;
@@ -1405,8 +1431,21 @@ void CShaderAPIDx11::CommitViewportsAndScissor() {
   const bool has_rt = GetRenderTargetInfo(0, rt);
 
   const D3DVIEWPORT9 &vp = m_DynamicState.m_Viewport;
+
+  // D3D9 rejects (D3DERR_INVALIDCALL) an empty viewport or one not inside the
+  // render target, and the device keeps the full target viewport
+  // SetRenderTarget set.  The desired viewport may be stale for the bound
+  // target (set for a bigger one, or for the old size after a mode change):
+  // draw like D3D9 does, D3D11 would scale the image into it instead.
+  const bool full_target_viewport =
+      vp.Width == 0xFFFFFFFF || vp.Height == 0xFFFFFFFF ||
+      vp.Width == 0 || vp.Height == 0 ||
+      (has_rt && rt.m_nWidth != 0 && rt.m_nHeight != 0 &&
+       (static_cast<uint64>(vp.X) + vp.Width > rt.m_nWidth ||
+        static_cast<uint64>(vp.Y) + vp.Height > rt.m_nHeight));
+
   D3D11_VIEWPORT viewport;
-  if (vp.Width == 0xFFFFFFFF || vp.Height == 0xFFFFFFFF) {
+  if (full_target_viewport) {
     viewport.TopLeftX = pixel_offset;
     viewport.TopLeftY = pixel_offset;
     viewport.Width = has_rt ? static_cast<float>(rt.m_nWidth) : 0.0f;

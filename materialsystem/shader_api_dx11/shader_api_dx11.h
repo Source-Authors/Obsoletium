@@ -865,6 +865,8 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
 
   // Internal render state.
   void InitRenderState();
+  // Viewport covering the whole back buffer, like D3D9 ResetRenderState.
+  void ResetViewportToBackBuffer();
   void InitVertexAndPixelShaders();
   void CreateMatrixStacks();
   void FreeMatrixStacks();

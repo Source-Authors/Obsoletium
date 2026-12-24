@@ -976,7 +976,7 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
         // render with the NULL format color target, which has no D3D11
         // render target view: pixel shaders still run for clip() (alpha
         // tested shadows), their color is discarded like on D3D9.
-        // D3D11_MESSAGE_ID_DEVICE_DRAW_RENDERTARGETVIEW_NOT_SET,
+        D3D11_MESSAGE_ID_DEVICE_DRAW_RENDERTARGETVIEW_NOT_SET,
     };
 
     s1::win::com::com_ptr<IDXGIInfoQueue> dxgi_info_queue;
