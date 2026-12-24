@@ -921,6 +921,7 @@ MaterialThreadMode_t CMaterialSystem::GetThreadMode()
 
 bool CMaterialSystem::IsRenderThreadSafe( )
 {
+	// dimhotepus: Read the atomic once for both checks.
 	const MaterialThreadMode_t threadMode = m_ThreadMode;
 	return	( threadMode != MATERIAL_QUEUED_THREADED && ThreadInMainThread() ) ||
 			( threadMode == MATERIAL_QUEUED_THREADED && m_nRenderThreadID.load( std::memory_order_acquire ) == ThreadGetCurrentId() );
@@ -3237,6 +3238,8 @@ void CMaterialSystem::ThreadExecuteQueuedContext( CMatQueuedRenderContext *pCont
 
 	Assert( m_bThreadHasOwnership );
 
+	// dimhotepus: Release, pairs with the acquire loads in IsRenderThreadSafe /
+	// GetRenderThreadId on other threads.
 	m_nRenderThreadID.store( ThreadGetCurrentId(), std::memory_order_release );
 	IMatRenderContextInternal* pSavedRenderContext = m_pRenderContext.Get();
 	m_pRenderContext.Set( &m_HardwareRenderContext );
@@ -3439,6 +3442,7 @@ void CMaterialSystem::EndFrame( void )
 		}
 	}
 
+	// dimhotepus: The render thread posts events, read the count under the lock.
 	bool bHasThreadEvents;
 	{
 		AUTO_LOCK( m_threadEventsMutex );

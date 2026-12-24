@@ -124,7 +124,7 @@ public:
 	// Used to measure how much static buffer memory is touched each frame 
 	void HandlePerFrameTextureStats( int nFrame );
 
-	// IDeviceResetBuffer
+	// dimhotepus: IDeviceResetBuffer, recreated after a GPU reset (TDR).
 	void ReleaseDeviceBuffer() override;
 	bool RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes ) override;
 
@@ -221,7 +221,7 @@ public:
 	unsigned short GetShadowIndex( int i ) const;
 #endif
 
-	// IDeviceResetBuffer
+	// dimhotepus: IDeviceResetBuffer, recreated after a GPU reset (TDR).
 	void ReleaseDeviceBuffer() override;
 	bool RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes ) override;
 
@@ -1250,10 +1250,12 @@ CIndexBufferDx8::CIndexBufferDx8( ShaderBufferType_t bufferType,
 
 CIndexBufferDx8::~CIndexBufferDx8()
 {
+	// dimhotepus: A GPU reset must not reach a destroyed buffer.
 	UnregisterDeviceResetBuffer( this );
 
 	Free();
 
+	// dimhotepus: Static buffer shadow for GPU reset (TDR) recovery.
 	if ( m_pShadow )
 	{
 		MemAlloc_FreeAligned( m_pShadow );
@@ -1732,10 +1734,12 @@ bool CIndexBufferDx8::Lock( int nMaxIndexCount, bool bAppend, IndexDesc_t &desc 
 	m_nLockIndexOffset = m_nFirstUnwrittenOffset;
 #endif // CHECK_INDICES
 
+	// dimhotepus: Pairs the m_ResetMutex lock at the top of Lock.
 	m_ResetMutex.Unlock();
 	return true;
 
 indexBufferLockFailed:
+	// dimhotepus: Pairs the m_ResetMutex lock at the top of Lock.
 	m_ResetMutex.Unlock();
 	g_ShaderMutex.Unlock();
 
@@ -1781,6 +1785,7 @@ void CIndexBufferDx8::Unlock( int nWrittenIndexCount, IndexDesc_t &desc )
 
 	m_nFirstUnwrittenOffset += nWrittenIndexCount * IndexSize();
 	m_bIsLocked = false;
+	// dimhotepus: Pairs the m_ResetMutex lock at the top of Unlock.
 	m_ResetMutex.Unlock();
 	g_ShaderMutex.Unlock();
 }
@@ -1853,10 +1858,12 @@ CVertexBufferDx8::CVertexBufferDx8(	ShaderBufferType_t type,
 
 CVertexBufferDx8::~CVertexBufferDx8()
 {
+	// dimhotepus: A GPU reset must not reach a destroyed buffer.
 	UnregisterDeviceResetBuffer( this );
 
 	Free();
 
+	// dimhotepus: Static buffer shadow for GPU reset (TDR) recovery.
 	if ( m_pShadow )
 	{
 		MemAlloc_FreeAligned( m_pShadow );
@@ -2300,10 +2307,12 @@ bool CVertexBufferDx8::Lock( int nMaxVertexCount, bool bAppend, VertexDesc_t &de
 		Assert( m_nFirstUnwrittenOffset == VertexSize() * desc.m_nFirstVertex );
 	}
 	m_bIsLocked = true;
+	// dimhotepus: Pairs the m_ResetMutex lock at the top of Lock.
 	m_ResetMutex.Unlock();
 	return true;
 
 vertexBufferLockFailed:
+	// dimhotepus: Pairs the m_ResetMutex lock at the top of Lock.
 	m_ResetMutex.Unlock();
 	// dimhotepus: Unlock does not unlock the mutex of a failed lock (it returns
 	// early when not locked), so unlock it here like the index buffer does.
@@ -2347,6 +2356,7 @@ void CVertexBufferDx8::Unlock( int nWrittenVertexCount, VertexDesc_t &desc )
 
 	m_nFirstUnwrittenOffset += nWrittenVertexCount * VertexSize();
 	m_bIsLocked = false;
+	// dimhotepus: Pairs the m_ResetMutex lock at the top of Unlock.
 	m_ResetMutex.Unlock();
 	g_ShaderMutex.Unlock();
 }

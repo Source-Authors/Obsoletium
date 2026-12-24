@@ -39,7 +39,7 @@ public:
 					int theVertexCount, const char *pTextureBudgetName, bool bSoftwareVertexProcessing, bool dynamic = false );
 	~CVertexBuffer();
 
-	// IDeviceResetBuffer
+	// dimhotepus: IDeviceResetBuffer, recreated after a GPU reset (TDR).
 	void ReleaseDeviceBuffer() override;
 	bool RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes ) override;
 	
@@ -463,6 +463,7 @@ inline CVertexBuffer::~CVertexBuffer()
 		m_pSysmemBuffer = NULL;
 	}
 
+	// dimhotepus: Static buffer shadow for GPU reset (TDR) recovery.
 	if ( m_pShadow )
 	{
 		MemAlloc_FreeAligned( m_pShadow );
@@ -633,6 +634,8 @@ inline unsigned char* CVertexBuffer::Modify( bool bReadOnly, int firstVertex, in
 
 	m_nLockCount = numVerts;
 
+	// dimhotepus: The render thread / D3D buffer asserts moved below, to the D3D
+	// path: the static buffer shadow path needs neither.
 	Assert( !m_bDynamic );
 
 	if ( firstVertex + numVerts > m_VertexCount ) 

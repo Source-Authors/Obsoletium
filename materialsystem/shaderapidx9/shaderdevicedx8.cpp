@@ -2782,6 +2782,7 @@ void CShaderDeviceDx8::ReleaseResources()
 	// Only the initial "ReleaseResources" actually has effect
 	if ( m_numReleaseResourcesRefCount ++ != 0 )
 	{
+		// dimhotepus: load(), an atomic can't be passed through varargs.
 		Warning( "ReleaseResources has no effect, now at level %d.\n", m_numReleaseResourcesRefCount.load() );
 		DevWarning( "ReleaseResources called twice is a bug: use IsDeactivated to check for a valid device.\n" );
 		Assert( 0 );
@@ -2833,6 +2834,7 @@ void CShaderDeviceDx8::ReacquireResourcesInternal( bool bResetState, bool bForce
 		// If we are forcing reacquire then warn if release calls are remaining unpaired
 		if ( m_numReleaseResourcesRefCount > 1 )
 		{
+			// dimhotepus: load(), an atomic can't be passed through varargs.
 			Warning( "Forcefully resetting device (%s), resources release level was %d.\n", pszForceReason ? pszForceReason : "unspecified", m_numReleaseResourcesRefCount.load() );
 			Assert( 0 );
 		}
@@ -2843,6 +2845,7 @@ void CShaderDeviceDx8::ReacquireResourcesInternal( bool bResetState, bool bForce
 		// Only the final "ReacquireResources" actually has effect
 		if ( -- m_numReleaseResourcesRefCount != 0 )
 		{
+			// dimhotepus: load(), an atomic can't be passed through varargs.
 			Warning( "ReacquireResources has no effect, now at level %d.\n", m_numReleaseResourcesRefCount.load() );
 			DevWarning( "ReacquireResources being discarded is a bug: use IsDeactivated to check for a valid device.\n" );
 			Assert( 0 );
@@ -3307,7 +3310,8 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 			 hr == D3DERR_DEVICENOTRESET ||
 			 hr == D3DERR_DEVICELOST )
 		{
-			// purge unreferenced materials
+			// purge unreferenced materials.  dimhotepus: On the main thread only, else
+			// deferred to the release event (see UncacheUnusedMaterialsBeforeRelease).
 			UncacheUnusedMaterialsBeforeRelease();
 
 			// We were ok, now we're not. Release resources
@@ -3316,7 +3320,8 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 		}
 		else if ( bOtherAppInitializing )
 		{
-			// purge unreferenced materials
+			// purge unreferenced materials.  dimhotepus: On the main thread only, else
+			// deferred to the release event (see UncacheUnusedMaterialsBeforeRelease).
 			UncacheUnusedMaterialsBeforeRelease();
 
 			// We were ok, now we're not. Release resources

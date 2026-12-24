@@ -763,6 +763,7 @@ CReferenceToHandleTexture::~CReferenceToHandleTexture()
 #ifndef NDEBUG
 	if ( m_nRefCount != 0 )
 	{
+		// dimhotepus: (int), CInterlockedInt can't be passed through varargs.
 		Warning( "Reference Count(%d) != 0 in ~CReferenceToHandleTexture for texture \"%s\"\n", (int)m_nRefCount, m_Name.String() );
 	}
 	if ( m_pDebugName )

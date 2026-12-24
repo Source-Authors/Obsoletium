@@ -40,7 +40,7 @@ class CIndexBuffer final : public IDeviceResetBuffer
 public:
 	CIndexBuffer( IDirect3DDevice9Ex *pD3D, int count, bool bSoftwareVertexProcessing, bool dynamic = false );
 
-	// IDeviceResetBuffer
+	// dimhotepus: IDeviceResetBuffer, recreated after a GPU reset (TDR).
 	void ReleaseDeviceBuffer() override;
 	bool RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes ) override;
 
@@ -449,6 +449,7 @@ inline CIndexBuffer::~CIndexBuffer()
 		m_pSysmemBuffer = NULL;
 	}
 
+	// dimhotepus: Static buffer shadow for GPU reset (TDR) recovery.
 	if ( m_pShadow )
 	{
 		MemAlloc_FreeAligned( m_pShadow );
