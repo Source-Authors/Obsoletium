@@ -1709,6 +1709,9 @@ void GatherSampleSkyLightSSE( SSE_sampleLightOutput_t &out, directlight_t *dl, i
 		nsamples = g_sunSamplesAreaLight; 
 		if ( do_fast || force_fast )
 			nsamples /= 4;
+		// dimhotepus: At least one sample, otherwise 1.0f / nsamples below is inf and
+		// lighting becomes NaN (-sunSamplesAreaLight 0..3 with -fast).
+		nsamples = max( nsamples, 1 );
 	}
 
 	fltx4 totalFractionVisible = Four_Zeros;

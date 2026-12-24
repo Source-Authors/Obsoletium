@@ -2670,9 +2670,10 @@ static int ParseCommandLine( int argc, char **argv, bool *onlydetail )
 			if (++i < argc)
 			{
 				int sunSamplesAreaLight = atoi(argv[i]);
-				if (sunSamplesAreaLight < 0)
+				// dimhotepus: 0 samples means no sun light at all (and division by zero).
+				if (sunSamplesAreaLight < 1)
 				{
-					Error("Expected non-negative samples count value after '-sunSamplesAreaLight'\n");
+					Error("Expected positive samples count value after '-sunSamplesAreaLight', got %d.\n", sunSamplesAreaLight);
 					return -1;
 				}
 				g_sunSamplesAreaLight = sunSamplesAreaLight;
