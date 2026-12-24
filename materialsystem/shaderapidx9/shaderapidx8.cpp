@@ -8240,8 +8240,9 @@ void CShaderAPIDx8::CopyRenderTargetToScratchTexture( ShaderAPITextureHandle_t s
 }
 
 //-------------------------------------------------------------------------
-// Allows locking and unlocking of very specific surface types. pOutBits and pOutPitch will not be touched if 
-// the lock fails.
+// Allows locking and unlocking of very specific surface types.  dimhotepus:
+// pOutBits / pOutPitch are nullptr / 0 when the lock fails (like DX11), they
+// were left untouched before.  (x, y, w, h) is the locked rectangle.
 //-------------------------------------------------------------------------
 void CShaderAPIDx8::LockRect( void** pOutBits, int* pOutPitch, ShaderAPITextureHandle_t texHandle, int mipmap, int x, int y, int w, int h, bool bWrite, bool bRead )
 {
@@ -8249,6 +8250,14 @@ void CShaderAPIDx8::LockRect( void** pOutBits, int* pOutPitch, ShaderAPITextureH
 
 	Assert( pOutBits );
 	Assert( pOutPitch );
+
+	if ( !pOutBits || !pOutPitch )
+		return;
+
+	// dimhotepus: Never hand out stale values: every return below without a
+	// successful lock leaves these.
+	*pOutBits = nullptr;
+	*pOutPitch = 0;
 
 	if ( !TextureIsAllocated( texHandle ) )
 	{
@@ -8263,30 +8272,50 @@ void CShaderAPIDx8::LockRect( void** pOutBits, int* pOutPitch, ShaderAPITextureH
 	}
 
 	AssertValidTextureHandle( texHandle );
-	Texture_t *pTex = &GetTexture( texHandle );
-	Assert( pTex );
-	IDirect3DTexture *pD3DTex = ( IDirect3DTexture * ) pTex->GetTexture();
-	Assert( pD3DTex );
+	// dimhotepus: nullptr when its creation failed or it is not a 2D texture: was
+	// dereferenced.
+	IDirect3DTexture *const pD3DTex = GetAllocated2DTexture( texHandle );
+	if ( !pD3DTex )
+		return;
 	
 	s1::win::com::com_ptr<IDirect3DSurface9> surf;
-	HRESULT hr = pD3DTex->GetSurfaceLevel( mipmap, &surf );
-	Assert( SUCCEEDED( hr ) && surf );
-
-	D3DLOCKED_RECT lockRect = {};
-	RECT srcRect = { x, y, w, h };
-	DWORD flags = 0;
-
-	if ( bRead && !bWrite )
-		flags = D3DLOCK_READONLY;
-
-	hr = surf->LockRect( &lockRect, &srcRect, flags );
-	if ( SUCCEEDED( hr ) )
+	if ( SUCCEEDED( pD3DTex->GetSurfaceLevel( mipmap, &surf ) ) && surf )
 	{
-		(*pOutBits)  = lockRect.pBits;
-		(*pOutPitch) = lockRect.Pitch;
+		// dimhotepus: RECT is left, top, right, bottom: was { x, y, w, h }, right
+		// only for x = y = 0.
+		static_assert( sizeof( LONG ) == sizeof( int ), "RECT members must hold x, y, w, h unchanged." );
+		const RECT srcRect = { x, y, x + w, y + h };
+		const DWORD flags = ( bRead && !bWrite ) ? D3DLOCK_READONLY : 0;
+
+		D3DLOCKED_RECT lockRect = {};
+		const HRESULT hr = surf->LockRect( &lockRect, &srcRect, flags );
+		if ( SUCCEEDED( hr ) )
+		{
+			*pOutBits = lockRect.pBits;
+			*pOutPitch = lockRect.Pitch;
+			// dimhotepus: UnlockRect unlocks only what was locked.
+			Texture_t &tex = GetTexture( texHandle );
+			tex.m_Flags = static_cast<unsigned short>( tex.m_Flags | Texture_t::IS_RECT_LOCKED );
+			return;
+		}
+
+		// dimhotepus: Asserted after every lock, the successful ones too.
+		AssertMsg( false, "Lock failed, look into why." );
+
+		// A caller may map every frame: report the first failures only.
+		constexpr int kMaxLockFailureWarnings = 5;
+		static std::atomic_int s_nLockFailures{ 0 };
+		if ( s_nLockFailures.fetch_add( 1, std::memory_order_relaxed ) < kMaxLockFailureWarnings )
+		{
+			static_assert( std::is_same_v<DWORD, unsigned long>, "flags are printed with %lx." );
+			Warning( __FUNCTION__ ": IDirect3DSurface9::LockRect(rect = [%d, %d, %d, %d], flags = 0x%lx) failed w/e %s.\n",
+				x, y, x + w, y + h, flags,
+				s1::win::com::com_error_category().message(hr).c_str() );
+		}
+		return;
 	}
-	
-	AssertMsg( false, "Lock failed, look into why." );
+
+	AssertMsg( false, "Can't get the texture level to lock." );
 }
 
 void CShaderAPIDx8::UnlockRect( ShaderAPITextureHandle_t texHandle, int mipmap )
