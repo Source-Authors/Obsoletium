@@ -802,7 +802,8 @@ void EndTjuncs()
 {
 	if ( g_numprimindices_overflow > 0 || g_numprimitives_overflow > 0 )
 	{
-		Warning( "Exceeded max t-junctions fixup limit! (%d/%d primitives, %d/%d indices)\n",
+		Warning( "Exceeded max t-junctions fixup limit! (%d/%d primitives, %d/%d indices). "
+			"Overflowed faces are drawn without crack fixing and may show seams.\n",
 			g_numprimitives + g_numprimitives_overflow, MAX_MAP_PRIMITIVES,
 			g_numprimindices + g_numprimindices_overflow, MAX_MAP_PRIMINDICES );
 	}
