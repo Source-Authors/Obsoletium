@@ -1399,7 +1399,36 @@ size_t CShaderDeviceMgrDx8::GetVidMemBytes( unsigned nAdapter ) const
 	D3D()->GetAdapterIdentifier( nAdapter, D3DENUM_WHQL_LEVEL, &devIndentifier );
 	return devIndentifier.VideoMemory;
 #else
-	return ::GetVidMemBytes(nAdapter);
+	// dimhotepus: Direct3D 9 adapters are per output (monitor), DXGI ones per GPU,
+	// so the DXGI adapter is found by LUID and ids instead of by this number.
+	if ( nAdapter < GetAdapterCount() )
+	{
+		LUID luid;
+		const HRESULT hr = D3D()->GetAdapterLUID( nAdapter, &luid );
+		if ( SUCCEEDED( hr ) )
+		{
+			// Ids as ComputeCapsFromD3D read them (-force_device_id / -force_vendor_id
+			// included, then only the LUID matches).
+			const HardwareCaps_t &caps = m_Adapters[ nAdapter ].m_ActualCaps;
+
+			const VidMemAdapterId_t adapter{
+				luid.LowPart,
+				luid.HighPart,
+				static_cast<unsigned>( caps.m_VendorID ),
+				caps.m_DeviceID,
+				caps.m_SubSysID };
+			return ::GetVidMemBytes( adapter );
+		}
+
+		Warning( __FUNCTION__ ": IDirect3D9Ex::GetAdapterLUID(adapter = %u) failed w/e %s.\n",
+			nAdapter,
+			s1::win::com::com_error_category().message(hr).c_str() );
+		return 0;
+	}
+
+	Assert( false );
+	Warning( __FUNCTION__ ": Adapter %u is out of range [0, %u).\n", nAdapter, GetAdapterCount() );
+	return 0;
 #endif
 }
 

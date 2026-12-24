@@ -85,7 +85,7 @@ public:
 	bool ValidateMode( unsigned nAdapter, const ShaderDeviceInfo_t &info ) const;
 
 	// Returns the amount of video memory in bytes for a particular adapter
-	size_t GetVidMemBytes( unsigned nAdapter ) const override;
+	[[nodiscard]] size_t GetVidMemBytes( unsigned nAdapter ) const override;
 
 	// dimhotepus: Describes the renderer.
 	void GetRendererInfo( RendererInfo_t &info ) const override;
