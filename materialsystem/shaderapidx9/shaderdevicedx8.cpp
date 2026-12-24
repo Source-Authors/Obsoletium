@@ -1524,6 +1524,7 @@ CShaderDeviceDx8::CShaderDeviceDx8()
 	m_bAdapterResetSimulated = false;
 	m_bDeviceBuffersReleased = false;
 	m_bResizeResetFailed = false;
+	m_bUncacheMaterialsOnRelease = false;
 	m_flAdapterResetFailStart = 0;
 	for ( auto &t : m_flAdapterResetTimes )
 	{
@@ -2581,6 +2582,11 @@ void CShaderDeviceDx8::HandleThreadEvent( uint32 threadEvent )
 		OtherAppInitializing(true);
 		break;
 	case SHADER_THREAD_RELEASE_RESOURCES:
+		// dimhotepus: Deferred from CheckDeviceState on the render thread.
+		if ( m_bUncacheMaterialsOnRelease.exchange( false ) )
+		{
+			g_pShaderUtil->UncacheUnusedMaterials( true );
+		}
 		ReleaseResources();
 		break;
 	case SHADER_THREAD_EVICT_RESOURCES:
@@ -3125,6 +3131,26 @@ void CShaderDeviceDx8::MarkDeviceDisplayModeChange()
 
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Purges unreferenced materials before the resources are released.
+// It walks and changes the material list, state snapshots and shaders, so it
+// must not run on the render thread while the main thread builds the next
+// frame (queued mode).  There ReleaseResources only posts
+// SHADER_THREAD_RELEASE_RESOURCES, and the main thread does both when it
+// handles that event (HandleThreadEvent).  Same condition as ReleaseResources.
+//-----------------------------------------------------------------------------
+void CShaderDeviceDx8::UncacheUnusedMaterialsBeforeRelease()
+{
+	if ( ThreadOwnsDevice() && ThreadInMainThread() )
+	{
+		g_pShaderUtil->UncacheUnusedMaterials( true );
+		return;
+	}
+
+	m_bUncacheMaterialsOnRelease = true;
+}
+
+
+//-----------------------------------------------------------------------------
 // Checks if the device was lost
 //-----------------------------------------------------------------------------
 ConVar mat_forcelostdevice( "mat_forcelostdevice", "0" );
@@ -3282,7 +3308,7 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 			 hr == D3DERR_DEVICELOST )
 		{
 			// purge unreferenced materials
-			g_pShaderUtil->UncacheUnusedMaterials( true );
+			UncacheUnusedMaterialsBeforeRelease();
 
 			// We were ok, now we're not. Release resources
 			ReleaseResources();
@@ -3291,7 +3317,7 @@ void CShaderDeviceDx8::CheckDeviceState( bool bOtherAppInitializing )
 		else if ( bOtherAppInitializing )
 		{
 			// purge unreferenced materials
-			g_pShaderUtil->UncacheUnusedMaterials( true );
+			UncacheUnusedMaterialsBeforeRelease();
 
 			// We were ok, now we're not. Release resources
 			ReleaseResources();

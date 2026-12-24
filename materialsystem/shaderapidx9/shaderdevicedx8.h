@@ -247,6 +247,10 @@ protected:
 	// Try to reset the device, returned true if it succeeded
 	bool TryDeviceReset( DeviceState_t deviceState );
 
+	// dimhotepus: Purges unreferenced materials before the resources are released,
+	// on the main thread only (see the definition).
+	void UncacheUnusedMaterialsBeforeRelease();
+
 	// Queue up the fact that the device was lost
 	void MarkDeviceLost();
 
@@ -367,6 +371,11 @@ protected:
 	// dimhotepus: ResetEx in ResizeWindow failed, resources stay released until
 	// TryDeviceReset succeeds.  Device thread only.
 	bool				m_bResizeResetFailed;
+
+	// dimhotepus: CheckDeviceState left OK on a thread that cannot release the
+	// resources (render thread in queued mode): purge unreferenced materials when
+	// the main thread handles SHADER_THREAD_RELEASE_RESOURCES.
+	std::atomic_bool	m_bUncacheMaterialsOnRelease;
 
 	// dimhotepus: When ResetEx started to fail while foreground after an adapter
 	// reset or a failed ResizeWindow, 0 if not.
