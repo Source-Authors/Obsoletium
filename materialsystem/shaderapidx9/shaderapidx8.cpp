@@ -441,12 +441,18 @@ struct Texture_t
 		IS_RENDER_TARGET         = 0x0100,	// 360: marks a render target texture source
 		IS_RENDER_TARGET_SURFACE = 0x0200,	// 360: marks a render target surface target
 		IS_VERTEX_TEXTURE		 = 0x0800,
+		// dimhotepus: LockRect succeeded, UnlockRect pending.  A failed map is
+		// still unmapped by its caller: nothing to unlock then.
+		IS_RECT_LOCKED			 = 0x1000,
 	};
 
 	short					m_Width;
 	short					m_Height;
 	short					m_Depth;
 	unsigned short			m_Flags;
+
+	static_assert( IS_RECT_LOCKED <= std::numeric_limits<unsigned short>::max(),
+		"Texture flags must fit m_Flags." );
 
 	typedef IDirect3DBaseTexture	*IDirect3DBaseTexturePtr;
 	typedef IDirect3DBaseTexture	**IDirect3DBaseTexturePtrPtr;
@@ -775,6 +781,8 @@ public:
 	{
 		return m_Textures.IsValidIndex( hTexture ) && ( GetTexture( hTexture ).m_Flags & Texture_t::IS_ALLOCATED );
 	}
+	// dimhotepus: Current D3D 2D texture of an allocated texture, nullptr if none.
+	IDirect3DTexture9 *GetAllocated2DTexture( ShaderAPITextureHandle_t hTexture );
 	FORCEINLINE void AssertValidTextureHandle( ShaderAPITextureHandle_t textureHandle )
 	{
 #ifndef NDEBUG
@@ -6136,6 +6144,42 @@ inline IDirect3DBaseTexture* CShaderAPIDx8::GetD3DTexture( ShaderAPITextureHandl
 }
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Current D3D 2D texture of an allocated texture.  nullptr when it has
+// none: its creation failed (out of video memory, a device still broken during
+// GPU reset recovery, ...), it is a depth stencil surface, or it is not a 2D
+// texture (cube / volume: casting those to IDirect3DTexture9 calls another method
+// through the same vtable slot).
+//-----------------------------------------------------------------------------
+IDirect3DTexture9 *CShaderAPIDx8::GetAllocated2DTexture( ShaderAPITextureHandle_t hTexture )
+{
+	if ( TextureIsAllocated( hTexture ) )
+	{
+		Texture_t &tex = GetTexture( hTexture );
+		if ( !( tex.m_Flags & Texture_t::IS_DEPTH_STENCIL ) )
+		{
+			// Not GetD3DTexture: it reads the copy array for any count but 1, and
+			// ReleaseAllTextures leaves allocated textures with 0 copies and no array.
+			IDirect3DBaseTexture9 *pTexture = nullptr;
+			if ( tex.m_NumCopies == 1 )
+			{
+				pTexture = tex.GetTexture();
+			}
+			else if ( tex.m_NumCopies > 1 && tex.GetTextureArray() && tex.m_CurrentCopy < tex.m_NumCopies )
+			{
+				pTexture = tex.GetTexture( tex.m_CurrentCopy );
+			}
+
+			if ( pTexture && pTexture->GetType() == D3DRTYPE_TEXTURE )
+			{
+				return static_cast<IDirect3DTexture9 *>( pTexture );
+			}
+		}
+	}
+
+	return nullptr;
+}
+
+//-----------------------------------------------------------------------------
 // Inline methods
 //-----------------------------------------------------------------------------
 inline ShaderAPITextureHandle_t CShaderAPIDx8::GetModifyTextureHandle() const
@@ -6942,62 +6986,51 @@ void CShaderAPIDx8::DeleteTexture( ShaderAPITextureHandle_t textureHandle )
 
 void CShaderAPIDx8::WriteTextureToFile( ShaderAPITextureHandle_t hTexture, const char *szFileName )
 {
-	Texture_t *pTexInt = &GetTexture( hTexture );
-	//Assert( pTexInt->IsCubeMap() == false );
-	//Assert( pTexInt->IsVolumeTexture() == false );
-	IDirect3DTexture *pD3DTexture = (IDirect3DTexture *)pTexInt->GetTexture();
+	// dimhotepus: nullptr when its creation failed or it is not a 2D texture.
+	IDirect3DTexture *const pD3DTexture = GetAllocated2DTexture( hTexture );
+	if ( !pD3DTexture )
+	{
+		Warning( "Unable to write TGA '%s': no 2D texture.\n", szFileName );
+		return;
+	}
 
-	// Get the level of the texture we want to read from
+	// Get the level of the texture we want to read from.  dimhotepus: The level
+	// description result was not checked (a stale HRESULT was).
 	s1::win::com::com_ptr<IDirect3DSurface> pTextureLevel;
-	HRESULT hr = pD3DTexture->GetSurfaceLevel( 0, &pTextureLevel );
-	if ( FAILED( hr ) )
-		return;
-
 	D3DSURFACE_DESC surfaceDesc;
-	pD3DTexture->GetLevelDesc( 0, &surfaceDesc );
-	if ( FAILED( hr ) )
-		return;
-
-	D3DLOCKED_RECT	lockedRect;
-	
-	//if( pTexInt->m_Flags & Texture_t::IS_RENDER_TARGET )
+	if ( SUCCEEDED( pD3DTexture->GetSurfaceLevel( 0, &pTextureLevel ) ) && pTextureLevel &&
+		 SUCCEEDED( pD3DTexture->GetLevelDesc( 0, &surfaceDesc ) ) )
 	{
-		//render targets can't be locked, luckily we can copy the surface to system memory and lock that.
+		// Render targets can't be locked, luckily we can copy the surface to
+		// system memory and lock that.  dimhotepus: Only when both succeed: a
+		// failed copy was locked and written as garbage.
 		s1::win::com::com_ptr<IDirect3DSurface> pSystemSurface;
-		hr = Dx9Device()->CreateOffscreenPlainSurface( surfaceDesc.Width, surfaceDesc.Height, surfaceDesc.Format, D3DPOOL_SYSTEMMEM, &pSystemSurface, NULL );
-		Assert( SUCCEEDED( hr ) );
+		if ( SUCCEEDED( Dx9Device()->CreateOffscreenPlainSurface( surfaceDesc.Width, surfaceDesc.Height, surfaceDesc.Format, D3DPOOL_SYSTEMMEM, &pSystemSurface, NULL ) ) &&
+			 pSystemSurface &&
+			 SUCCEEDED( Dx9Device()->GetRenderTargetData( pTextureLevel, pSystemSurface ) ) )
+		{
+			D3DLOCKED_RECT lockedRect;
+			if ( SUCCEEDED( pSystemSurface->LockRect( &lockedRect, NULL, D3DLOCK_READONLY ) ) )
+			{
+				if ( !TGAWriter::WriteTGAFile( szFileName,
+					surfaceDesc.Width, surfaceDesc.Height,
+					GetTexture( hTexture ).GetImageFormat(),
+					(const uint8 *)lockedRect.pBits,
+					lockedRect.Pitch ) )
+				{
+					Warning( "Unable to write TGA '%s'.\n", szFileName );
+					Assert( 0 );
+				}
 
-		pSystemSurface->GetDesc( &surfaceDesc );
-
-		hr = Dx9Device()->GetRenderTargetData( pTextureLevel, pSystemSurface );
-		Assert( SUCCEEDED( hr ) );
-
-		//pretend this is the texture level we originally grabbed with GetSurfaceLevel() and continue on
-		pTextureLevel = std::move( pSystemSurface );
+				[[maybe_unused]] const HRESULT hrUnlock = pSystemSurface->UnlockRect();
+				Assert( SUCCEEDED( hrUnlock ) );
+				return;
+			}
+		}
 	}
 
-	// lock the region
-	if ( FAILED( pTextureLevel->LockRect( &lockedRect, NULL, D3DLOCK_READONLY ) ) )
-	{
-		Assert( 0 );
-		return;
-	}
-
-	if ( !TGAWriter::WriteTGAFile( szFileName,
-		surfaceDesc.Width, surfaceDesc.Height,
-		pTexInt->GetImageFormat(),
-		(const uint8 *)lockedRect.pBits,
-		lockedRect.Pitch ) )
-	{
-		Warning( "Unable to write TGA '%s'.\n", szFileName );
-		Assert( 0 );
-	}
-
-	if ( FAILED( pTextureLevel->UnlockRect() ) ) 
-	{
-		Assert( 0 );
-		return;
-	}
+	Warning( "Unable to write TGA '%s': can't read the texture.\n", szFileName );
+	Assert( 0 );
 }
 
 
@@ -7202,9 +7235,13 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 		}
 		else
 		{
-			hr = ((IDirect3DTexture9*)tex.GetTexture())->GetSurfaceLevel( 0, &pZSurface );
-			// dimhotepus: Check z surface level present. 
-			Assert( SUCCEEDED(hr) );
+			// dimhotepus: nullptr when its creation failed or it is not a 2D texture.
+			if ( IDirect3DTexture9 *const pDepthTexture = GetAllocated2DTexture( depthTextureHandle ); pDepthTexture )
+			{
+				// dimhotepus: Check z surface level present. 
+				[[maybe_unused]] const HRESULT hrDepth = pDepthTexture->GetSurfaceLevel( 0, &pZSurface );
+				Assert( SUCCEEDED( hrDepth ) );
+			}
 		}
 
 		if ( !pZSurface )
@@ -8170,38 +8207,29 @@ void CShaderAPIDx8::CopyRenderTargetToTextureEx( ShaderAPITextureHandle_t textur
 	// FlushHardware( );
 
 	AssertValidTextureHandle( textureHandle );
-	Texture_t *pTexture = &GetTexture( textureHandle );
-	Assert( pTexture );
-	IDirect3DTexture *pD3DTexture = (IDirect3DTexture *)pTexture->GetTexture();
-	Assert( pD3DTexture );
+	// dimhotepus: nullptr when its creation failed (out of video memory, GPU
+	// reset recovery) or it is not a 2D texture: was dereferenced.
+	IDirect3DTexture *const pD3DTexture = GetAllocated2DTexture( textureHandle );
+	if ( !pD3DTexture )
+		return;
 
 	s1::win::com::com_ptr<IDirect3DSurface> pRenderTargetSurface;
-	HRESULT hr = Dx9Device()->GetRenderTarget( nRenderTargetID, &pRenderTargetSurface );
-	if ( FAILED( hr ) )
-	{
-		Assert( 0 );
-		return;
-	}
-
+	const HRESULT hrTarget = Dx9Device()->GetRenderTarget( nRenderTargetID, &pRenderTargetSurface );
 	s1::win::com::com_ptr<IDirect3DSurface> pDstSurf;
-	hr = pD3DTexture->GetSurfaceLevel( 0, &pDstSurf );
-	Assert( !FAILED( hr ) );
-	if ( FAILED( hr ) )
-	{
-		return;
-	}
-
-	constexpr bool tryblit = true;
-	if ( tryblit )
+	if ( SUCCEEDED( hrTarget ) && pRenderTargetSurface &&
+		 SUCCEEDED( pD3DTexture->GetSurfaceLevel( 0, &pDstSurf ) ) && pDstSurf )
 	{
 		RECORD_COMMAND( DX8_COPY_FRAMEBUFFER_TO_TEXTURE, 1 );
 		RECORD_INT( textureHandle );
 		
 		RECT srcRect, dstRect;
-		hr = Dx9Device()->StretchRect( pRenderTargetSurface, RectToRECT( pSrcRect, srcRect ),
+		[[maybe_unused]] const HRESULT hr = Dx9Device()->StretchRect( pRenderTargetSurface, RectToRECT( pSrcRect, srcRect ),
 			pDstSurf, RectToRECT( pDstRect, dstRect ), D3DTEXF_LINEAR );
-		Assert( !FAILED( hr ) );
+		Assert( SUCCEEDED( hr ) );
+		return;
 	}
+
+	Assert( 0 );
 }
 
 void CShaderAPIDx8::CopyRenderTargetToScratchTexture( ShaderAPITextureHandle_t srcRt, ShaderAPITextureHandle_t dstTex, Rect_t *pSrcRect, Rect_t *pDstRect )
@@ -8215,28 +8243,27 @@ void CShaderAPIDx8::CopyRenderTargetToScratchTexture( ShaderAPITextureHandle_t s
 	}
 
 	AssertValidTextureHandle( srcRt );
-	Texture_t *pSrcRt = &GetTexture( srcRt );
-	Assert( pSrcRt );
-	IDirect3DTexture *pD3DSrcRt = ( IDirect3DTexture * ) pSrcRt->GetTexture();
-	Assert( pD3DSrcRt );
-
-	s1::win::com::com_ptr<IDirect3DSurface9> srcSurf;
-	HRESULT hr = pD3DSrcRt->GetSurfaceLevel( 0, &srcSurf );
-	Assert( SUCCEEDED( hr ) && srcSurf );
-
 	AssertValidTextureHandle( dstTex );
-	Texture_t *pDstTex = &GetTexture( dstTex );
-	Assert( pDstTex );
-	IDirect3DTexture *pD3DDstTex = ( IDirect3DTexture * ) pDstTex->GetTexture();
-	Assert( pD3DDstTex );
 
-	s1::win::com::com_ptr<IDirect3DSurface9> dstSurf;
-	hr = pD3DDstTex->GetSurfaceLevel( 0, &dstSurf );
-	Assert( SUCCEEDED( hr ) && dstSurf );
+	// dimhotepus: nullptr when its creation failed or it is not a 2D texture:
+	// were dereferenced.
+	IDirect3DTexture *const pD3DSrcRt = GetAllocated2DTexture( srcRt );
+	IDirect3DTexture *const pD3DDstTex = GetAllocated2DTexture( dstTex );
+	if ( pD3DSrcRt && pD3DDstTex )
+	{
+		s1::win::com::com_ptr<IDirect3DSurface9> srcSurf;
+		s1::win::com::com_ptr<IDirect3DSurface9> dstSurf;
+		if ( SUCCEEDED( pD3DSrcRt->GetSurfaceLevel( 0, &srcSurf ) ) && srcSurf &&
+			 SUCCEEDED( pD3DDstTex->GetSurfaceLevel( 0, &dstSurf ) ) && dstSurf )
+		{
+			// This does it.
+			[[maybe_unused]] const HRESULT hr = Dx9Device()->GetRenderTargetData( srcSurf, dstSurf );
+			Assert( SUCCEEDED( hr ) );
+			return;
+		}
 
-	// This does it.
-	hr = Dx9Device()->GetRenderTargetData( srcSurf, dstSurf );
-	Assert( SUCCEEDED( hr ) );
+		AssertMsg( false, "Can't get the surfaces to copy." );
+	}
 }
 
 //-------------------------------------------------------------------------
@@ -8329,17 +8356,28 @@ void CShaderAPIDx8::UnlockRect( ShaderAPITextureHandle_t texHandle, int mipmap )
 	}
 
 	AssertValidTextureHandle( texHandle );
-	Texture_t *pTex = &GetTexture( texHandle );
-	Assert( pTex );
-	IDirect3DTexture *pD3DTex = ( IDirect3DTexture * ) pTex->GetTexture();
-	Assert( pD3DTex );
-	
-	s1::win::com::com_ptr<IDirect3DSurface9> surf;
-	HRESULT hr = pD3DTex->GetSurfaceLevel( mipmap, &surf );
-	Assert( SUCCEEDED( hr ) && surf );
 
-	hr = surf->UnlockRect();
-	Assert( SUCCEEDED( hr ) );
+	// dimhotepus: A failed LockRect is still unmapped by its caller: there is
+	// nothing to unlock then (was a D3D error and an assert).
+	Texture_t &tex = GetTexture( texHandle );
+	if ( !( tex.m_Flags & Texture_t::IS_RECT_LOCKED ) )
+		return;
+
+	tex.m_Flags = static_cast<unsigned short>( tex.m_Flags & ~Texture_t::IS_RECT_LOCKED );
+
+	// dimhotepus: nullptr when it is not a 2D texture any more: was dereferenced.
+	if ( IDirect3DTexture *const pD3DTex = GetAllocated2DTexture( texHandle ); pD3DTex )
+	{
+		s1::win::com::com_ptr<IDirect3DSurface9> surf;
+		if ( SUCCEEDED( pD3DTex->GetSurfaceLevel( mipmap, &surf ) ) && surf )
+		{
+			[[maybe_unused]] const HRESULT hr = surf->UnlockRect();
+			Assert( SUCCEEDED( hr ) );
+			return;
+		}
+	}
+
+	AssertMsg( false, "Can't get the texture level to unlock." );
 }
 
 static float GetAspectRatio( const Texture_t* pTex )
@@ -8430,10 +8468,15 @@ void CShaderAPIDx8::CopyTextureToTexture( ShaderAPITextureHandle_t srcTex, Shade
 
 	Assert( TextureIsAllocated( srcTex ) && TextureIsAllocated( dstTex ) );
 
-	Texture_t *pSrcTex = &GetTexture( srcTex );
-	Texture_t *pDstTex = &GetTexture( dstTex );
+	// dimhotepus: nullptr when not allocated, its creation failed or it is not a
+	// 2D texture: were dereferenced.
+	IDirect3DTexture *const pSrcD3DTex = GetAllocated2DTexture( srcTex );
+	IDirect3DTexture *const pDstD3DTex = GetAllocated2DTexture( dstTex );
+	if ( !pSrcD3DTex || !pDstD3DTex )
+		return;
 
-	Assert( pSrcTex && pDstTex );
+	Texture_t *const pSrcTex = &GetTexture( srcTex );
+	Texture_t *const pDstTex = &GetTexture( dstTex );
 
 	// Must have same image format
 	Assert( pSrcTex->GetImageFormat() == pDstTex->GetImageFormat() );
@@ -8451,25 +8494,23 @@ void CShaderAPIDx8::CopyTextureToTexture( ShaderAPITextureHandle_t srcTex, Shade
 		return;
 	}
 
-	IDirect3DTexture* pSrcD3DTex = ( IDirect3DTexture * ) pSrcTex->GetTexture();
-	IDirect3DTexture* pDstD3DTex = ( IDirect3DTexture * ) pDstTex->GetTexture();
-
-	HRESULT hr = S_OK;
 	for ( int i = 0; i < mipmapCount; ++i )
 	{
-		int srcMipmap = srcFine + i;
-		int dstMipmap = dstFine + i;
+		const int srcMipmap = srcFine + i;
+		const int dstMipmap = dstFine + i;
 
 		s1::win::com::com_ptr<IDirect3DSurface9> pSrcSurf;
-		hr = pSrcD3DTex->GetSurfaceLevel( srcMipmap, &pSrcSurf );
-		Assert( SUCCEEDED( hr ) );
-		
 		s1::win::com::com_ptr<IDirect3DSurface9> pDstSurf;
-		hr = pDstD3DTex->GetSurfaceLevel( dstMipmap, &pDstSurf );
-		Assert( SUCCEEDED( hr ) );
-
-		hr = Dx9Device()->StretchRect( pSrcSurf, NULL, pDstSurf, NULL, D3DTEXF_NONE );
-		Assert( SUCCEEDED( hr ) );
+		if ( SUCCEEDED( pSrcD3DTex->GetSurfaceLevel( srcMipmap, &pSrcSurf ) ) && pSrcSurf &&
+			 SUCCEEDED( pDstD3DTex->GetSurfaceLevel( dstMipmap, &pDstSurf ) ) && pDstSurf )
+		{
+			[[maybe_unused]] const HRESULT hr = Dx9Device()->StretchRect( pSrcSurf, NULL, pDstSurf, NULL, D3DTEXF_NONE );
+			Assert( SUCCEEDED( hr ) );
+		}
+		else
+		{
+			AssertMsg( false, "Can't get the texture levels to copy." );
+		}
 	}
 }
 
@@ -8494,34 +8535,29 @@ void CShaderAPIDx8::CopyTextureToRenderTargetEx( int nRenderTargetID, ShaderAPIT
 	// FlushHardware( );
 
 	AssertValidTextureHandle( textureHandle );
-	Texture_t *pTexture = &GetTexture( textureHandle );
-	Assert( pTexture );
-	IDirect3DTexture *pD3DTexture = (IDirect3DTexture *)pTexture->GetTexture();
-	Assert( pD3DTexture );
+	// dimhotepus: nullptr when its creation failed or it is not a 2D texture: was
+	// dereferenced.
+	IDirect3DTexture *const pD3DTexture = GetAllocated2DTexture( textureHandle );
+	if ( !pD3DTexture )
+		return;
 
 	s1::win::com::com_ptr<IDirect3DSurface> pRenderTargetSurface;
-	HRESULT hr = Dx9Device()->GetRenderTarget( nRenderTargetID, &pRenderTargetSurface );
-	if ( FAILED( hr ) )
-	{
-		Assert( 0 );
-		return;
-	}
-
+	const HRESULT hrTarget = Dx9Device()->GetRenderTarget( nRenderTargetID, &pRenderTargetSurface );
 	s1::win::com::com_ptr<IDirect3DSurface> pDstSurf;
-	hr = pD3DTexture->GetSurfaceLevel( 0, &pDstSurf );
-	Assert( !FAILED( hr ) );
-	if ( FAILED( hr ) )
+	if ( SUCCEEDED( hrTarget ) && pRenderTargetSurface &&
+		 SUCCEEDED( pD3DTexture->GetSurfaceLevel( 0, &pDstSurf ) ) && pDstSurf )
 	{
+		RECORD_COMMAND( DX8_COPY_FRAMEBUFFER_TO_TEXTURE, 1 );
+		RECORD_INT( textureHandle );
+
+		RECT srcRect, dstRect;
+		[[maybe_unused]] const HRESULT hr = Dx9Device()->StretchRect( pDstSurf, RectToRECT( pSrcRect, srcRect ),
+			pRenderTargetSurface, RectToRECT( pDstRect, dstRect ), D3DTEXF_LINEAR );
+		Assert( SUCCEEDED( hr ) );
 		return;
 	}
 
-	RECORD_COMMAND( DX8_COPY_FRAMEBUFFER_TO_TEXTURE, 1 );
-	RECORD_INT( textureHandle );
-
-	RECT srcRect, dstRect;
-	hr = Dx9Device()->StretchRect( pDstSurf, RectToRECT( pSrcRect, srcRect ),
-		pRenderTargetSurface, RectToRECT( pDstRect, dstRect ), D3DTEXF_LINEAR );
-	Assert( !FAILED( hr ) );
+	Assert( 0 );
 }
 
 
@@ -11017,8 +11053,12 @@ s1::win::com::com_ptr<IDirect3DSurface> CShaderAPIDx8::GetBackBufferImage( Rect_
 	}
 	else
 	{
-		Texture_t &pTex = GetTexture( m_hFullScreenTexture );
-		IDirect3DTexture* pFullScreenTexture = (IDirect3DTexture*)pTex.GetTexture();
+		// dimhotepus: nullptr when not allocated (resources released for a mode
+		// change or GPU reset), its creation failed or it is not a 2D texture: was
+		// dereferenced.
+		IDirect3DTexture *const pFullScreenTexture = GetAllocated2DTexture( m_hFullScreenTexture );
+		if ( !pFullScreenTexture )
+			return {};
 
 		D3DTEXTUREFILTERTYPE filter = ((pDstRect->width != pSrcRect->width) || (pDstRect->height != pSrcRect->height)) ? D3DTEXF_LINEAR : D3DTEXF_NONE;
 
