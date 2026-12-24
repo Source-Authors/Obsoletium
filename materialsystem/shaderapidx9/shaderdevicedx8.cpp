@@ -2353,7 +2353,12 @@ bool CShaderDeviceDx8::CreateD3DDevice( void* pHWnd, unsigned nAdapter, const Sh
 	// Creates the device
 	m_d3d9_device_ex = std::move( InvokeCreateDevice( pHWnd, nAdapter, deviceCreationFlags ) );
 	if ( !m_d3d9_device_ex )
+	{
+		// dimhotepus: Pairs the RELEASE_MESSAGE above: other apps which release on
+		// it stayed released for good when the creation failed.
+		SendIPCMessage( REACQUIRE_MESSAGE );
 		return false;
+	}
 
 #ifdef DEBUG
 	m_createDeviceThreadId = ThreadGetCurrentId();
@@ -2529,47 +2534,13 @@ void CShaderDeviceDx8::FreeFrameSyncObjects( void )
 //-----------------------------------------------------------------------------
 // Occurs when another application is initializing
 //-----------------------------------------------------------------------------
-void CShaderDeviceDx8::OtherAppInitializing( bool initializing )
+void CShaderDeviceDx8::OtherAppInitializing( [[maybe_unused]] bool initializing )
 {
-	if ( !ThreadOwnsDevice() || !ThreadInMainThread() )
-	{
-		if ( initializing )
-		{
-			ShaderUtil()->OnThreadEvent( SHADER_THREAD_OTHER_APP_START );
-		}
-		else
-		{
-			ShaderUtil()->OnThreadEvent( SHADER_THREAD_OTHER_APP_END );
-		}
-		return;
-	}
-	Assert( m_bOtherAppInitializing != initializing );
-
-	if ( !IsDeactivated() )
-	{
-		const HRESULT hr = D3D9Device()->EndScene();
-		if (FAILED(hr))
-		{
-			Assert(false);
-			Warning( __FUNCTION__ ": IDirect3DDevice9Ex::EndScene failed w/e %s.\n",
-				s1::win::com::com_error_category().message(hr).c_str() );
-		}
-	}
-
-	// NOTE: OtherApp is set in this way because we need to know we're
-	// active as we release and restore everything
-	CheckDeviceState( initializing );
-
-	if ( !IsDeactivated() )
-	{
-		const HRESULT hr = D3D9Device()->BeginScene();
-		if (FAILED(hr))
-		{
-			Assert(false);
-			Warning( __FUNCTION__ ": IDirect3DDevice9Ex::BeginScene failed w/e %s.\n",
-				s1::win::com::com_error_category().message(hr).c_str() );
-		}
-	}
+	// dimhotepus: Ignored, like the DX11 device does.  D3D9Ex devices (WDDM) share
+	// video memory, so another app creating its device doesn't need ours released:
+	// releasing everything until its REACQUIRE_MESSAGE and then a ResetEx only
+	// gave a black screen / hitch here.  CreateD3DDevice still sends the messages,
+	// for older apps.  m_bOtherAppInitializing stays false.
 }
 
 
