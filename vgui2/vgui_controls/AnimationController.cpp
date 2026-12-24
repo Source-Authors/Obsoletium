@@ -451,15 +451,15 @@ bool AnimationController::ParseScriptFile(char *pMem, intp length)
 				// targets as is (QuickPropScale works on ints and truncates).
 				if ( IsProportional() )
 				{
-				if (cmdAnimate.variable == m_sSize)
-				{
+					if (cmdAnimate.variable == m_sSize)
+					{
 						cmdAnimate.target.a = static_cast<float>( QuickPropScale( static_cast<int>( cmdAnimate.target.a ) ) );
 						cmdAnimate.target.b = static_cast<float>( QuickPropScale( static_cast<int>( cmdAnimate.target.b ) ) );
-				}
-				else if (cmdAnimate.variable == m_sWide ||
-					     cmdAnimate.variable == m_sTall )
-				{
-					// Wide and tall both use.a
+					}
+					else if (cmdAnimate.variable == m_sWide ||
+						     cmdAnimate.variable == m_sTall )
+					{
+						// Wide and tall both use.a
 						cmdAnimate.target.a = static_cast<float>( QuickPropScale( static_cast<int>( cmdAnimate.target.a ) ) );
 					}
 				}
@@ -1639,7 +1639,21 @@ AnimationController::Value_t AnimationController::GetValue(ActiveAnimation_t& an
 		}
 		else
 		{
-			AssertMsg(false, "Unknown animation variable '%s'.", varName);
+			bool anyFound = false;
+			for ( const auto name : m_ScriptFileNames )
+			{
+				const char *lpszFilename = g_ScriptSymbols.String( name );
+				if ( !Q_isempty( lpszFilename ) )
+				{
+					AssertMsg( false, "Unknown animation variable '%s' in %s.", varName, lpszFilename );
+					anyFound = true;
+				}
+			}
+
+			if ( !anyFound )
+			{
+				AssertMsg( false, "Unknown animation variable '%s'.", varName );
+			}
 		}
 	}
 	return val;
