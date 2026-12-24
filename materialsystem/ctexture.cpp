@@ -167,6 +167,8 @@ enum InternalTextureFlags
 	TEXTUREFLAGSINTERNAL_EXCLUDED			= 0x00000020, // actual exclusion state
 	TEXTUREFLAGSINTERNAL_SHOULDEXCLUDE		= 0x00000040, // desired exclusion state
 	TEXTUREFLAGSINTERNAL_TEMPRENDERTARGET	= 0x00000080, // 360: should only allocate texture bits upon first resolve, destroy at level end
+	// dimhotepus: Texture bits come from a file (InitFileTexture).
+	TEXTUREFLAGSINTERNAL_FILE				= 0x00000100,
 };
 
 static int  GetThreadId();
@@ -341,6 +343,9 @@ public:
 protected:
 	bool IsDepthTextureFormat( ImageFormat fmt );
 	void ReconstructTexture( bool bCopyFromCurrent );
+	// dimhotepus: Procedural flag from the VTF header of a file texture
+	// without a regenerator (eye glints): its bits come from the file.
+	bool IsProceduralFromFile() const;
 	void GetCacheFilename( char* pOutBuffer, int bufferSize ) const;
 	bool GetFileHandle( FileHandle_t *pOutFileHandle, char *pCacheFilename, char **ppResolvedFilename ) const;
 
@@ -1784,6 +1789,7 @@ void CTexture::InitFileTexture( const char *pTextureFile, const char *pTextureGr
 	// a different size, number of frames, etc.
 	SetName( pTextureFile );
 	m_TextureGroupName = pTextureGroupName;
+	m_nInternalFlags |= TEXTUREFLAGSINTERNAL_FILE;
 }
 
 //-----------------------------------------------------------------------------
@@ -2663,6 +2669,12 @@ bool CTexture::IsTempRenderTarget( void ) const
 bool CTexture::IsProcedural() const
 {
 	return ( (m_nFlags & TEXTUREFLAGS_PROCEDURAL) != 0 );
+}
+
+bool CTexture::IsProceduralFromFile() const
+{
+	return IsProcedural() && !m_pTextureRegenerator &&
+		( m_nInternalFlags & TEXTUREFLAGSINTERNAL_FILE ) != 0;
 }
 
 bool CTexture::IsMipmapped() const
@@ -3592,7 +3604,7 @@ bool CTexture::IsDepthTextureFormat( ImageFormat fmt )
 void CTexture::NotifyUnloadedFile()
 {
 	// Make sure we have a regular texture that was loaded from a file
-	if ( IsProcedural() || IsRenderTarget() || !m_Name.IsValid() )
+	if ( ( IsProcedural() && !IsProceduralFromFile() ) || IsRenderTarget() || !m_Name.IsValid() )
 		return;
 	const char *pName = m_Name.String();
 	if ( *pName == '\0' )
@@ -3634,7 +3646,13 @@ void CTexture::ReconstructTexture( bool bCopyFromCurrent )
 	
 	{
 		tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - Begin", __FUNCTION__ );
-		if ( IsProcedural() )
+		// dimhotepus: Some VTF files have the procedural flag in their header
+		// (eye glints).  Precache copies it into m_nFlags, so without this the
+		// re-download after a device reset / mode change took the procedural
+		// path, found no regenerator and wrote an error checkerboard with a
+		// pixel writer into a DXT1 image (asserts, texture stays empty).
+		// Reload them from the file like any other file texture.
+		if ( IsProcedural() && !IsProceduralFromFile() )
 		{
 			// This will call the installed texture bit regeneration interface
 			pVTFTexture = ReconstructProceduralBits();
@@ -3774,7 +3792,9 @@ void CTexture::GetCacheFilename( char* pOutBuffer, int nBufferSize ) const
 {
 	Assert( pOutBuffer );
 
-	if ( IsProcedural() || IsRenderTarget() )
+	// dimhotepus: Procedural file textures are reloaded from their file, see
+	// ReconstructTexture.
+	if ( ( IsProcedural() && !IsProceduralFromFile() ) || IsRenderTarget() )
 	{
 		pOutBuffer[0] = 0;
 		return;
