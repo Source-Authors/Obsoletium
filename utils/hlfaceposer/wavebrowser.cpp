@@ -697,7 +697,21 @@ static bool NameLessFunc( CWaveFile *const& name1, CWaveFile *const& name2 )
 	return false;
 }
 
+// Length of "sound" (no slash). Valve used 6 to also skip the '/' after it.
 constexpr inline intp SOUND_PREFIX_LEN{ssize("sound") - 1};
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Returns the part of a "sound[/...]" directory path after "sound/".
+// For the root "sound" directory returns "" instead of reading past the
+// terminator like Valve's &pDirectoryName[6] did.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static const char *SkipSoundPrefix( const char *pDirectoryName )
+{
+	const char *rel = pDirectoryName + SOUND_PREFIX_LEN;
+	if ( *rel == '/' || *rel == '\\' )
+		++rel;
+	return rel;
+}
 
 //-----------------------------------------------------------------------------
 // Finds all .wav files in a particular directory
@@ -714,6 +728,9 @@ bool CWaveBrowser::LoadWaveFilesInDirectory( CUtlDict< CWaveFile *, int >& sound
 		return false;
 	}
 
+	// dimhotepus: Directory relative to "sound/": "" for root, "npc" for "sound/npc".
+	const char *pRelativeDir = SkipSoundPrefix( pDirectoryName );
+
 	FileFindHandle_t findHandle;
 	const char *pFileName = filesystem->FindFirst( pWildCard, &findHandle );
 	RunCodeAtScopeExit(filesystem->FindClose( findHandle ));
@@ -726,7 +743,11 @@ bool CWaveBrowser::LoadWaveFilesInDirectory( CUtlDict< CWaveFile *, int >& sound
 			char *pFileNameWithPath;
 			intp nAllocSize = nDirectoryNameLen + Q_strlen(pFileName) + 2;
 			pFileNameWithPath = (char *)stackalloc( nAllocSize );
-			Q_snprintf(	pFileNameWithPath, nAllocSize, "%s/%s", &pDirectoryName[SOUND_PREFIX_LEN], pFileName ); 
+			// dimhotepus: No leading '/' for files directly in sound/.
+			if ( pRelativeDir[0] )
+				Q_snprintf(	pFileNameWithPath, nAllocSize, "%s/%s", pRelativeDir, pFileName );
+			else
+				Q_snprintf(	pFileNameWithPath, nAllocSize, "%s", pFileName );
 			Q_strnlwr( pFileNameWithPath, nAllocSize );
 
 			CWaveFile *wav = new CWaveFile( pFileNameWithPath );
@@ -742,7 +763,7 @@ bool CWaveBrowser::LoadWaveFilesInDirectory( CUtlDict< CWaveFile *, int >& sound
 		pFileName = filesystem->FindNext( findHandle );
 	}
 
-	m_pFileTree->FindOrAddSubdirectory( &pDirectoryName[ SOUND_PREFIX_LEN ] );
+	m_pFileTree->FindOrAddSubdirectory( pRelativeDir );
 	return true;
 }
 
