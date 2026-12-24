@@ -103,6 +103,8 @@ float g_flSkySampleScale = 1.0;
 float g_flStaticPropSampleScale = 4.0f;
 
 bool g_bLargeDispSampleRadius = false;
+// dimhotepus: Opt-in CS:GO displacement sample radius (1.0 instead of Valve's 2.2).
+bool g_bSmallDispSampleRadius = false;
 
 bool g_bOnlyStaticProps = false;
 bool g_bShowStaticPropNormals = false;
@@ -2442,6 +2444,12 @@ static int ParseCommandLine( int argc, char **argv, bool *onlydetail )
 			Msg( "--large-disp-sample-radius: true\n");
 			g_bLargeDispSampleRadius = true;
 		}
+		// dimhotepus: Opt-in CS:GO displacement sample radius.
+		else if ( V_strieq( argv[i], "-SmallDispSampleRadius" ) )
+		{
+			Msg( "--small-disp-sample-radius: true\n");
+			g_bSmallDispSampleRadius = true;
+		}
 		else if (V_strieq( argv[i], "-dumppropmaps"))
 		{
 			Msg( "--dump-prop-maps: true\n");
@@ -2977,7 +2985,11 @@ void PrintUsage( int argc, char **argv )
 		"\n"
 		"  -LargeDispSampleRadius  : This can be used if there are splotches of bounced light\n"
 		"                            on terrain. The compile will take longer, but it will gather\n"
-		"                            light across a wider area.\n"
+		"                            light across a wider area. Also gathers light from\n"
+		"                            neighbors of neighbor faces.\n"
+		"  -SmallDispSampleRadius  : Use CS:GO displacement sample radius (1.0 instead of\n"
+		"                            Valve's 2.2). Fixes artefacts on maps with many small\n"
+		"                            displacements, but lighting differs from HL2 / Portal.\n"
         "  -StaticPropLighting     : Generate baked static prop vertex lighting.\n"
         "  -StaticPropPolys        : Perform shadow tests of static props at polygon precision.\n"
         "  -StaticPropIndirectMode : Override prop indirect lighting algorithm (0 - Balanced [CS:GO], 1 - Dark [SteamPipe], 2 - Bright [Orangebox]) (default: 0).\n"
@@ -3054,6 +3066,12 @@ int RunVRAD( int argc, char **argv )
 	{
 		PrintUsage( argc, argv );
 		CmdLib_Exit( 1 );
+	}
+
+	if ( g_bSmallDispSampleRadius && g_bLargeDispSampleRadius )
+	{
+		Warning( "-SmallDispSampleRadius and -LargeDispSampleRadius both set: "
+			"using small (1.0) sample radius with 2nd degree neighbors.\n" );
 	}
 
 	// Initialize the filesystem, so additional commandline options can be loaded

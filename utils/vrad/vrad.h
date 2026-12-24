@@ -281,6 +281,8 @@ extern float g_flSkySampleScale;								// extra sampling factor for indirect li
 extern float g_flStaticPropSampleScale;							// extra sampling factor for indirect light (for static props)
 
 extern bool g_bLargeDispSampleRadius;
+// dimhotepus: Opt-in CS:GO displacement sample radius (1.0 instead of Valve's 2.2).
+extern bool g_bSmallDispSampleRadius;
 extern bool g_bStaticPropPolys;
 extern bool g_bTextureShadows;
 extern bool g_bShowStaticPropNormals;
