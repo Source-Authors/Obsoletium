@@ -451,6 +451,7 @@ struct Texture_t
 	short					m_Depth;
 	unsigned short			m_Flags;
 
+	// dimhotepus: The new flag must fit m_Flags.
 	static_assert( IS_RECT_LOCKED <= std::numeric_limits<unsigned short>::max(),
 		"Texture flags must fit m_Flags." );
 
@@ -3730,63 +3731,108 @@ void CShaderAPIDx8::DiscardVertexBuffers()
 
 void CShaderAPIDx8::ForceHardwareSync_WithManagedTexture()
 {
-	if ( !m_pFrameSyncTexture )
+	// dimhotepus: Deactivated: no scene is begun (EndPresent skips BeginScene) and
+	// nothing is presented, so there is nothing to sync with.
+	if ( !m_pFrameSyncTexture || IsDeactivated() )
 		return;
+
+	// The texture is touched by a tiny draw each frame, so locking it again
+	// waits until the GPU finished the previous one.
+	constexpr int kSampler = SHADER_SAMPLER0;
+	// No D3DLOCK_DISCARD: it would rename the texture instead of waiting.
+	constexpr DWORD kLockFlags = 0;
+	// one triangle.  dimhotepus: Named, the index count follows the primitive
+	// count and the stride is a UINT (was size_t).
+	constexpr UINT kVertexCount = 3;
+	constexpr UINT kPrimitiveCount = 1;
+	constexpr UINT kVertexStride = sizeof( Vector );
+	constexpr unsigned short kIndices[3 * kPrimitiveCount] = { 0, 1, 2 };
+	static_assert( sizeof( kIndices[0] ) == 2, "Indices are D3DFMT_INDEX16." );
+	static_assert( kIndices[0] < kVertexCount && kIndices[1] < kVertexCount && kIndices[2] < kVertexCount,
+		"Indices must be inside the drawn vertices." );
+	static_assert( kVertexStride == 3 * sizeof( float ), "Vertices are D3DFVF_XYZ." );
+	static_assert( sizeof( uint32 ) == 4, "The texel is one D3DFMT_A8R8G8B8 pixel." );
 
 	// Set the default state for everything so we don't get more than we ask for here!
 	SetDefaultState();
 
-	D3DLOCKED_RECT rect;
-
 	tmZone( TELEMETRY_LEVEL1, TMZF_NONE, "%s", __FUNCTION__ );
 
-	HRESULT hr = m_pFrameSyncTexture->LockRect( 0, &rect, NULL, 0 );
+	D3DLOCKED_RECT rect;
+	HRESULT hr = m_pFrameSyncTexture->LockRect( 0, &rect, NULL, kLockFlags );
 	if ( SUCCEEDED( hr ) )
 	{
 		// modify..
-		unsigned long *pData = (unsigned long*)rect.pBits;
-		(*pData)++; 
+		// dimhotepus: uint32, the texel is 4 bytes (unsigned long is 8 bytes on LP64).
+		uint32 *const pTexel = static_cast<uint32 *>( rect.pBits );
+		++*pTexel;
 
-		m_pFrameSyncTexture->UnlockRect( 0 );
-
-		// Now draw something with this texture.
-		DWORD iStage = 0;
-		IDirect3DBaseTexture9 *pOldTexture;
-		hr = Dx9Device()->GetTexture( iStage, &pOldTexture );
+		// dimhotepus: Don't draw with a texture that is still locked.
+		hr = m_pFrameSyncTexture->UnlockRect( 0 );
 		if ( SUCCEEDED( hr ) )
 		{
-			Dx9Device()->SetTexture( iStage, m_pFrameSyncTexture );
-			// Remember the old FVF.
-			DWORD oldFVF;
-			hr = Dx9Device()->GetFVF( &oldFVF );
+			// Now draw something with this texture.  dimhotepus: The previous state
+			// isn't read back with Get*: they fail on a pure device (the draw was
+			// skipped, so this never synced) and GetTexture leaked a reference. The
+			// shader API state is fixed up below instead.
+			// dimhotepus: Fixed function: the bound shaders may read inputs
+			// D3DFVF_XYZ lacks. The next draw binds its shaders again (UseSnapshot
+			// applies them every time).
+			ShaderManager()->ResetShaderState();
+			hr = Dx9Device()->SetTexture( kSampler, m_pFrameSyncTexture );
 			if ( SUCCEEDED( hr ) )
 			{
-				// Set the new FVF.
-				Dx9Device()->SetFVF( D3DFVF_XYZ );
+				hr = Dx9Device()->SetFVF( D3DFVF_XYZ );
+			}
+			if ( SUCCEEDED( hr ) )
+			{
 				// Now, draw the simplest primitive D3D has ever seen.
-				unsigned short indices[3] = { 0, 1, 2 };
-				Vector verts[3] = {vec3_origin, vec3_origin, vec3_origin};
-				
+				const Vector verts[kVertexCount] = { vec3_origin, vec3_origin, vec3_origin };
+
 				tmZone( TELEMETRY_LEVEL1, TMZF_NONE, "DrawIndexedPrimitiveUP" );
 
-				Dx9Device()->DrawIndexedPrimitiveUP(
+				hr = Dx9Device()->DrawIndexedPrimitiveUP(
 					D3DPT_TRIANGLELIST,
-					0,				// Min vertex index
-					3,				// Num vertices used
-					1,				// # primitives
-					indices,		// indices
-					D3DFMT_INDEX16,	// index format
-					verts,			// Vertices
-					sizeof( Vector )// Vertex stride
+					0,					// Min vertex index
+					kVertexCount,		// Num vertices used
+					kPrimitiveCount,	// # primitives
+					kIndices,			// indices
+					D3DFMT_INDEX16,		// index format
+					verts,				// Vertices
+					kVertexStride		// Vertex stride
 					);
-				
-				Dx9Device()->SetFVF( oldFVF );
 			}
-			Dx9Device()->SetTexture( iStage, pOldTexture );
+
+			// dimhotepus: Keep the shader API state in step with the device, it was
+			// left stale:
+			// - stage 0 had the sync texture, unbind it and forget the bound texture,
+			Dx9Device()->SetTexture( kSampler, nullptr );
+			SamplerState( kSampler ).m_BoundTexture = INVALID_SHADERAPI_TEXTURE_HANDLE;
+			// - SetFVF replaced the vertex declaration, the next SetVertexDecl sets it again,
+			if ( m_DynamicState.m_pVertexDecl )
+			{
+				m_DynamicState.m_pVertexDecl.Release();
+			}
+			// - DrawIndexedPrimitiveUP unbinds stream 0 and the indices, make the
+			//   mesh code bind them again (also done at every frame start).
+			MeshMgr()->DiscardVertexBuffers();
 		}
 	}
+
+	// dimhotepus: Every HRESULT is checked, report the first failure once.
+	if ( SUCCEEDED( hr ) )
+	{
+		return;
+	}
+
 	// If this assert fails, then we failed somewhere above.
-	AssertOnce( SUCCEEDED( hr ) );
+	AssertOnce( false );
+	static std::atomic_bool s_bWarned{ false };
+	if ( !s_bWarned.exchange( true ) )
+	{
+		Warning( __FUNCTION__ ": Frame sync with a managed texture failed w/e %s.\n",
+			s1::win::com::com_error_category().message(hr).c_str() );
+	}
 }
 
 void CShaderAPIDx8::UpdateFrameSyncQuery( int queryIndex, bool bIssue )
@@ -8278,6 +8324,7 @@ void CShaderAPIDx8::LockRect( void** pOutBits, int* pOutPitch, ShaderAPITextureH
 	Assert( pOutBits );
 	Assert( pOutPitch );
 
+	// dimhotepus: Only asserted, were written through in release.
 	if ( !pOutBits || !pOutPitch )
 		return;
 
@@ -8329,7 +8376,7 @@ void CShaderAPIDx8::LockRect( void** pOutBits, int* pOutPitch, ShaderAPITextureH
 		// dimhotepus: Asserted after every lock, the successful ones too.
 		AssertMsg( false, "Lock failed, look into why." );
 
-		// A caller may map every frame: report the first failures only.
+		// dimhotepus: A caller may map every frame: report the first failures only.
 		constexpr int kMaxLockFailureWarnings = 5;
 		static std::atomic_int s_nLockFailures{ 0 };
 		if ( s_nLockFailures.fetch_add( 1, std::memory_order_relaxed ) < kMaxLockFailureWarnings )
