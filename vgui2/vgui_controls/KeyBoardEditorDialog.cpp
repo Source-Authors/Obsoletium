@@ -74,7 +74,8 @@ private:
 	// Font to use for showing the prompt
 	vgui::HFont		m_hFont;
 	// panel used to edit
-	class CInlineEditPanel *m_pInlineEditPanel;
+	// dimhotepus: Handle, as the panel can be deleted by its parent first.
+	vgui::DHANDLE< class CInlineEditPanel > m_pInlineEditPanel;
 	int m_iMouseX, m_iMouseY;
 };
 
@@ -146,6 +147,12 @@ VControlsListPanel::VControlsListPanel( vgui::Panel *parent, const char *listNam
 //-----------------------------------------------------------------------------
 VControlsListPanel::~VControlsListPanel()
 {
+	// dimhotepus: LeaveEditMode unparents the inline edit panel, so nobody
+	// deletes it after the first capture. Delete it if it is still alive.
+	if ( m_pInlineEditPanel.Get() )
+	{
+		m_pInlineEditPanel->MarkForDeletion();
+	}
 }
 
 //-----------------------------------------------------------------------------
