@@ -2099,7 +2099,8 @@ CSaveRestoreData *CSaveRestore::LoadSaveData( const char *level )
 		FileHandle_t pFile = g_pSaveRestoreFileSystem->Open( name, "rb", MOD_DIR );
 		if (!pFile)
 		{
-			ConMsg ("ERROR: couldn't open.\n");
+			// dimhotepus: Report save name failed to open.
+			ConMsg( "ERROR: couldn't open %s.\n", name );
 			return NULL;
 		}
 

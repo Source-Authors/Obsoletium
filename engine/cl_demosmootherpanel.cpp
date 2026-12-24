@@ -2580,7 +2580,8 @@ void CDemoSmootherPanel::LoadSmoothingInfo( const char *filename, CSmoothingCont
 
 	if ( !demoFile.Open( filename, true )  )
 	{
-		ConMsg( "ERROR: couldn't open %s.\n", name );
+		// dimhotepus: Print real name we tried to open.
+		ConMsg( "ERROR: couldn't open %s.\n", filename );
 		return;
 	}
 

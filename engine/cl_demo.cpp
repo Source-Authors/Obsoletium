@@ -2026,7 +2026,8 @@ void CL_ListDemo_f( const CCommand &args )
 
 	if ( !demofile.Open( name, true ) )
 	{
-		ConMsg ("ERROR: couldn't open.\n");
+		// dimhotepus: Report unable to open file name.
+		ConMsg( "ERROR: couldn't open %s.\n", name );
 		return;
 	}
 
