@@ -1002,12 +1002,12 @@ int ParseCommandLine( int argc, char **argv )
 			Msg( "--low: Run worker threads with low priority\n" );
 			g_bLowPriority = true;
 		}
-		// dimhotepus: Not supported anymore.
-		// else if ( V_strieq( argv[i], "-FullMinidumps" ) )
-		// {
-		// 	Msg( "--full-minidumps: true\n" );
-		// 	s1::utils::common::EnableFullMinidumps( true );
-		// }
+		// dimhotepus: Full minidumps are not supported anymore, but accept the
+		// option so existing compile configs (Hammer, CompilePal) keep working.
+		else if ( V_strieq( argv[i], "-FullMinidumps" ) )
+		{
+			Warning( "-FullMinidumps is not supported anymore, ignored.\n" );
+		}
 		else if ( V_strieq( argv[i], CMDLINEOPTION_NOVCONFIG ) )
 		{
 			Msg( "--no-vconfig: true\n" );
@@ -1095,7 +1095,7 @@ void PrintUsage( int argc, char **argv )
 		"  -tmpout         : Make portals come from \\tmp\\<mapname>.\n"
 		"  -trace <start cluster> <end cluster> : Writes a linefile that traces the vis from one cluster to another for debugging map vis.\n"
 		// dimhotepus: Not supported anymore.
-		// "  -FullMinidumps  : Write large minidumps on crash.\n"
+		"  -FullMinidumps  : Ignored (kept for compatibility).\n"
 		"\n"
 #if 1 // Disabled for the initial SDK release with VMPI so we can get feedback from selected users.
 		);

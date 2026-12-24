@@ -2706,12 +2706,12 @@ static int ParseCommandLine( int argc, char **argv, bool *onlydetail )
 		{
 			++i;
 		}
-		// dimhotepus: Not supported anymore.
-		// else if ( V_strieq( argv[i], "-FullMinidumps" ) )
-		// {
-		// 	Msg( "--full-minidumps: true\n" );
-		// 	s1::utils::common::EnableFullMinidumps( true );
-		// }
+		// dimhotepus: Full minidumps are not supported anymore, but accept the
+		// option so existing compile configs (Hammer, CompilePal) keep working.
+		else if ( V_strieq( argv[i], "-FullMinidumps" ) )
+		{
+			Warning( "-FullMinidumps is not supported anymore, ignored.\n" );
+		}
 		else if ( V_strieq( argv[i], "-hdr" ) )
 		{
 			Msg( "--hdr: true\n" );
@@ -2969,7 +2969,8 @@ void PrintUsage( int argc, char **argv )
 		"                            Produces soft shadows.\n"
 		"                            Recommended values are between 0 and 5 (default: 0).\n"
 		"  -sunSamplesAreaLight #  : Set max number of samples from the light_enviroment (default: 1024).\n"
-		"  -FullMinidumps          : Write large minidumps on crash.\n"
+		// dimhotepus: Not supported anymore.
+		"  -FullMinidumps          : Ignored (kept for compatibility).\n"
 		"  -chop                   : Smallest number of luxel widths for a bounce patch, used on edges.\n"
 		"  -maxchop                : Coarsest allowed number of luxel widths for a patch, used in face interiors.\n"
 		"\n"

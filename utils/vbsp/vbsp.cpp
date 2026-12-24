@@ -1192,12 +1192,12 @@ int RunVBSP( int argc, char **argv )
 			Msg( "--no-draw-triggers: true\n" );
 			g_NodrawTriggers = true;
 		}
-		// dimhotepus: Not supported anymore.
-		// else if ( V_strieq( argv[i], "-FullMinidumps" ) )
-		// {
-		// 	Msg( "--full-minidumps: true\n" );
-		// 	s1::utils::common::EnableFullMinidumps( true );
-		// }
+		// dimhotepus: Full minidumps are not supported anymore, but accept the
+		// option so existing compile configs (Hammer, CompilePal) keep working.
+		else if ( V_strieq( argv[i], "-FullMinidumps" ) )
+		{
+			Warning( "-FullMinidumps is not supported anymore, ignored.\n" );
+		}
 		// dimhotepus: Check arg is in bounds first.
 		else if ( i < argc - 1 && V_strieq( argv[i], "-embed" ) )
 		{
@@ -1301,7 +1301,7 @@ int RunVBSP( int argc, char **argv )
 				"  -nox360		   : Disable generation Xbox360 version of vsp (default)\n"
 				"  -replacematerials : Substitute materials according to materialsub.txt in content\\maps\n"
 				// dimhotepus: Not supported anymore.
-				// "  -FullMinidumps  : Write large minidumps on crash.\n"
+				"  -FullMinidumps  : Ignored (kept for compatibility).\n"
 				);
 			}
 
