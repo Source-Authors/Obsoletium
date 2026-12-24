@@ -204,7 +204,13 @@ static void ParseDetailGroup( int detailId, KeyValues* pGroupKeyValues )
 
 					// shape angle
 					// for the tri shape, this is the angle each side is fanned out
-					model.m_ShapeAngle = size_cast<decltype(model.m_ShapeAngle)>( pIter->GetInt( "shape_angle", 0 ) );
+					// dimhotepus: size_cast hits DebuggerBreak (crash) on out of range values, error out instead.
+					const int shapeAngle = pIter->GetInt( "shape_angle", 0 );
+					if ( shapeAngle < 0 || shapeAngle > 255 )
+					{
+						Error( "shape_angle %d is out of [0, 255] range.\n", shapeAngle );
+					}
+					model.m_ShapeAngle = static_cast<unsigned char>( shapeAngle );
 
 					// shape size
 					// for the tri shape, this is the distance from the origin to the center of a side
