@@ -4519,7 +4519,8 @@ void CMaterialSystem::Unlock( MaterialLock_t hMaterialLock )
 		const double flEndTime = Plat_FloatTime();
 		const double flResult = ( flEndTime - flStartTime ) * 1000.0;
 
-		if ( do_report || flResult > mat_queue_report.GetFloat() )
+		// dimhotepus: Same filter as Lock: -1 reports all, a positive number stalls >= it.
+		if ( do_report == -1 || flResult > mat_queue_report.GetFloat() )
 		{
 			Color red(  200,  20,  20, 255 );
 			ConColorMsg( red, "*CMaterialSystem::Unlock: %0.2fms\n", flResult );
