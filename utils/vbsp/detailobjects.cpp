@@ -665,7 +665,8 @@ static void EmitDetailObjectsOnFace( dface_t* pFace, DetailObject_t& detail )
 		float area = 0.5f * normalLength;
 
 		// Compute the number of samples to take
-		int numSamples = area * detail.m_Density * 0.000001f;
+		// dimhotepus: Keep double math as Valve for identical detail placement.
+		int numSamples = static_cast< int >( area * detail.m_Density * 0.000001 );
 
 		// Now take a sample, and randomly place an object there
 		for (int i = 0; i < numSamples; ++i )

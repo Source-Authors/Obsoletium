@@ -507,8 +507,9 @@ void DetailObjects::EmitDetailObjectsOnFace( CMapFace *pMapFace, DetailObject_t&
 		float	area = 0.5f * normalLength;
 
 		// Calculate the detail prop density based on the expected density and the tesselated triangle area
-		int numSamples = size_cast<int>( clamp( area * detail.m_Density * 0.000001f, 0.0f, MAX_DETAIL_SPRITES_PER_FACE * 1.f ) );
-		
+		// dimhotepus: Keep double math as Valve (and vbsp) for identical detail placement.
+		int numSamples = static_cast<int>( clamp( area * detail.m_Density * 0.000001, 0.0, MAX_DETAIL_SPRITES_PER_FACE * 1.0 ) );
+
 		// For each possible sample, attempt to randomly place a detail object there
 		for (int j = 0; j < numSamples; ++j )
 		{
@@ -589,7 +590,8 @@ void DetailObjects::EmitDetailObjectsOnDisplacementFace( CMapFace *pMapFace,
 	float area = ComputeDisplacementFaceArea( pMapFace );
 
 	// Compute the number of samples to take
-	int numSamples = size_cast<int>( area * detail.m_Density * 0.000001f );
+	// dimhotepus: Keep double math as Valve (and vbsp) for identical detail placement.
+	int numSamples = static_cast<int>( area * detail.m_Density * 0.000001 );
 
 	EditDispHandle_t	editdisphandle = pMapFace->GetDisp();
 	CMapDisp			*pMapDisp = EditDispMgr()->GetDisp(editdisphandle);
