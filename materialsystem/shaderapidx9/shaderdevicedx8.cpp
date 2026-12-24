@@ -1405,6 +1405,78 @@ size_t CShaderDeviceMgrDx8::GetVidMemBytes( unsigned nAdapter ) const
 }
 
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Device type InvokeCreateDevice creates the device with.
+//-----------------------------------------------------------------------------
+static D3DDEVTYPE GetDeviceTypeToCreate()
+{
+#if !defined(NVPERFHUD)
+	D3DDEVTYPE devType{DX8_DEVTYPE};
+#else
+	D3DDEVTYPE devType{D3DDEVTYPE_REF};
+#endif
+
+#if defined(ENABLE_NULLREF_DEVICE_SUPPORT)
+	devType = CommandLine()->HasParm("-nulldevice") ? D3DDEVTYPE_NULLREF : devType;
+#endif
+
+	return devType;
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Describes the renderer
+//-----------------------------------------------------------------------------
+void CShaderDeviceMgrDx8::GetRendererInfo( RendererInfo_t &info ) const
+{
+	info = RendererInfo_t{};
+
+	const bool hasDevice{ g_pShaderDeviceDx8 && g_pShaderDeviceDx8->IsUsingGraphics() };
+
+#if defined( DX_TO_GL_ABSTRACTION )
+	info.m_eApi = RendererApi::OpenGL;
+
+	// Version is parsed from GL_VERSION when the GL context is created.
+	if ( hasDevice && gGL && gGL->m_nOpenGLVersionMajor > 0 )
+	{
+		info.m_nMajorVersion = static_cast<unsigned char>( gGL->m_nOpenGLVersionMajor );
+		info.m_nMinorVersion = static_cast<unsigned char>( max( gGL->m_nOpenGLVersionMinor, 0 ) );
+
+		V_sprintf_safe( info.m_szName, "OpenGL %d.%d",
+			gGL->m_nOpenGLVersionMajor, max( gGL->m_nOpenGLVersionMinor, 0 ) );
+	}
+	else
+	{
+		V_strcpy_safe( info.m_szName, "OpenGL" );
+	}
+#else
+	// Connect always creates IDirect3D9Ex.
+	info.m_eApi = RendererApi::Direct3D9Ex;
+	info.m_nMajorVersion = 9;
+	info.m_nMinorVersion = 0;
+	V_strcpy_safe( info.m_szName, "Direct3D 9Ex" );
+
+	if ( hasDevice )
+	{
+		// Only non-hardware devices are worth mentioning.
+		switch ( GetDeviceTypeToCreate() )
+		{
+			case D3DDEVTYPE_REF:
+				V_strcpy_safe( info.m_szDetail, "REF" );
+				break;
+			case D3DDEVTYPE_NULLREF:
+				V_strcpy_safe( info.m_szDetail, "NULLREF" );
+				break;
+			case D3DDEVTYPE_SW:
+				V_strcpy_safe( info.m_szDetail, "SW" );
+				break;
+			default:
+				break;
+		}
+	}
+#endif
+}
+
 
 //-----------------------------------------------------------------------------
 //
@@ -2101,17 +2173,12 @@ void CShaderDeviceDx8::DetectQuerySupport( IDirect3DDevice9 *pD3DDevice )
 //-----------------------------------------------------------------------------
 s1::win::com::com_ptr<IDirect3DDevice9Ex> CShaderDeviceDx8::InvokeCreateDevice( void* hWnd, unsigned nAdapter, DWORD deviceCreationFlags )
 {
-#if !defined(NVPERFHUD)
-	D3DDEVTYPE devType{DX8_DEVTYPE};
-#else 
-	D3DDEVTYPE devType{D3DDEVTYPE_REF};
+	// dimhotepus: Shared with CShaderDeviceMgrDx8::GetRendererInfo.
+	const D3DDEVTYPE devType{GetDeviceTypeToCreate()};
 
+#if defined(NVPERFHUD)
 	nAdapter = D3D()->GetAdapterCount()-1;
 	deviceCreationFlags = D3DCREATE_FPU_PRESERVE | D3DCREATE_HARDWARE_VERTEXPROCESSING;
-#endif
-
-#if defined(ENABLE_NULLREF_DEVICE_SUPPORT)
-	devType = CommandLine()->HasParm("-nulldevice") ? D3DDEVTYPE_NULLREF : devType;
 #endif
 
 	// Create the device with multi-threaded safeguards if we're using mat_queue_mode 2.

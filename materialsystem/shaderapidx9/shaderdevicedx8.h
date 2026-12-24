@@ -85,6 +85,9 @@ public:
 	// Returns the amount of video memory in bytes for a particular adapter
 	size_t GetVidMemBytes( unsigned nAdapter ) const override;
 
+	// dimhotepus: Describes the renderer.
+	void GetRendererInfo( RendererInfo_t &info ) const override;
+
 	FORCEINLINE IDirect3D9Ex *D3D() const
 	{ 
 		return m_pD3D;

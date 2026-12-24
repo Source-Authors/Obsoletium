@@ -50,6 +50,9 @@ class CShaderDeviceMgrDx11 final : public CShaderDeviceMgrBase {
   CreateInterfaceFn SetMode(void *hwnd, unsigned adapter_no,
                             const ShaderDeviceInfo_t &mode);
 
+  // Describes the renderer.
+  void GetRendererInfo(RendererInfo_t &info) const override;
+
  private:
   // Initialize adapter information
   bool InitGpuInfo();
@@ -109,6 +112,10 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   unsigned GetCurrentAdapter() const override;
   // Window the swap chain presents to, nullptr before the device exists.
   [[nodiscard]] void *GetDeviceWindow() const { return m_hWnd; }
+  // Feature level of the device, meaningful only when IsUsingGraphics().
+  [[nodiscard]] D3D_FEATURE_LEVEL GetFeatureLevel() const {
+    return m_d3d_feature_level;
+  }
   ImageFormat GetBackBufferFormat() const override;
   void GetBackBufferDimensions(int &width, int &height) const override;
   void SpewDriverInfo() const override;

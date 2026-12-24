@@ -2170,6 +2170,9 @@ bool CVideoMode_MaterialSystem::SetMode( int nWidth, int nHeight, bool bWindowed
 
         m_bSetModeOnce = true;
 
+        // dimhotepus: Device exists now, report the real renderer.
+        game->UpdateRendererInfo();
+
         return true;
     }
 
@@ -2210,6 +2213,9 @@ void CVideoMode_MaterialSystem::AdjustForModeChange( void )
     
     // Re-init the HUD
     ClientDLL_HudVidInit();
+
+    // dimhotepus: Device may be recreated (other adapter), refresh the renderer.
+    game->UpdateRendererInfo();
 }
 
 

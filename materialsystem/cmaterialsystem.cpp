@@ -813,6 +813,20 @@ const char *CMaterialSystem::GetDisplayDeviceName() const
 
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Describes the renderer of the shader API in use
+//-----------------------------------------------------------------------------
+void CMaterialSystem::GetRendererInfo( RendererInfo_t &info ) const
+{
+	info = RendererInfo_t{};
+
+	if ( g_pShaderDeviceMgr )
+	{
+		g_pShaderDeviceMgr->GetRendererInfo( info );
+	}
+}
+
+
+//-----------------------------------------------------------------------------
 // 
 //-----------------------------------------------------------------------------
 void CMaterialSystem::SetThreadMode( MaterialThreadMode_t nextThreadMode, int nServiceThread ) 

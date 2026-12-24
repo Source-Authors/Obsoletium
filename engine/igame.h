@@ -53,6 +53,10 @@ public:
 	virtual bool	IsActiveApp( void ) = 0;
 
 	virtual void	DispatchAllStoredGameMessages() = 0;
+
+	// dimhotepus: Reports the renderer (graphics API) in the window caption and
+	// the console.  Call after the mode is set or changed.
+	virtual void	UpdateRendererInfo() = 0;
 };
 
 extern IGame *game;

@@ -1014,7 +1014,15 @@ public:
 
 		// get current hardware dx support level
 		char dxVer[64];
-		SetControlString("dxlabel", GetNameForDXLevel( mat_dxlevel.GetInt(), dxVer ));
+		// dimhotepus: Show the real renderer (Direct3D 9Ex, Direct3D 11.4 (FL 12_1), etc.),
+		// the DX level name only when the shader API does not report it.
+		RendererInfo_t rendererInfo;
+		materials->GetRendererInfo( rendererInfo );
+
+		char renderer[128];
+		FormatRendererInfo( rendererInfo, renderer );
+
+		SetControlString( "dxlabel", renderer[0] ? renderer : GetNameForDXLevel( mat_dxlevel.GetInt(), dxVer ) );
 
 		// dimhotepus: Detect installed runtimes.
 		const char* dxRuntime;

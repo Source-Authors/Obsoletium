@@ -2392,6 +2392,13 @@ void CL_SetSteamCrashComment()
 	int nDxLevel = g_pMaterialSystemHardwareConfig->GetDXSupportLevel();
 	const char *dxlevel = COM_DXLevelToString( nDxLevel ) ;
 
+	// dimhotepus: Real renderer (Direct3D 9Ex, Direct3D 11.4 (FL 12_1), etc.).
+	RendererInfo_t rendererInfo;
+	materials->GetRendererInfo( rendererInfo );
+
+	char renderer[128];
+	FormatRendererInfo( rendererInfo, renderer );
+
 	// Make a string out of the high part and low parts of driver version
 	char szDXDriverVersion[ 64 ];
 	V_sprintf_safe( szDXDriverVersion, "%u.%u.%u.%u", 
@@ -2400,7 +2407,7 @@ void CL_SetSteamCrashComment()
 		( info.m_nDriverVersionLow>>16 ), 
 		( info.m_nDriverVersionLow & 0xffffU ) );
 
-	V_sprintf_safe( driverinfo, "Driver Name:  %s\nDriver Version: %s\nVendorId / DeviceId:  0x%x / 0x%x\nSubSystem / Rev:  0x%x / 0x%x\nDXLevel:  %s [%d]\nVid:  %i x %i",
+	V_sprintf_safe( driverinfo, "Driver Name:  %s\nDriver Version: %s\nVendorId / DeviceId:  0x%x / 0x%x\nSubSystem / Rev:  0x%x / 0x%x\nDXLevel:  %s [%d]\nRenderer:  %s\nVid:  %i x %i",
 		info.m_pDriverName,
 		szDXDriverVersion,
 		info.m_VendorID,
@@ -2408,6 +2415,7 @@ void CL_SetSteamCrashComment()
 		info.m_SubSysID,
 		info.m_Revision,
 		dxlevel ? dxlevel : "Unk", nDxLevel, 
+		renderer[0] ? renderer : "Unk",
 		videomode->GetModeWidth(), videomode->GetModeHeight() );
 
 	ConVarRef mat_picmip( "mat_picmip" );

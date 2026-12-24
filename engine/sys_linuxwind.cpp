@@ -54,6 +54,8 @@ public:
 	bool			IsActiveApp();
 	virtual void		DispatchAllStoredGameMessages();
 	virtual void		PlayStartupVideos() {}
+	// dimhotepus: Dedicated server has no window and no renderer.
+	virtual void		UpdateRendererInfo() {}
 	virtual void		GetDesktopInfo( int &width, int &height, int &refreshRate );
 private:
 	void			SetActiveApp( bool fActive );

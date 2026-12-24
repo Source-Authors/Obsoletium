@@ -30,6 +30,7 @@
 #include "materialsystem/deformations.h"
 #include "materialsystem/imaterialsystemhardwareconfig.h"
 #include "materialsystem/IColorCorrection.h"
+#include "materialsystem/renderer_info.h"
 
 
 //-----------------------------------------------------------------------------
@@ -70,7 +71,8 @@ typedef uint64 VertexFormat_t;
 // V081 - 10/25/2016 - Added new Suspend/Resume texture streaming interfaces. Might also have added more calls here due
 //                     to the streaming work that didn't get bumped, but we're not guarding versions on the TF branch
 //                     very judiciously since we need to audit them when merging to SDK branch either way.
-constexpr inline char MATERIAL_SYSTEM_INTERFACE_VERSION[]{"VMaterialSystem081"};
+// V082 - dimhotepus: Added GetRendererInfo.
+constexpr inline char MATERIAL_SYSTEM_INTERFACE_VERSION[]{"VMaterialSystem082"};
 
 #ifdef POSIX
 #define ABSOLUTE_MINIMUM_DXLEVEL 90
@@ -1095,6 +1097,11 @@ public:
 	virtual bool				VerifyTextureCompositorTemplates( ) = 0;
 
 	virtual bool				HasShaderAPI() const = 0;
+
+	// dimhotepus: Describes the renderer of the shader API in use.  The name is
+	// valid once the shader API is loaded, the detail once the mode is set.
+	// RendererApi::Unknown when there is no shader API.
+	virtual void				GetRendererInfo( RendererInfo_t &info ) const = 0;
 };
 
 

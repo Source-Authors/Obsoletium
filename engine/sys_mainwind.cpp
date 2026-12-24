@@ -49,6 +49,7 @@
 #include "cl_main.h"
 #include "host.h"
 #include "quakedef.h"
+#include "tier0/annotations.h"
 #include "tier0/vcrmode.h"
 #include "tier0/icommandline.h"
 #include "ivideomode.h"
@@ -251,7 +252,15 @@ public:
 	// Dispatch all the queued up messages.
 	void	DispatchAllStoredGameMessages() override;
 
+	// dimhotepus: Reports the renderer in the window caption and the console.
+	void	UpdateRendererInfo() override;
+
 private:
+	// dimhotepus: "Game - Renderer - 64 bit (arch) - suffix".
+	static void		BuildWindowCaption( OUT_Z_ARRAY char (&caption)[256], const char *renderer );
+	// dimhotepus: Current renderer description, empty when unknown.
+	static void		GetRendererDescription( OUT_Z_ARRAY char (&renderer)[128] );
+
 	void			AppActivate( bool fActive );
 	void			PlayVideoAndWait( const char *filename, bool bNeedHealthWarning = false); // plays a video file and waits till it's done to return. Can be interrupted by user.
 	
@@ -262,6 +271,10 @@ private:
 	static const wchar_t CLASSNAME[];
 
 	bool			m_bExternallySuppliedWindow;
+
+	// dimhotepus: Renderer shown in the window caption and the last one logged.
+	char			m_szCaptionRenderer[128]{};
+	char			m_szLoggedRenderer[128]{};
 
 #if defined( WIN32 )
 	HWND			m_hWindow;
@@ -1110,10 +1123,26 @@ static LRESULT WINAPI HLEngineWindowProc( HWND hWnd, UINT uMsg, WPARAM  wParam, 
 
 #endif
 
-bool CGame::CreateGameWindow()
+//-----------------------------------------------------------------------------
+// dimhotepus: Current renderer description, empty when unknown
+//-----------------------------------------------------------------------------
+void CGame::GetRendererDescription( OUT_Z_ARRAY char ( &renderer )[128] )
 {
-	// get the window name
-	char utf8_window_name[256];
+	RendererInfo_t info;
+	if ( materials )
+	{
+		materials->GetRendererInfo( info );
+	}
+
+	FormatRendererInfo( info, renderer );
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Builds the game window caption
+//-----------------------------------------------------------------------------
+void CGame::BuildWindowCaption( OUT_Z_ARRAY char ( &utf8_window_name )[256], const char *renderer )
+{
 	utf8_window_name[0] = '\0';
 
 	if ( KeyValuesAD modinfo("ModInfo");
@@ -1128,14 +1157,12 @@ bool CGame::CreateGameWindow()
 		V_strcpy_safe( utf8_window_name, "N/A" );
 	}
 
-	if ( IsOpenGL() )
+	// dimhotepus: Real renderer (Direct3D 9Ex, Direct3D 11.4 (FL 12_1), etc.)
+	// reported by the shader API instead of the hardcoded one.
+	if ( !Q_isempty( renderer ) )
 	{
-		V_strcat_safe( utf8_window_name, " - OpenGL" );
-	}
-	else
-	{
-		// dimhotepus: Match steam_legacy branch behavior.
-		V_strcat_safe( utf8_window_name, " - Direct3D 9Ex" );
+		V_strcat_safe( utf8_window_name, " - " );
+		V_strcat_safe( utf8_window_name, renderer );
 	}
 
 #if PIX_ENABLE || defined( PIX_INSTRUMENTATION )
@@ -1163,6 +1190,77 @@ bool CGame::CreateGameWindow()
 		V_strcat_safe( utf8_window_name, " - " );
 		V_strcat_safe( utf8_window_name, p );
 	}
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Reports the renderer in the window caption and the console.
+// Call after the mode is set: the device details are known only then.
+//-----------------------------------------------------------------------------
+void CGame::UpdateRendererInfo()
+{
+	char renderer[128];
+	GetRendererDescription( renderer );
+
+	if ( Q_isempty( renderer ) )
+		return;
+
+	if ( V_strcmp( renderer, m_szLoggedRenderer ) != 0 )
+	{
+		V_strcpy_safe( m_szLoggedRenderer, renderer );
+
+		MaterialAdapterInfo_t adapter;
+		materials->GetDisplayAdapterInfo( materials->GetCurrentAdapter(), adapter );
+
+		ConMsg( "Renderer: %s on %s.\n", renderer, adapter.m_pDriverName );
+	}
+
+	// Hammer owns the window in edit mode.
+	if ( m_bExternallySuppliedWindow || V_strcmp( renderer, m_szCaptionRenderer ) == 0 )
+		return;
+
+	char utf8_window_name[256];
+	BuildWindowCaption( utf8_window_name, renderer );
+
+#if defined( USE_SDL )
+	if ( m_pSDLWindow )
+	{
+		if ( SDL_SetWindowTitle( m_pSDLWindow, utf8_window_name ) )
+		{
+			V_strcpy_safe( m_szCaptionRenderer, renderer );
+		}
+		else
+		{
+			Warning( "Unable to set game window caption '%s': %s.\n", utf8_window_name, SDL_GetError() );
+		}
+	}
+#elif defined( WIN32 ) && !defined( SWDS )
+	if ( m_hWindow )
+	{
+		wchar_t utf16_window_name[512];
+		V_strtowcs( utf8_window_name, std::size(utf8_window_name), utf16_window_name );
+
+		if ( SetWindowTextW( m_hWindow, utf16_window_name ) )
+		{
+			V_strcpy_safe( m_szCaptionRenderer, renderer );
+		}
+		else
+		{
+			auto error = std::system_category().message(::GetLastError());
+			Warning( "Unable to set game window caption '%s': %s.\n", utf8_window_name, error.c_str() );
+		}
+	}
+#endif
+}
+
+
+bool CGame::CreateGameWindow()
+{
+	// get the window name
+	GetRendererDescription( m_szCaptionRenderer );
+
+	char utf8_window_name[256];
+	BuildWindowCaption( utf8_window_name, m_szCaptionRenderer );
 
 #if defined( WIN32 ) && !defined( USE_SDL )
 #ifndef SWDS

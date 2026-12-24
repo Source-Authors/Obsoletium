@@ -580,6 +580,24 @@ size_t CShaderDeviceMgrDx11::GetVidMemBytes(unsigned adapter_no) const {
   return SUCCEEDED(hr) ? desc.DedicatedVideoMemory : 0;
 }
 
+void CShaderDeviceMgrDx11::GetRendererInfo(RendererInfo_t &info) const {
+  info = RendererInfo_t{};
+
+  // The device is always ID3D11Device5 (Direct3D 11.4 runtime).
+  info.m_eApi = RendererApi::Direct3D11;
+  info.m_nMajorVersion = 11;
+  info.m_nMinorVersion = 4;
+  V_strcpy_safe(info.m_szName, "Direct3D 11.4");
+
+  if (g_pShaderDeviceDx11 && g_pShaderDeviceDx11->IsUsingGraphics()) {
+    // D3D_FEATURE_LEVEL_12_1 is 0xc100: major in bits 12-15, minor in 8-11.
+    const auto feature_level =
+        static_cast<unsigned>(g_pShaderDeviceDx11->GetFeatureLevel());
+    V_sprintf_safe(info.m_szDetail, "FL %u_%u", (feature_level >> 12) & 0xfU,
+                   (feature_level >> 8) & 0xfU);
+  }
+}
+
 // Returns the appropriate adapter output to use
 s1::win::com::com_ptr<IDXGIOutput6> CShaderDeviceMgrDx11::GetAdapterOutput(
     unsigned adapter_no) const {
@@ -944,6 +962,23 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
 // https://walbourn.github.io/dxgi-debug-device/
 #ifndef NDEBUG
   if (device_flags & D3D11_CREATE_DEVICE_DEBUG) {
+    // Expected D3D11 messages, hidden in both the D3D11 and the DXGI info
+    // queues: D3D11 messages reach the debugger output through the DXGI one
+    // too (producer DXGI_DEBUG_D3D11).
+    D3D11_MESSAGE_ID hide_ids[] = {
+        D3D11_MESSAGE_ID_SETPRIVATEDATA_CHANGINGPARAMS,
+        // dimhotepus: Valid D3D9 style use: the occlusion query manager
+        // re-issues queries whose results it no longer needs without
+        // reading them (ResetOcclusionQueryObject, e.g. pixel visibility
+        // tests of sprites / lens flares after a view change).
+        D3D11_MESSAGE_ID_QUERY_BEGIN_ABANDONING_PREVIOUS_RESULTS,
+        // dimhotepus: Depth-only passes (flashlight / shadow depth maps)
+        // render with the NULL format color target, which has no D3D11
+        // render target view: pixel shaders still run for clip() (alpha
+        // tested shadows), their color is discarded like on D3D9.
+        // D3D11_MESSAGE_ID_DEVICE_DRAW_RENDERTARGETVIEW_NOT_SET,
+    };
+
     s1::win::com::com_ptr<IDXGIInfoQueue> dxgi_info_queue;
     if (SUCCEEDED(DXGIGetDebugInterface1(0, IID_PPV_ARGS(&dxgi_info_queue)))) {
       hr = dxgi_info_queue->SetBreakOnSeverity(
@@ -951,6 +986,23 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
       Assert(SUCCEEDED(hr));
       hr = dxgi_info_queue->SetBreakOnSeverity(
           DXGI_DEBUG_ALL, DXGI_INFO_QUEUE_MESSAGE_SEVERITY_CORRUPTION, true);
+      Assert(SUCCEEDED(hr));
+
+      // DXGI_DEBUG_D3D11 (d3d11sdklayers.h), local: not in every dxguid.lib.
+      constexpr GUID kDxgiDebugD3D11{
+          0x4b99317b, 0xac39, 0x4aa6,
+          {0xbb, 0x0b, 0xba, 0xa0, 0x47, 0x84, 0x79, 0x8f}};
+
+      DXGI_INFO_QUEUE_MESSAGE_ID dxgi_hide_ids[std::size(hide_ids)];
+      for (size_t i = 0; i < std::size(hide_ids); ++i) {
+        dxgi_hide_ids[i] = static_cast<DXGI_INFO_QUEUE_MESSAGE_ID>(hide_ids[i]);
+      }
+
+      DXGI_INFO_QUEUE_FILTER dxgi_filter = {};
+      dxgi_filter.DenyList.NumIDs = static_cast<UINT>(std::size(dxgi_hide_ids));
+      dxgi_filter.DenyList.pIDList = dxgi_hide_ids;
+
+      hr = dxgi_info_queue->AddStorageFilterEntries(kDxgiDebugD3D11, &dxgi_filter);
       Assert(SUCCEEDED(hr));
     }
 
@@ -969,15 +1021,6 @@ bool CShaderDeviceDx11::InitDevice(void *hwnd, unsigned adapter_no,
           D3D11_MESSAGE_SEVERITY_WARNING,
           CommandLine()->HasParm("-dx11_break_on_warnings"));
       Assert(SUCCEEDED(hr));
-
-      D3D11_MESSAGE_ID hide_ids[] = {
-          D3D11_MESSAGE_ID_SETPRIVATEDATA_CHANGINGPARAMS,
-          // dimhotepus: Valid D3D9 style use: the occlusion query manager
-          // re-issues queries whose results it no longer needs without
-          // reading them (ResetOcclusionQueryObject, e.g. pixel visibility
-          // tests of sprites / lens flares after a view change).
-          D3D11_MESSAGE_ID_QUERY_BEGIN_ABANDONING_PREVIOUS_RESULTS,
-      };
 
       D3D11_INFO_QUEUE_FILTER filter = {};
       filter.DenyList.NumIDs = std::size(hide_ids);

@@ -19,6 +19,7 @@
 #include "tier1/utlbuffer.h"
 #include "materialsystem/imaterial.h"
 #include "shaderapi/ishaderdynamic.h"
+#include "materialsystem/renderer_info.h"
 
 
 //-----------------------------------------------------------------------------
@@ -152,7 +153,8 @@ typedef void (*ShaderModeChangeCallbackFunc_t)( void );
 //-----------------------------------------------------------------------------
 // Methods related to discovering and selecting devices
 //-----------------------------------------------------------------------------
-#define SHADER_DEVICE_MGR_INTERFACE_VERSION		"ShaderDeviceMgr001"
+// dimhotepus: 002 adds GetRendererInfo.
+#define SHADER_DEVICE_MGR_INTERFACE_VERSION		"ShaderDeviceMgr002"
 abstract_class IShaderDeviceMgr : public IAppSystem
 {
 public:
@@ -186,6 +188,10 @@ public:
 	// Installs a callback to get called 
 	virtual void AddModeChangeCallback( ShaderModeChangeCallbackFunc_t func ) = 0;
 	virtual void RemoveModeChangeCallback( ShaderModeChangeCallbackFunc_t func ) = 0;
+
+	// dimhotepus: Describes the renderer.  The name is valid once the shader API
+	// is connected, the detail once a device is created by SetMode.
+	virtual void GetRendererInfo( RendererInfo_t &info ) const = 0;
 };
 
 

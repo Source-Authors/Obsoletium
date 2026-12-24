@@ -1800,6 +1800,12 @@ public:
 		return "";
 	}
 
+	// dimhotepus: No renderer.
+	void GetRendererInfo( RendererInfo_t &info ) const override
+	{
+		info = RendererInfo_t{};
+	}
+
 	// Creates/destroys morph data associated w/ a particular material
 	IMorph *CreateMorph( MorphFormat_t, const char *pDebugName )
 	{

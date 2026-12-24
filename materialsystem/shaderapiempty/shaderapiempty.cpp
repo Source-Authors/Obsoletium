@@ -368,6 +368,8 @@ public:
 	virtual CreateInterfaceFn SetMode( void *hWnd, unsigned nAdapter, const ShaderDeviceInfo_t& mode );
 	virtual void AddModeChangeCallback( ShaderModeChangeCallbackFunc_t func ) {}
 	virtual void RemoveModeChangeCallback( ShaderModeChangeCallbackFunc_t func ) {}
+	// dimhotepus: No renderer.
+	virtual void GetRendererInfo( RendererInfo_t &info ) const { info = RendererInfo_t{}; }
 };
 
 static CShaderDeviceMgrEmpty s_ShaderDeviceMgrEmpty;
