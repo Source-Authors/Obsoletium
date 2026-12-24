@@ -2958,7 +2958,7 @@ void PrintUsage( int argc, char **argv )
 		"  -noextra                : Disable supersampling.\n"
 		"  -debugextra             : Places debugging data in lightmaps to visualize\n"
 		"                            supersampling.\n"
-		"  -extrapasses #          : How many extra passes supersampling passes to do (default 6), differences above this value are minimal.\n"
+		"  -extrapasses #          : Max passes to spread supersampling around light gradients (default 6, Valve used 4).\n"
 		"  -smooth #               : Set the threshold for smoothing groups, in degrees\n"
 		"                            (default 45).\n"
 		"  -dlightmap              : Force direct lighting into different lightmap than\n"
