@@ -725,7 +725,9 @@ protected:
 	ShaderAPITextureHandle_t m_hTexture;
 
 	// Refcount
-	int m_nRefCount;
+	// dimhotepus: Interlocked like CTexture: references are taken and dropped on
+	// the main and the render thread (queued calls).
+	CInterlockedInt m_nRefCount;
 
 public:
 	virtual void DeleteIfUnreferenced();
@@ -756,7 +758,7 @@ CReferenceToHandleTexture::~CReferenceToHandleTexture()
 #ifndef NDEBUG
 	if ( m_nRefCount != 0 )
 	{
-		Warning( "Reference Count(%d) != 0 in ~CReferenceToHandleTexture for texture \"%s\"\n", m_nRefCount, m_Name.String() );
+		Warning( "Reference Count(%d) != 0 in ~CReferenceToHandleTexture for texture \"%s\"\n", (int)m_nRefCount, m_Name.String() );
 	}
 	if ( m_pDebugName )
 	{
