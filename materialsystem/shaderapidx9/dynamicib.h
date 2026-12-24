@@ -533,6 +533,14 @@ inline unsigned short* CIndexBuffer::Lock( bool bReadOnly, int numIndices, int& 
 	{
 		AUTO_LOCK( m_ShadowMutex );
 
+		// dimhotepus: Like static vertex buffers, always lock the beginning when no
+		// start is given (LockMesh): the append position ran past the end when a
+		// static mesh was locked again (rebuilt), CMeshDX8::Lock then called
+		// Error().  Unlock adds the written count, as before.
+		if ( startPosition < 0 )
+		{
+			m_Position = 0;
+		}
 		const int position = ( startPosition >= 0 ) ? startPosition : m_Position;
 		if ( position < 0 || position + numIndices > m_IndexCount )
 		{
