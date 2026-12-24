@@ -447,16 +447,21 @@ bool AnimationController::ParseScriptFile(char *pMem, intp length)
 				}
 
 				// fix up scale
+				// dimhotepus: Scale only when proportional, else keep fractional
+				// targets as is (QuickPropScale works on ints and truncates).
+				if ( IsProportional() )
+				{
 				if (cmdAnimate.variable == m_sSize)
 				{
-					cmdAnimate.target.a = QuickPropScale( cmdAnimate.target.a );
-					cmdAnimate.target.b = QuickPropScale( cmdAnimate.target.b );
+						cmdAnimate.target.a = static_cast<float>( QuickPropScale( static_cast<int>( cmdAnimate.target.a ) ) );
+						cmdAnimate.target.b = static_cast<float>( QuickPropScale( static_cast<int>( cmdAnimate.target.b ) ) );
 				}
 				else if (cmdAnimate.variable == m_sWide ||
 					     cmdAnimate.variable == m_sTall )
 				{
 					// Wide and tall both use.a
-					cmdAnimate.target.a = QuickPropScale( cmdAnimate.target.a );
+						cmdAnimate.target.a = static_cast<float>( QuickPropScale( static_cast<int>( cmdAnimate.target.a ) ) );
+					}
 				}
 				
 				// interpolation function
