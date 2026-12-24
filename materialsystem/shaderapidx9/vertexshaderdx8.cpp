@@ -283,15 +283,113 @@ static void UnregisterPS( const s1::win::com::com_ptr<IDirect3DPixelShader9> &pS
 }
 
 //-----------------------------------------------------------------------------
+// dimhotepus: D3D9 shader bytecode tokens, to check bytecode the way D3D9 walks
+// it before D3D9 gets it.
+//-----------------------------------------------------------------------------
+constexpr intp kShaderTokenSize = static_cast<intp>( sizeof( DWORD ) );
+// D3DSIO_END with no other bits set
+constexpr DWORD kShaderEndToken = 0x0000FFFF;
+// D3DSI_COMMENTSIZE_MASK / _SHIFT, togl doesn't define them
+constexpr DWORD kShaderCommentSizeMask = 0x7FFF0000;
+constexpr DWORD kShaderCommentSizeShift = 16;
+// shader model 2+ instructions carry their length in D3DSI_INSTLENGTH_MASK
+constexpr DWORD kShaderInstLengthMajorVersion = 2;
+
+static_assert( sizeof( DWORD ) == 4, "Shader tokens are 32-bit." );
+static_assert( static_cast<DWORD>( D3DSIO_END ) == kShaderEndToken, "D3DSIO_END token changed." );
+static_assert( static_cast<DWORD>( D3DSIO_COMMENT ) == 0xFFFE, "D3DSIO_COMMENT opcode changed." );
+static_assert( ( kShaderCommentSizeMask >> kShaderCommentSizeShift ) == 0x7FFF, "Comment size is 15 bits." );
+static_assert( ( static_cast<DWORD>( D3DSI_INSTLENGTH_MASK ) >> D3DSI_INSTLENGTH_SHIFT ) == 0xF, "Instruction length is 4 bits." );
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Tokens which follow this one before the next instruction: the
+// comment length, or for shader model 2+ the instruction length. D3D9 walks the
+// bytecode the same way. Shared by the bytecode check and the ATI patch, so both
+// walk in step.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static constexpr DWORD ShaderTokenSkipCount( DWORD token )
+{
+	return ( token & D3DSI_OPCODE_MASK ) == static_cast<DWORD>( D3DSIO_COMMENT )
+		? ( token & kShaderCommentSizeMask ) >> kShaderCommentSizeShift
+		: ( token & D3DSI_INSTLENGTH_MASK ) >> D3DSI_INSTLENGTH_SHIFT;
+}
+
+static_assert( ShaderTokenSkipCount( 0x0002FFFE ) == 2, "comment with 2 tokens" );
+static_assert( ShaderTokenSkipCount( 0x0200001F ) == 2, "dcl with 2 parameter tokens" );
+static_assert( ShaderTokenSkipCount( kShaderEndToken ) == 0, "D3DSIO_END has no parameters" );
+
+//-----------------------------------------------------------------------------
+// dimhotepus: D3D9 CreateVertexShader / CreatePixelShader take no size: they
+// walk the tokens until D3DSIO_END, so bytecode from a corrupt .vcs file which
+// doesn't end with it, or whose instruction lengths skip it, made them read past
+// the buffer.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static bool IsShaderByteCodeComplete( const DWORD *pByteCode, intp numBytes, const char *pShaderName )
+{
+	// version token + D3DSIO_END
+	constexpr intp kMinByteCodeSize = 2 * kShaderTokenSize;
+
+	// bytecode from .vcs files isn't always DWORD aligned
+	const uint8 *const pTokens = reinterpret_cast<const uint8 *>( pByteCode );
+	const auto ReadToken = [pTokens]( intp i )
+	{
+		DWORD token;
+		memcpy( &token, pTokens + i * kShaderTokenSize, sizeof( token ) );
+		return token;
+	};
+
+	if ( numBytes >= kMinByteCodeSize && numBytes % kShaderTokenSize == 0 )
+	{
+		const intp nTokens = numBytes / kShaderTokenSize;
+		if ( ReadToken( nTokens - 1 ) == kShaderEndToken )
+		{
+			const DWORD nMajorVersion = ( ReadToken( 0 ) >> 8 ) & 0xFF;
+			if ( nMajorVersion < kShaderInstLengthMajorVersion )
+			{
+				// shader model 1 has no instruction lengths to walk
+				return true;
+			}
+
+			// walk the tokens like D3D9 does, END must be reached in the buffer
+			intp i = 1;
+			while ( i < nTokens )
+			{
+				const DWORD token = ReadToken( i );
+				if ( token != kShaderEndToken )
+				{
+					i += static_cast<intp>( ShaderTokenSkipCount( token ) ) + 1;
+				}
+				else
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	AssertMsg( false, "Shader '%s' bytecode (%zd bytes) doesn't end with D3DSIO_END or its instructions skip it.\n",
+		pShaderName ? pShaderName : "(unnamed)", numBytes );
+	Warning( "Shader '%s' bytecode (%zd bytes) doesn't end with D3DSIO_END or its instructions skip it, skipped.\n",
+		pShaderName ? pShaderName : "(unnamed)", numBytes );
+	return false;
+}
+
+//-----------------------------------------------------------------------------
 // The lovely low-level dx call to create a vertex shader
 //-----------------------------------------------------------------------------
-static HardwareShader_t CreateD3DVertexShader( const DWORD *pByteCode, intp numBytes, const char *pShaderName, char *debugLabel = NULL )
+[[nodiscard]] static HardwareShader_t CreateD3DVertexShader( const DWORD *pByteCode, intp numBytes, const char *pShaderName, char *debugLabel = NULL )
 {
 	MEM_ALLOC_D3D_CREDIT();
 
 	if ( !pByteCode )
 	{
 		Assert(false);
+		return INVALID_HARDWARE_SHADER;
+	}
+
+	// dimhotepus: D3D9 reads past bytecode which doesn't reach D3DSIO_END.
+	if ( !IsShaderByteCodeComplete( pByteCode, numBytes, pShaderName ) )
+	{
 		return INVALID_HARDWARE_SHADER;
 	}
 
@@ -327,56 +425,62 @@ static HardwareShader_t CreateD3DVertexShader( const DWORD *pByteCode, intp numB
 	return INVALID_HARDWARE_SHADER;
 }
 
-static void PatchPixelShaderForAtiMsaaHack(DWORD *pShader, DWORD dwTexCoordMask) 
-{ 
-	bool bIsSampler, bIsTexCoord; 
-		
+// dimhotepus: nTokens bounds the walk: corrupt instruction lengths walked and
+// patched past the buffer.
+static void PatchPixelShaderForAtiMsaaHack( DWORD *pShader, intp nTokens, DWORD dwTexCoordMask )
+{
+	constexpr DWORD kPs20VersionToken = 0xFFFF0200;
+	// dcl has a declaration token and a destination register token
+	constexpr intp kDclParamTokens = 2;
+	constexpr DWORD kMaxTexCoords = 16;
+	static_assert( ( ( kPs20VersionToken >> 8 ) & 0xFF ) >= kShaderInstLengthMajorVersion, "The walk below needs instruction lengths." );
+	static_assert( kMaxTexCoords <= 32, "Texture coordinates are a DWORD bit mask." );
+
 	// Should be able to patch only ps2.0 
-	if (*pShader != 0xFFFF0200) 
+	if ( pShader[0] != kPs20VersionToken )
 		return; 
-		
-	pShader++; 
-		
-	while (pShader) 
+
+	// dimhotepus: Walks the tokens like IsShaderByteCodeComplete, which checked
+	// that this reaches D3DSIO_END inside the buffer. Only parameter tokens of a
+	// dcl with the standard length are patched, so the walk D3D9 does later is
+	// unchanged (a patched comment length could make it skip D3DSIO_END).
+	intp i = 1;
+	while ( i < nTokens )
 	{ 
-		switch (*pShader & D3DSI_OPCODE_MASK) 
+		const DWORD token = pShader[i];
+		switch ( token & D3DSI_OPCODE_MASK )
 		{ 
-		case D3DSIO_COMMENT: 
-			// Process comment 
-			pShader = pShader + (*pShader >> 16) + 1; 
-			break; 
-				
 		case D3DSIO_END: 
 			// End of shader 
 			return; 
 				
 		case D3DSIO_DCL: 
-			bIsSampler = (*(pShader + 1) & D3DSP_TEXTURETYPE_MASK) != D3DSTT_UNKNOWN; 
-			bIsTexCoord = (((*(pShader + 2) & D3DSP_REGTYPE_MASK) >> D3DSP_REGTYPE_SHIFT) + 
-				((*(pShader + 2) & D3DSP_REGTYPE_MASK2) >> D3DSP_REGTYPE_SHIFT2)) == D3DSPR_TEXTURE; 
-				
-			if (!bIsSampler && bIsTexCoord) 
-			{ 
-				DWORD dwTexCoord = *(pShader + 2) & D3DSP_REGNUM_MASK; 
-				DWORD mask = 0x01; 
-				for (DWORD i = 0; i < 16; i++) 
-				{ 
-					if (((dwTexCoordMask & mask) == mask) && (dwTexCoord == i)) 
-					{ 
-						// If found -- patch and get out 
-//						*(pShader + 2) |= D3DSPDM_PARTIALPRECISION; 
-						*(pShader + 2) |= D3DSPDM_MSAMPCENTROID; 
-						break; 
-					} 
-					mask <<= 1; 
-				} 
-			} 
+			if ( ShaderTokenSkipCount( token ) == static_cast<DWORD>( kDclParamTokens ) && i + kDclParamTokens < nTokens )
+			{
+				const DWORD dclToken = pShader[i + 1];
+				const DWORD dstToken = pShader[i + 2];
+				const bool bIsSampler = ( dclToken & D3DSP_TEXTURETYPE_MASK ) != D3DSTT_UNKNOWN;
+				const bool bIsTexCoord = ( ( ( dstToken & D3DSP_REGTYPE_MASK ) >> D3DSP_REGTYPE_SHIFT ) +
+					( ( dstToken & D3DSP_REGTYPE_MASK2 ) >> D3DSP_REGTYPE_SHIFT2 ) ) == D3DSPR_TEXTURE;
+
+				if ( !bIsSampler && bIsTexCoord )
+				{
+					const DWORD dwTexCoord = dstToken & D3DSP_REGNUM_MASK;
+					// dimhotepus: Bit test instead of a loop over the 16 mask bits.
+					if ( dwTexCoord < kMaxTexCoords && ( dwTexCoordMask & ( 1U << dwTexCoord ) ) )
+					{
+						// If found -- patch
+//						pShader[i + 2] |= D3DSPDM_PARTIALPRECISION;
+						pShader[i + 2] |= D3DSPDM_MSAMPCENTROID;
+					}
+				}
+			}
 			// Intentionally fall through...
 			[[fallthrough]];
 				
 		default: 
-			// Skip instruction 
-			pShader = pShader + ((*pShader & D3DSI_INSTLENGTH_MASK) >> D3DSI_INSTLENGTH_SHIFT) + 1; 
+			// Skip comment or instruction
+			i += static_cast<intp>( ShaderTokenSkipCount( token ) ) + 1;
 		} 
 	}
 } 
@@ -387,11 +491,16 @@ static ConVar mat_disable_ps_patch( "mat_disable_ps_patch", "0", FCVAR_ALLOWED_I
 //-----------------------------------------------------------------------------
 // The lovely low-level dx call to create a pixel shader
 //-----------------------------------------------------------------------------
-static HardwareShader_t CreateD3DPixelShader( DWORD *pByteCode, unsigned int nCentroidMask, intp numBytes, const char* pShaderName, char *debugLabel = NULL )
+[[nodiscard]] static HardwareShader_t CreateD3DPixelShader( DWORD *pByteCode, unsigned int nCentroidMask, intp numBytes, const char* pShaderName, char *debugLabel = NULL )
 {
 	MEM_ALLOC_D3D_CREDIT();
 	
 	if ( !pByteCode )
+		return INVALID_HARDWARE_SHADER;
+
+	// dimhotepus: D3D9 reads past bytecode which doesn't reach D3DSIO_END. Checked
+	// before the ATI patch walks it too.
+	if ( !IsShaderByteCodeComplete( pByteCode, numBytes, pShaderName ) )
 		return INVALID_HARDWARE_SHADER;
 
 	if ( IsPC() && nCentroidMask && 
@@ -400,7 +509,8 @@ static HardwareShader_t CreateD3DPixelShader( DWORD *pByteCode, unsigned int nCe
 	{
 		if ( !mat_disable_ps_patch.GetInt() )
 		{
-			PatchPixelShaderForAtiMsaaHack( pByteCode, nCentroidMask );
+			// dimhotepus: Bounded by the token count.
+			PatchPixelShaderForAtiMsaaHack( pByteCode, numBytes / static_cast<intp>( sizeof( DWORD ) ), nCentroidMask );
 		}
 	}
 
@@ -495,22 +605,32 @@ struct ShaderFileCache_t
 		m_bVertexShader = false;
 	}
 
-	bool IsValid() const
+	[[nodiscard]] bool IsValid() const
 	{
 		return m_Header.m_nVersion != 0;
 	}
 
-	bool IsOldVersion() const
+	[[nodiscard]] bool IsOldVersion() const
 	{
 		return m_Header.m_nVersion < 5;
 	}
 
-	int IsVersion6() const
+	[[nodiscard]] int IsVersion6() const
 	{
 		return ( m_Header.m_nVersion == 6 );
 	}
 
-	intp FindCombo( uint32 nStaticComboID )
+	// dimhotepus: Drops what was read, so the next static combo reads the file
+	// again instead of using a partly read entry.
+	void Invalidate()
+	{
+		V_memset( &m_Header, 0, sizeof( m_Header ) );
+		m_ReferenceCombo.Purge();
+		m_StaticComboRecords.Purge();
+		m_StaticComboDupRecords.Purge();
+	}
+
+	[[nodiscard]] intp FindCombo( uint32 nStaticComboID )
 	{
 		intp nSearchAliases = BinarySearchCombos( nStaticComboID, m_StaticComboDupRecords.Count(), m_StaticComboDupRecords.Base() );
 		if ( nSearchAliases != -1 )
@@ -561,8 +681,10 @@ public:
 	void				SpewVertexAndPixelShaders();
 	void				FlushShaders();
 
-	bool				CreateDynamicCombos_Ver4( void *pContext, uint8 *pComboBuffer );
-	bool				CreateDynamicCombos_Ver5( void *pContext, uint8 *pComboBuffer, char *debugLabel = NULL );
+	// dimhotepus: nComboBufferSize bounds the reads, the combo data was parsed
+	// unbounded.
+	[[nodiscard]] bool	CreateDynamicCombos_Ver4( void *pContext, uint8 *pComboBuffer, intp nComboBufferSize );
+	[[nodiscard]] bool	CreateDynamicCombos_Ver5( void *pContext, uint8 *pComboBuffer, intp nComboBufferSize, char *debugLabel = NULL );
 
 	static void			QueuedLoaderCallback( void *pContext, void *pContext2, const void *pData, int nSize, LoaderError_t loaderError );
 
@@ -679,8 +801,8 @@ private:
 	// Destroy a particular pixel shader
 	void					DestroyPixelShader( PixelShader_t shader );
 
-	bool					LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexShader, char *debugLabel = NULL );
-	FileHandle_t			OpenFileAndLoadHeader( const char *pFileName, ShaderHeader_t *pHeader );
+	[[nodiscard]] bool		LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexShader, char *debugLabel = NULL );
+	[[nodiscard]] FileHandle_t	OpenFileAndLoadHeader( const char *pFileName, ShaderHeader_t *pHeader );
 
 #ifdef DYNAMIC_SHADER_COMPILE
 	bool					LoadAndCreateShaders_Dynamic( ShaderLookup_t &lookup, bool bVertexShader );
@@ -1984,12 +2106,31 @@ bool CShaderManager::LoadAndCreateShaders_Dynamic( ShaderLookup_t &lookup, bool 
 }
 #endif
 
+// dimhotepus: .vcs layouts are fixed by the shader compiler and copyshaders.pl,
+// the loader reads them as is.
+static_assert( sizeof( ShaderHeader_t ) == 7 * sizeof( uint32 ), "ShaderHeader_t layout changed." );
+static_assert( sizeof( ShaderHeader_t_v4 ) == sizeof( ShaderHeader_t ), "v4 header is read as ShaderHeader_t." );
+static_assert( offsetof( ShaderHeader_t, m_nNumStaticCombos ) == offsetof( ShaderHeader_t_v4, m_nDiffReferenceSize ),
+	"v4 reference combo size is read through ShaderHeader_t." );
+static_assert( sizeof( ShaderDictionaryEntry_t ) == 2 * sizeof( int32 ), "ShaderDictionaryEntry_t layout changed." );
+static_assert( sizeof( StaticComboRecord_t ) == 2 * sizeof( uint32 ), "StaticComboRecord_t layout changed." );
+static_assert( sizeof( StaticComboAliasRecord_t ) == 2 * sizeof( uint32 ), "StaticComboAliasRecord_t layout changed." );
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Reports a corrupt or truncated .vcs file, so problems are seen.
+//-----------------------------------------------------------------------------
+static void WarnCorruptShaderFile( const char *pFileName, const char *pReason )
+{
+	AssertMsg( false, "Shader file '%s' is corrupt: %s.\n", pFileName, pReason );
+	Warning( "Shader file '%s' is corrupt: %s.\n", pFileName, pReason );
+}
+
 //-----------------------------------------------------------------------------
 // Open the shader file, optionally gets the header
 //-----------------------------------------------------------------------------
 FileHandle_t CShaderManager::OpenFileAndLoadHeader( const char *pFileName, ShaderHeader_t *pHeader )
 {
-	FileHandle_t fp = g_pFullFileSystem->Open( pFileName, "rb", "GAME" );
+	const FileHandle_t fp = g_pFullFileSystem->Open( pFileName, "rb", "GAME" );
 	if ( !fp )
 	{
 		return FILESYSTEM_INVALID_HANDLE;
@@ -1997,27 +2138,40 @@ FileHandle_t CShaderManager::OpenFileAndLoadHeader( const char *pFileName, Shade
 
 	if ( pHeader )
 	{
+		constexpr int kHeaderSize = static_cast<int>( sizeof( ShaderHeader_t ) );
+
 		// read the header 
-		g_pFullFileSystem->Read( pHeader, sizeof( ShaderHeader_t ), fp );
-
-		switch ( pHeader->m_nVersion )
+		// dimhotepus: A short read left a partly garbage header.
+		if ( g_pFullFileSystem->Read( pHeader, kHeaderSize, fp ) == kHeaderSize )
 		{
-			case 4:
-				// version with combos done as diffs vs a reference combo
-				// vsh/psh or older fxc
-				break;
+			switch ( pHeader->m_nVersion )
+			{
+				case 4:
+					// version with combos done as diffs vs a reference combo
+					// vsh/psh or older fxc
+					return fp;
 
-			case 5:
-			case 6:
-				// version with optimal dictionary and compressed combo block
-				break;
+				case 5:
+				case 6:
+					// version with optimal dictionary and compressed combo block
+					return fp;
 
-			default:
-				Assert( 0 );
-				Warning( "Shader %s is the wrong version %d, expecting %d\n", pFileName, pHeader->m_nVersion, SHADER_VCS_VERSION_NUMBER );
-				g_pFullFileSystem->Close( fp );
-				return FILESYSTEM_INVALID_HANDLE;
+				default:
+					Assert( 0 );
+					Warning( "Shader %s is the wrong version %d, expecting %d\n", pFileName, pHeader->m_nVersion, SHADER_VCS_VERSION_NUMBER );
+					break;
+			}
 		}
+		else
+		{
+			WarnCorruptShaderFile( pFileName, "header is truncated" );
+		}
+
+		// dimhotepus: A failed header must not look valid in the shader file cache:
+		// a wrong version stayed there and later lookups used it.
+		V_memset( pHeader, 0, sizeof( ShaderHeader_t ) );
+		g_pFullFileSystem->Close( fp );
+		return FILESYSTEM_INVALID_HANDLE;
 	}
 
 	return fp;
@@ -2069,30 +2223,41 @@ void CShaderManager::DisassembleShader( ShaderLookup_t *pLookup, int dynamicComb
 //-----------------------------------------------------------------------------
 // Create dynamic combos
 //-----------------------------------------------------------------------------
-bool CShaderManager::CreateDynamicCombos_Ver4( void *pContext, uint8 *pComboBuffer )
+bool CShaderManager::CreateDynamicCombos_Ver4( void *pContext, uint8 *pComboBuffer, intp nComboBufferSize )
 {
-	ShaderLookup_t* pLookup = (ShaderLookup_t *)pContext;
+	ShaderLookup_t *const pLookup = static_cast<ShaderLookup_t *>( pContext );
 
-	ShaderFileCache_t *pFileCache = &m_ShaderFileCache[pLookup->m_hShaderFileCache];
-	ShaderHeader_t *pHeader = &pFileCache->m_Header;
+	ShaderFileCache_t *const pFileCache = &m_ShaderFileCache[pLookup->m_hShaderFileCache];
+	const ShaderHeader_t *const pHeader = &pFileCache->m_Header;
+	const char *const pFileName = m_ShaderSymbolTable.String( pFileCache->m_Filename );
 
-	int nReferenceComboSizeForDiffs = ((ShaderHeader_t_v4 *)pHeader)->m_nDiffReferenceSize;
+	// dimhotepus: Only needed while the combos are created, freed on every return.
+	const std::unique_ptr<ShaderDictionaryEntry_t[]> pComboDictionary( pLookup->m_pComboDictionary );
+	pLookup->m_pComboDictionary = NULL;
 
-	uint8 *pReferenceShader = NULL;
-	uint8 *pDiffOutputBuffer = NULL;
-	if ( nReferenceComboSizeForDiffs )
+	// dimhotepus: The combo data must be inside the read buffer.
+	if ( pLookup->m_nDataOffset < 0 || pLookup->m_nDataOffset > nComboBufferSize )
 	{
-		// reference combo is *always* the largest combo, so safe worst case size for uncompression buffer
-		pReferenceShader = pFileCache->m_ReferenceCombo.Base<uint8>();
-		pDiffOutputBuffer = stackallocT( uint8, nReferenceComboSizeForDiffs ); 
+		WarnCorruptShaderFile( pFileName, "combo data is outside of the read buffer" );
+		return false;
 	}
+
+	uint8 *const pComboData = pComboBuffer + pLookup->m_nDataOffset;
+	const int64 nComboDataSize = nComboBufferSize - pLookup->m_nDataOffset;
+
+	const uint32 nReferenceComboSizeForDiffs = reinterpret_cast<const ShaderHeader_t_v4 *>( pHeader )->m_nDiffReferenceSize;
+
+	// reference combo is *always* the largest combo, so safe worst case size for uncompression buffer
+	const uint8 *const pReferenceShader = nReferenceComboSizeForDiffs ? pFileCache->m_ReferenceCombo.Base<uint8>() : NULL;
+	// dimhotepus: Heap, not stack: the size comes from the file (stack overflow).
+	const std::unique_ptr<uint8[]> pDiffOutputBuffer( nReferenceComboSizeForDiffs ? new uint8[nReferenceComboSizeForDiffs] : NULL );
 
 	// build this shader's dynamic combos
 	bool bOK = true;
 	int nStartingOffset = 0;
 	for ( int i = 0; i < pHeader->m_nDynamicCombos; i++ )
 	{
-		auto &shaderEntry = pLookup->m_pComboDictionary[i];
+		const ShaderDictionaryEntry_t &shaderEntry = pComboDictionary[i];
 
 		if ( shaderEntry.m_Offset == -1 )
 		{
@@ -2105,25 +2270,31 @@ bool CShaderManager::CreateDynamicCombos_Ver4( void *pContext, uint8 *pComboBuff
 			nStartingOffset = shaderEntry.m_Offset;
 		}
 
-		// offsets better be sequentially ascending
-		Assert( nStartingOffset <= shaderEntry.m_Offset );
-
 		if ( shaderEntry.m_Size <= 0 )
 		{
 			// skipped
 			continue;
 		}
 
+		// dimhotepus: Offsets better be sequentially ascending and inside the read
+		// data: were used unchecked.
+		const int64 nByteCodeOffset = static_cast<int64>( shaderEntry.m_Offset ) - nStartingOffset;
+		if ( nByteCodeOffset < 0 || nByteCodeOffset > nComboDataSize - shaderEntry.m_Size )
+		{
+			WarnCorruptShaderFile( pFileName, "dynamic combo is outside of the combo data" );
+			bOK = false;
+			break;
+		}
+
 		// get the right byte code from the monolithic buffer
-		uint8 *pByteCode = (uint8 *)pComboBuffer + pLookup->m_nDataOffset + shaderEntry.m_Offset - nStartingOffset;
+		uint8 *pByteCode = pComboData + static_cast<intp>( nByteCodeOffset );
 		intp nByteCodeSize = shaderEntry.m_Size;
 
 		if ( pReferenceShader )
 		{
-			// reference combo better be the largest combo, otherwise memory corruption
-			Assert( nReferenceComboSizeForDiffs >= nByteCodeSize );
-
-			// use the differencing algorithm to recover the full shader
+			// use the differencing algorithm to recover the full shader.
+			// dimhotepus: It checks the diff against the reference and output sizes
+			// and reports an invalid diff with -1, which was used as the size.
 			intp nOriginalSize;
 			ApplyDiffs( 
 				pReferenceShader, 
@@ -2131,10 +2302,16 @@ bool CShaderManager::CreateDynamicCombos_Ver4( void *pContext, uint8 *pComboBuff
 				nReferenceComboSizeForDiffs,
 				nByteCodeSize,
 				nOriginalSize,
-				pDiffOutputBuffer,
+				pDiffOutputBuffer.get(),
 				nReferenceComboSizeForDiffs );
+			if ( nOriginalSize < 0 )
+			{
+				WarnCorruptShaderFile( pFileName, "dynamic combo diff is invalid" );
+				bOK = false;
+				break;
+			}
 
-			pByteCode = pDiffOutputBuffer;
+			pByteCode = pDiffOutputBuffer.get();
 			nByteCodeSize = nOriginalSize;
 		}
 
@@ -2156,7 +2333,7 @@ bool CShaderManager::CreateDynamicCombos_Ver4( void *pContext, uint8 *pComboBuff
 		}
 		else
 		{
-			const char *pShaderName = m_ShaderSymbolTable.String( pLookup->m_Name );
+			const char *const pShaderName = m_ShaderSymbolTable.String( pLookup->m_Name );
 			if ( pFileCache->m_bVertexShader )
 			{
 				hardwareShader = CreateD3DVertexShader( reinterpret_cast< DWORD *>( pByteCode ), nByteCodeSize, pShaderName );
@@ -2176,32 +2353,160 @@ bool CShaderManager::CreateDynamicCombos_Ver4( void *pContext, uint8 *pComboBuff
 		pLookup->m_ShaderStaticCombos.m_pHardwareShaders[i] = hardwareShader;
 	}
 
-	delete [] pLookup->m_pComboDictionary;
-	pLookup->m_pComboDictionary = NULL;
-
 	return bOK;
 }
 
 //-----------------------------------------------------------------------------
-// Create dynamic combos
+// dimhotepus: .vcs v5+ combo blocks: the top 2 bits of a block size are its
+// compression. Named instead of magic numbers.
 //-----------------------------------------------------------------------------
-static uint32 NextULONG( uint8 * &pData )
+constexpr uint32 kComboBlockTypeMask = 0xc0000000U;
+constexpr uint32 kComboBlockSizeMask = ~kComboBlockTypeMask;
+constexpr uint32 kBzip2ComboBlock = 0;
+constexpr uint32 kLzmaComboBlock = 0x40000000U;
+constexpr uint32 kUncompressedComboBlock = 0x80000000U;
+constexpr uint32 kEndOfComboBlocks = std::numeric_limits<uint32>::max();
+
+static_assert( MAX_SHADER_UNPACKED_BLOCK_SIZE <= kComboBlockSizeMask, "Unpacked block size must fit the block size bits." );
+static_assert( ( ( kLzmaComboBlock | kUncompressedComboBlock ) & kComboBlockSizeMask ) == 0, "Block types must only use the type bits." );
+static_assert( sizeof( lzma_header_t ) == 17, "lzma_header_t layout changed." );
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Reads an unaligned uint32 if it fits before pEnd: read past the
+// buffer.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static bool NextULONG( uint8 * &pData, const uint8 *pEnd, uint32 &nValue )
 {
-	// handle unaligned read
-	uint32 nRet;
-	memcpy( &nRet, pData, sizeof( nRet ) );
-	pData += sizeof( nRet );
-	return nRet;
+	constexpr intp kValueSize = static_cast<intp>( sizeof( uint32 ) );
+
+	if ( pEnd - pData >= kValueSize )
+	{
+		// handle unaligned read
+		memcpy( &nValue, pData, sizeof( nValue ) );
+		pData += sizeof( nValue );
+		return true;
+	}
+
+	return false;
 }
 
-
-bool CShaderManager::CreateDynamicCombos_Ver5( void *pContext, uint8 *pComboBuffer, char *debugLabel )
+//-----------------------------------------------------------------------------
+// dimhotepus: Unpacks one combo block into pUnpacked, which holds
+// MAX_SHADER_UNPACKED_BLOCK_SIZE bytes, checking every size: uncompressed blocks
+// overflowed it, and failures were parsed anyway. The caller checked that
+// nPackedSize bytes at pPacked are in the read buffer.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static bool UnpackComboBlock( uint32 nBlockType, uint8 *pPacked, uint32 nPackedSize,
+	uint8 *pUnpacked, uint32 &nUnpackedSize, const char *pFileName )
 {
-	ShaderLookup_t* pLookup = (ShaderLookup_t *)pContext;
-	ShaderFileCache_t *pFileCache = &m_ShaderFileCache[pLookup->m_hShaderFileCache];
-	uint8 *pCompressedShaders = pComboBuffer + pLookup->m_nDataOffset;
+	constexpr uint32 kMaxUnpackedSize = MAX_SHADER_UNPACKED_BLOCK_SIZE;
+	constexpr uint32 kLzmaHeaderSize = sizeof( lzma_header_t );
+	// dimhotepus: BZ_OK, bzlib.h is only included with USE_ACTUAL_DX.
+	constexpr int kBzipOk = 0;
 
-	std::unique_ptr<uint8[]> pUnpackBuffer = std::make_unique<uint8[]>(MAX_SHADER_UNPACKED_BLOCK_SIZE);
+	switch ( nBlockType )
+	{
+		case kBzip2ComboBlock:
+		{
+			// uncompress
+			unsigned int nOutsize = kMaxUnpackedSize;
+			const int nRslt = BZ2_bzBuffToBuffDecompress( 
+				reinterpret_cast<char *>( pUnpacked ),
+				&nOutsize,
+				reinterpret_cast<char *>( pPacked ),
+				nPackedSize, 1, 0 );
+			if ( nRslt == kBzipOk )
+			{
+				// how much data there is
+				nUnpackedSize = nOutsize;
+				return true;
+			}
+
+			// errors are negative for bzip.  dimhotepus: Stop, the buffer was parsed
+			// anyway.
+			AssertMsg( false, "BZIP Error (%d) decompressing shader file '%s'.\n", nRslt, pFileName );
+			Warning( "BZIP Error (%d) decompressing shader file '%s'.\n", nRslt, pFileName );
+			return false;
+		}
+
+		case kUncompressedComboBlock:
+		{
+			// dimhotepus: Was copied without a size check.
+			if ( nPackedSize <= kMaxUnpackedSize )
+			{
+				// not compressed, as is
+				memcpy( pUnpacked, pPacked, nPackedSize );
+				nUnpackedSize = nPackedSize;
+				return true;
+			}
+
+			WarnCorruptShaderFile( pFileName, "uncompressed combo block is too large" );
+			return false;
+		}
+
+		case kLzmaComboBlock:
+		{
+			// dimhotepus: Header and sizes checked: a corrupt one read past the block,
+			// and a failure (0 bytes) skipped its combos silently.
+			if ( nPackedSize >= kLzmaHeaderSize )
+			{
+				lzma_header_t header;
+				// handle unaligned read
+				memcpy( &header, pPacked, sizeof( header ) );
+				if ( header.id == static_cast<unsigned int>( LZMA_ID ) &&
+					header.actualSize <= kMaxUnpackedSize &&
+					header.lzmaSize <= nPackedSize - kLzmaHeaderSize )
+				{
+					// dimhotepus: Add out size to prevent overflows.
+					const size_t nOutsize = CLZMA::Uncompress( pPacked, pUnpacked, kMaxUnpackedSize );
+					if ( nOutsize && nOutsize <= kMaxUnpackedSize )
+					{
+						// how much data there is
+						nUnpackedSize = static_cast<uint32>( nOutsize );
+						return true;
+					}
+
+					WarnCorruptShaderFile( pFileName, "LZMA combo block failed to decompress" );
+					return false;
+				}
+			}
+
+			WarnCorruptShaderFile( pFileName, "LZMA combo block header is invalid" );
+			return false;
+		}
+
+		default:
+		{
+			// dimhotepus: Detailed assert and error when compression type is unknown.
+			AssertMsg( false, "Unrecognized shader %s compression type %u = file corrupt?\n", pFileName, nBlockType );
+			// dimhotepus: Error -> Warning.
+			Warning( "Unrecognized shader %s compression type %u = file corrupt?\n", pFileName, nBlockType );
+			return false;
+		}
+	}
+}
+
+bool CShaderManager::CreateDynamicCombos_Ver5( void *pContext, uint8 *pComboBuffer, intp nComboBufferSize, char *debugLabel )
+{
+	ShaderLookup_t *const pLookup = static_cast<ShaderLookup_t *>( pContext );
+	ShaderFileCache_t *const pFileCache = &m_ShaderFileCache[pLookup->m_hShaderFileCache];
+	const char *const pFileName = m_ShaderSymbolTable.String( pFileCache->m_Filename );
+
+	// dimhotepus: The combo data must be inside the read buffer.
+	if ( pLookup->m_nDataOffset < 0 || pLookup->m_nDataOffset > nComboBufferSize )
+	{
+		WarnCorruptShaderFile( pFileName, "combo data is outside of the read buffer" );
+		return false;
+	}
+
+	uint8 *pCompressedShaders = pComboBuffer + pLookup->m_nDataOffset;
+	const uint8 *const pCompressedEnd = pComboBuffer + nComboBufferSize;
+	// dimhotepus: Read once, not per record. LoadAndCreateShaders rejects
+	// negative static indices.
+	const uint32 nStaticIndex = static_cast<uint32>( pLookup->m_nStaticIndex );
+	const uint32 nDynamicCombos = static_cast<uint32>( pLookup->m_ShaderStaticCombos.m_nCount );
+
+	const std::unique_ptr<uint8[]> pUnpackBuffer = std::make_unique<uint8[]>(MAX_SHADER_UNPACKED_BLOCK_SIZE);
 
 	char *debugLabelPtr = debugLabel;	// can be moved to point at something else if need be
 	
@@ -2209,88 +2514,76 @@ bool CShaderManager::CreateDynamicCombos_Ver5( void *pContext, uint8 *pComboBuff
 	bool bOK = true;
 	while ( bOK )
 	{
-		uint32 nBlockSize = NextULONG( pCompressedShaders );
-		if ( nBlockSize == std::numeric_limits<uint32>::max() )	
+		uint32 nBlockSize;
+		// dimhotepus: No end marker read past the buffer.
+		if ( !NextULONG( pCompressedShaders, pCompressedEnd, nBlockSize ) )
+		{
+			WarnCorruptShaderFile( pFileName, "combo block list has no end marker" );
+			bOK = false;
+			break;
+		}
+
+		if ( nBlockSize == kEndOfComboBlocks )
 		{
 			// any more blocks?
 			break;
 		}
 
-		switch( nBlockSize & 0xc0000000U )
+		// dimhotepus: bzip2 sizes have no type bits, so masking keeps them as is. A
+		// block past the read data was read anyway.
+		const uint32 nPackedSize = nBlockSize & kComboBlockSizeMask;
+		if ( static_cast<uint64>( nPackedSize ) > static_cast<uint64>( pCompressedEnd - pCompressedShaders ) )
 		{
-			case 0:											// bzip2
-			{
-				// uncompress
-				uint32 nOutsize = MAX_SHADER_UNPACKED_BLOCK_SIZE;
-				int nRslt = BZ2_bzBuffToBuffDecompress( 
-					reinterpret_cast<char *>( pUnpackBuffer.get() ),
-					&nOutsize,
-					reinterpret_cast<char *>( pCompressedShaders ),
-					nBlockSize, 1, 0 );
-				if ( nRslt < 0 )
-				{
-					// errors are negative for bzip
-					Assert( 0 );
-					Warning( "BZIP Error (%d) decompressing shader", nRslt );
-					bOK = false;
-				}
-				
-				pCompressedShaders += nBlockSize;
-				nBlockSize = nOutsize;		// how much data there is
-			}
+			WarnCorruptShaderFile( pFileName, "combo block is past the end of the combo data" );
+			bOK = false;
 			break;
-
-			case 0x80000000:								// uncompressed
-			{
-				// not compressed, as is
-				nBlockSize &= 0x3fffffff;
-				memcpy( pUnpackBuffer.get(), pCompressedShaders, nBlockSize );
-				pCompressedShaders += nBlockSize;
-			}
-			break;
-
-			case 0x40000000:								// lzma compressed
-			{
-				nBlockSize &= 0x3fffffff;
-				
-				// dimhotepus: Add out size to prevent overflows.
-				size_t nOutsize = CLZMA::Uncompress(
-					pCompressedShaders,
-					pUnpackBuffer.get(),
-					MAX_SHADER_UNPACKED_BLOCK_SIZE );
-				pCompressedShaders += nBlockSize;
-				nBlockSize = size_cast<unsigned>( nOutsize );		// how much data there is
-			}
-			break;
-			
-			default:
-			{
-				// dimhotepus: Detailed assert and error when compression type is unknown.
-				AssertMsg( 0, "Unrecognized shader %s compression type %u = file corrupt?",
-					(debugLabel) ? debugLabel : "none", nBlockSize & 0xc0000000U );
-				// dimhotepus: Error -> Warning.
-				Warning("Unrecognized shader %s compression type %u = file corrupt?",
-					(debugLabel) ? debugLabel : "none", nBlockSize & 0xc0000000U);
-				bOK = false;
-				// dimhotepus: Stop iteration, report error.
-				continue;
-			}
 		}
+
+		uint32 nUnpackedSize = 0;
+		bOK = UnpackComboBlock( nBlockSize & kComboBlockTypeMask, pCompressedShaders, nPackedSize,
+			pUnpackBuffer.get(), nUnpackedSize, pFileName );
+		pCompressedShaders += nPackedSize;
 		
 		uint8 *pReadPtr = pUnpackBuffer.get();
-		while ( pReadPtr < pUnpackBuffer.get()+nBlockSize )
+		const uint8 *const pUnpackEnd = pReadPtr + nUnpackedSize;
+		while ( bOK && pReadPtr < pUnpackEnd )
 		{
-			uint32 nCombo_ID = NextULONG( pReadPtr );
-			uint32 nShaderSize = NextULONG( pReadPtr );
+			// dimhotepus: Records and shaders were read past the unpacked block.
+			uint32 nCombo_ID, nShaderSize;
+			if ( !NextULONG( pReadPtr, pUnpackEnd, nCombo_ID ) ||
+				!NextULONG( pReadPtr, pUnpackEnd, nShaderSize ) ||
+				nShaderSize > static_cast<uint32>( pUnpackEnd - pReadPtr ) )
+			{
+				WarnCorruptShaderFile( pFileName, "combo record is truncated" );
+				bOK = false;
+				break;
+			}
+
+			uint32 nIndex = nCombo_ID;
+			if ( nIndex >= nStaticIndex )
+				nIndex -= nStaticIndex;			// ver5 stores combos as full combo, ver6 as dynamic combo # only
+			// dimhotepus: Ids from the file were written out of bounds.
+			if ( nIndex >= nDynamicCombos )
+			{
+				WarnCorruptShaderFile( pFileName, "combo id is out of range" );
+				bOK = false;
+				break;
+			}
+			const int iIndex = static_cast<int>( nIndex );
+			if ( pLookup->m_ShaderStaticCombos.m_pHardwareShaders[iIndex] != INVALID_HARDWARE_SHADER )
+			{
+				// dimhotepus: Would leak the shader created for it before.
+				WarnCorruptShaderFile( pFileName, "combo id is repeated" );
+				bOK = false;
+				break;
+			}
 			
 #if defined( WRITE_ASSEMBLY )
-			DisassembleShader( pLookup, nCombo_ID, pReadPtr, nBlockSize );
+			// dimhotepus: nShaderSize: the block size read past the shader.
+			DisassembleShader( pLookup, nCombo_ID, pReadPtr, nShaderSize );
 #endif
 			HardwareShader_t hardwareShader = INVALID_HARDWARE_SHADER;
 
-			int iIndex = nCombo_ID;
-			if ( iIndex >= pLookup->m_nStaticIndex )
-				iIndex -= pLookup->m_nStaticIndex;			// ver5 stores combos as full combo, ver6 as dynamic combo # only
 			if ( m_bCreateShadersOnDemand )
 			{
 				auto &shaderCreationData = pLookup->m_ShaderStaticCombos.m_pCreationData[iIndex];
@@ -2304,7 +2597,7 @@ bool CShaderManager::CreateDynamicCombos_Ver5( void *pContext, uint8 *pComboBuff
 			}
 			else
 			{
-				const char *pShaderName = m_ShaderSymbolTable.String( pLookup->m_Name );
+				const char *const pShaderName = m_ShaderSymbolTable.String( pLookup->m_Name );
 
 				if ( pFileCache->m_bVertexShader )
 				{
@@ -2352,17 +2645,18 @@ void CShaderManager::QueuedLoaderCallback( void *pContext, void *pContext2, cons
 {
 	ShaderLookup_t* pLookup = (ShaderLookup_t *)pContext;
 
+	// dimhotepus: nSize bounds the combo data reads.
 	bool bOK = ( loaderError == LOADERERROR_NONE );
 	if ( bOK )
 	{
 		if ( pContext2 )
 		{
 			// presence denotes diff version
-			bOK = s_ShaderManager.CreateDynamicCombos_Ver4( pContext, (uint8 *)pData );
+			bOK = s_ShaderManager.CreateDynamicCombos_Ver4( pContext, (uint8 *)pData, nSize );
 		}
 		else
 		{
-			bOK = s_ShaderManager.CreateDynamicCombos_Ver5( pContext, (uint8 *)pData );
+			bOK = s_ShaderManager.CreateDynamicCombos_Ver5( pContext, (uint8 *)pData, nSize );
 		}
 	}
 	if ( !bOK )
@@ -2372,11 +2666,110 @@ void CShaderManager::QueuedLoaderCallback( void *pContext, void *pContext2, cons
 }
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Reads the parts of a .vcs file which all its static combos share:
+// the v4 reference combo, the v5+ static combo dictionary and the v6 alias
+// records. Counts and sizes from the file are checked against the bytes left in
+// it, so a corrupt file can't cause huge allocations or short reads.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static bool ReadShaderFileInfo( ShaderFileCache_t &fileCache, FileHandle_t hFile, int64 nFileSize, const char *pFileName )
+{
+	const ShaderHeader_t &header = fileCache.m_Header;
+
+	if ( header.m_nDynamicCombos <= 0 )
+	{
+		WarnCorruptShaderFile( pFileName, "dynamic combo count is not positive" );
+		return false;
+	}
+
+	// The file position is right after the header.
+	int64 nBytesLeft = nFileSize - static_cast<int64>( sizeof( ShaderHeader_t ) );
+
+	if ( fileCache.IsOldVersion() )
+	{
+		const int64 nReferenceComboSize = reinterpret_cast<const ShaderHeader_t_v4 &>( header ).m_nDiffReferenceSize;
+		// Each static combo later reads m_nDynamicCombos entries of the
+		// dictionary which follows the reference combo.
+		const int64 nComboDictionarySize = header.m_nDynamicCombos * static_cast<int64>( sizeof( ShaderDictionaryEntry_t ) );
+		if ( nReferenceComboSize + nComboDictionarySize > nBytesLeft )
+		{
+			WarnCorruptShaderFile( pFileName, "reference combo or combo dictionary is truncated" );
+			return false;
+		}
+
+		if ( nReferenceComboSize )
+		{
+			// cache the reference combo
+			fileCache.m_ReferenceCombo.EnsureCapacity( static_cast<intp>( nReferenceComboSize ) );
+			if ( g_pFullFileSystem->Read( fileCache.m_ReferenceCombo.Base(), static_cast<int>( nReferenceComboSize ), hFile ) != nReferenceComboSize )
+			{
+				WarnCorruptShaderFile( pFileName, "reference combo is truncated" );
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	// cache the dictionary, it ends with a sentinel record
+	const int64 nStaticComboRecordsSize = header.m_nNumStaticCombos * static_cast<int64>( sizeof( StaticComboRecord_t ) );
+	if ( nStaticComboRecordsSize > nBytesLeft )
+	{
+		WarnCorruptShaderFile( pFileName, "static combo dictionary is truncated" );
+		return false;
+	}
+
+	fileCache.m_StaticComboRecords.EnsureCount( header.m_nNumStaticCombos );
+	if ( nStaticComboRecordsSize &&
+		g_pFullFileSystem->Read( fileCache.m_StaticComboRecords.Base(), static_cast<int>( nStaticComboRecordsSize ), hFile ) != nStaticComboRecordsSize )
+	{
+		WarnCorruptShaderFile( pFileName, "static combo dictionary is truncated" );
+		return false;
+	}
+	nBytesLeft -= nStaticComboRecordsSize;
+
+	if ( fileCache.IsVersion6() )
+	{
+		// read static combo alias records
+		int32 nNumDups = 0;
+		constexpr int kNumDupsSize = static_cast<int>( sizeof( nNumDups ) );
+		if ( g_pFullFileSystem->Read( nNumDups, hFile ) != kNumDupsSize ||
+			nNumDups < 0 ||
+			nNumDups * static_cast<int64>( sizeof( StaticComboAliasRecord_t ) ) > nBytesLeft - kNumDupsSize )
+		{
+			WarnCorruptShaderFile( pFileName, "static combo alias records are truncated" );
+			return false;
+		}
+
+		if ( nNumDups )
+		{
+			const int nDupRecordsSize = nNumDups * static_cast<int>( sizeof( StaticComboAliasRecord_t ) );
+			fileCache.m_StaticComboDupRecords.EnsureCount( nNumDups );
+			if ( g_pFullFileSystem->Read( fileCache.m_StaticComboDupRecords.Base(), nDupRecordsSize, hFile ) != nDupRecordsSize )
+			{
+				WarnCorruptShaderFile( pFileName, "static combo alias records are truncated" );
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+//-----------------------------------------------------------------------------
 // Loads all shaders
 //-----------------------------------------------------------------------------
 bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexShader, char *debugLabel )
 {
-	const char *pName = m_ShaderSymbolTable.String( lookup.m_Name );
+	const char *const pName = m_ShaderSymbolTable.String( lookup.m_Name );
+
+	// dimhotepus: Used as a dictionary / combo id offset unchecked.
+	if ( lookup.m_nStaticIndex < 0 )
+	{
+		lookup.m_Flags |= SHADER_FAILED_LOAD;
+		AssertMsg( false, "Shader '%s' static combo index %d is negative.\n", pName, lookup.m_nStaticIndex );
+		Warning( "Shader '%s' static combo index %d is negative.\n", pName, lookup.m_nStaticIndex );
+		return false;
+	}
 
 	// find it in the cache
 	// a cache hit prevents costly i/o for static components, i.e. header, ref combo, etc.
@@ -2396,15 +2789,21 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 	ShaderFileCache_t &pFileCache = m_ShaderFileCache[fileCacheIndex];
 	ShaderHeader_t &pHeader = pFileCache.m_Header;
 
+	// dimhotepus: Header, reference combo and dictionaries are read once per file,
+	// and checked when they are.
+	const bool bFileCached = pFileCache.IsValid();
+
 	FileHandle_t hFile = FILESYSTEM_INVALID_HANDLE;
-	if ( pFileCache.IsValid() )
+	if ( bFileCached )
 	{
 		const char *shaderFileName = m_ShaderSymbolTable.String( pFileCache.m_Filename );
 		// using cached header, just open file, no read of header needed
 		hFile = OpenFileAndLoadHeader( shaderFileName, NULL );
 		if ( !hFile )
 		{
-			// shouldn't happen
+			// shouldn't happen.  dimhotepus: Mark it failed, a later lookup used its
+			// empty combo array.
+			lookup.m_Flags |= SHADER_FAILED_LOAD;
 			AssertMsg( false, "Couldn't load shader '%s'.\n", shaderFileName );
 			return false;
 		}
@@ -2440,39 +2839,27 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 		pFileCache.m_Name = lookup.m_Name;
 		pFileCache.m_Filename = m_ShaderSymbolTable.AddString( filename );
 		pFileCache.m_bVertexShader = bVertexShader;
-
-		if ( pFileCache.IsOldVersion() )
-		{ 
-			int referenceComboSize = ((ShaderHeader_t_v4 &)pHeader).m_nDiffReferenceSize;
-			if ( referenceComboSize )
-			{
-				// cache the reference combo
-				pFileCache.m_ReferenceCombo.EnsureCapacity( referenceComboSize );
-				g_pFullFileSystem->Read( pFileCache.m_ReferenceCombo.Base(), referenceComboSize, hFile );
-			}
-		}
-		else
-		{
-			// cache the dictionary
-			pFileCache.m_StaticComboRecords.EnsureCount( pHeader.m_nNumStaticCombos );
-			g_pFullFileSystem->Read( pFileCache.m_StaticComboRecords.Base(),
-				pHeader.m_nNumStaticCombos * sizeof( StaticComboRecord_t ), hFile );
-			if ( pFileCache.IsVersion6() )
-			{
-				// read static combo alias records
-				int nNumDups;
-				g_pFullFileSystem->Read( nNumDups, hFile );
-				if ( nNumDups )
-				{
-					pFileCache.m_StaticComboDupRecords.EnsureCount( nNumDups );
-					g_pFullFileSystem->Read( pFileCache.m_StaticComboDupRecords.Base(),
-						nNumDups * sizeof( StaticComboAliasRecord_t ), hFile );
-				}
-			}
-		}
 	}
 
+	// dimhotepus: Before the file info is read, so its failures close the file.
 	RunCodeAtScopeExit(g_pFullFileSystem->Close( hFile ));
+
+	const char *const pFileName = m_ShaderSymbolTable.String( pFileCache.m_Filename );
+
+	// dimhotepus: Sizes from the file are checked against it. File offsets and
+	// read sizes are ints, so larger files read as truncated.
+	constexpr unsigned kMaxFileSize = static_cast<unsigned>( std::numeric_limits<int>::max() );
+	const unsigned nRealFileSize = g_pFullFileSystem->Size( hFile );
+	const int64 nFileSize = nRealFileSize < kMaxFileSize ? nRealFileSize : kMaxFileSize;
+
+	if ( !bFileCached && !ReadShaderFileInfo( pFileCache, hFile, nFileSize, pFileName ) )
+	{
+		// dimhotepus: Other static combos of this file must not use a partly read
+		// entry.
+		pFileCache.Invalidate();
+		lookup.m_Flags |= SHADER_FAILED_LOAD;
+		return false;
+	}
 
 	// FIXME: should make lookup and ShaderStaticCombos_t are pool allocated.
 	lookup.m_ShaderStaticCombos.m_nCount = pHeader.m_nDynamicCombos;
@@ -2489,83 +2876,161 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 
 	int nStartingOffset = 0;
 	int nEndingOffset = 0;
+	// dimhotepus: Diff version only, CreateDynamicCombos_Ver4 takes it over. Freed
+	// on every return here (leaked when all combos were skipped).
+	std::unique_ptr<ShaderDictionaryEntry_t[]> pComboDictionary;
 
 	if ( pFileCache.IsOldVersion() )
 	{
-		int nDictionaryOffset = sizeof( ShaderHeader_t ) + ((ShaderHeader_t_v4 &)pHeader).m_nDiffReferenceSize;
+		constexpr int64 kDictionaryEntrySize = sizeof( ShaderDictionaryEntry_t );
+		const int64 nDictionaryOffset = static_cast<int64>( sizeof( ShaderHeader_t ) ) + ((ShaderHeader_t_v4 &)pHeader).m_nDiffReferenceSize;
+		const int64 nComboDictionaryOffset = nDictionaryOffset + lookup.m_nStaticIndex * kDictionaryEntrySize;
+		const int64 nComboDictionarySize = pHeader.m_nDynamicCombos * kDictionaryEntrySize;
 
-		// read in shader's dynamic combos directory
-		lookup.m_pComboDictionary = new ShaderDictionaryEntry_t[pHeader.m_nDynamicCombos];
-		g_pFullFileSystem->Seek( hFile, nDictionaryOffset + lookup.m_nStaticIndex * sizeof( ShaderDictionaryEntry_t ), FILESYSTEM_SEEK_HEAD );
-		g_pFullFileSystem->Read( lookup.m_pComboDictionary, pHeader.m_nDynamicCombos * sizeof( ShaderDictionaryEntry_t ), hFile );
+		// read in shader's dynamic combos directory.  dimhotepus: Must be inside the
+		// file and read in full.
+		pComboDictionary.reset( new ShaderDictionaryEntry_t[pHeader.m_nDynamicCombos] );
+		bool bComboDictionaryRead = false;
+		if ( nComboDictionaryOffset + nComboDictionarySize <= nFileSize )
+		{
+			g_pFullFileSystem->Seek( hFile, static_cast<int>( nComboDictionaryOffset ), FILESYSTEM_SEEK_HEAD );
+			bComboDictionaryRead = g_pFullFileSystem->Read( pComboDictionary.get(), static_cast<int>( nComboDictionarySize ), hFile ) == nComboDictionarySize;
+		}
+
+		if ( !bComboDictionaryRead )
+		{
+			lookup.m_Flags |= SHADER_FAILED_LOAD;
+			WarnCorruptShaderFile( pFileName, "static combo is outside of the combo dictionary" );
+			return false;
+		}
 
 		// want single read of all this shader's dynamic combos into a target buffer
 		// shaders are written sequentially, determine starting offset and length
+		int64 nComboDataEnd = 0;
 		for ( int i = 0; i < pHeader.m_nDynamicCombos; i++ )
 		{
-			if ( lookup.m_pComboDictionary[i].m_Offset == -1 )
+			const ShaderDictionaryEntry_t &comboEntry = pComboDictionary[i];
+			if ( comboEntry.m_Offset == -1 )
 			{
 				// skipped
 				continue;
 			}
 
-			// ensure offsets are in fact sequentially ascending 
-			Assert( lookup.m_pComboDictionary[i].m_Offset >= nStartingOffset && lookup.m_pComboDictionary[i].m_Size >= 0 );
+			// ensure offsets are in fact sequentially ascending.  dimhotepus: Was only
+			// asserted.
+			if ( comboEntry.m_Offset < nStartingOffset || comboEntry.m_Size < 0 )
+			{
+				lookup.m_Flags |= SHADER_FAILED_LOAD;
+				WarnCorruptShaderFile( pFileName, "dynamic combo offsets or sizes are invalid" );
+				return false;
+			}
 
 			if ( !nStartingOffset )
 			{
-				nStartingOffset = lookup.m_pComboDictionary[i].m_Offset;
+				nStartingOffset = comboEntry.m_Offset;
 			}
-			nEndingOffset = lookup.m_pComboDictionary[i].m_Offset + lookup.m_pComboDictionary[i].m_Size;
+
+			// dimhotepus: The largest end, not the last one, bounds the read.
+			const int64 nComboEnd = static_cast<int64>( comboEntry.m_Offset ) + comboEntry.m_Size;
+			if ( nComboEnd > nComboDataEnd )
+			{
+				nComboDataEnd = nComboEnd;
+			}
 		}
 		if ( !nStartingOffset )
 		{
-			Warning( "Shader '%s' - All dynamic combos skipped. This is bad!\n",
-				m_ShaderSymbolTable.String( pFileCache.m_Filename ) );
+			Warning( "Shader '%s' - All dynamic combos skipped. This is bad!\n", pFileName );
 			return false;
 		}
+
+		// dimhotepus: The combo data must be inside the file.
+		if ( nComboDataEnd > nFileSize )
+		{
+			lookup.m_Flags |= SHADER_FAILED_LOAD;
+			WarnCorruptShaderFile( pFileName, "dynamic combo data is outside of the file" );
+			return false;
+		}
+
+		nEndingOffset = static_cast<int>( nComboDataEnd );
 	}
 	else
 	{
-		intp nStaticComboIdx = pFileCache.FindCombo( lookup.m_nStaticIndex / pFileCache.m_Header.m_nDynamicCombos );
+		const intp nStaticComboIdx = pFileCache.FindCombo( lookup.m_nStaticIndex / pFileCache.m_Header.m_nDynamicCombos );
 		if ( nStaticComboIdx == -1 )
 		{
 			lookup.m_Flags |= SHADER_FAILED_LOAD;
 			Warning( "Shader '%s' - Couldn't load combo %d of shader (dyn=%d).\n",
-				m_ShaderSymbolTable.String( pFileCache.m_Filename ), lookup.m_nStaticIndex, pFileCache.m_Header.m_nDynamicCombos );
+				pFileName, lookup.m_nStaticIndex, pFileCache.m_Header.m_nDynamicCombos );
 			return false;
 		}
 
-		nStartingOffset = pFileCache.m_StaticComboRecords[nStaticComboIdx].m_nFileOffset;
-		nEndingOffset = pFileCache.m_StaticComboRecords[nStaticComboIdx+1].m_nFileOffset;
+		// dimhotepus: The next record, which can be the sentinel, ends this combo's
+		// data: was read past the dictionary, offsets were not checked.
+		bool bComboDataValid = false;
+		if ( nStaticComboIdx + 1 < pFileCache.m_StaticComboRecords.Count() )
+		{
+			const uint32 nComboDataStart = pFileCache.m_StaticComboRecords[nStaticComboIdx].m_nFileOffset;
+			const uint32 nComboDataEnd = pFileCache.m_StaticComboRecords[nStaticComboIdx+1].m_nFileOffset;
+			if ( nComboDataStart < nComboDataEnd && nComboDataEnd <= nFileSize )
+			{
+				nStartingOffset = static_cast<int>( nComboDataStart );
+				nEndingOffset = static_cast<int>( nComboDataEnd );
+				bComboDataValid = true;
+			}
+		}
+
+		if ( !bComboDataValid )
+		{
+			lookup.m_Flags |= SHADER_FAILED_LOAD;
+			WarnCorruptShaderFile( pFileName, "static combo data is outside of the file" );
+			return false;
+		}
 	}
 
 	// align offsets for unbuffered optimal i/o - fastest i/o possible
 	unsigned nOffsetAlign, nSizeAlign, nBufferAlign;
 	g_pFullFileSystem->GetOptimalIOConstraints( hFile, &nOffsetAlign, &nSizeAlign, &nBufferAlign );
-	unsigned nAlignedOffset = AlignValue( ( nStartingOffset - nOffsetAlign ) + 1, nOffsetAlign );
-	unsigned nAlignedBytesToRead = AlignValue( nEndingOffset - nAlignedOffset, nSizeAlign );
+	const unsigned nAlignedOffset = AlignValue( ( nStartingOffset - nOffsetAlign ) + 1, nOffsetAlign );
+	const unsigned nAlignedBytesToRead = AlignValue( nEndingOffset - nAlignedOffset, nSizeAlign );
 
 	// used for adjusting provided buffer to actual data
 	lookup.m_nDataOffset = nStartingOffset - nAlignedOffset;
+	// dimhotepus: Read buffer bytes up to the end of this static combo's data,
+	// bounds the parsers.
+	const intp nComboBufferSize = static_cast<intp>( lookup.m_nDataOffset ) + ( nEndingOffset - nStartingOffset );
 
-	bool bOK = true;
+	bool bOK = false;
 	{
 		// single optimal read of all dynamic combos into monolithic buffer
-		uint8 *pOptimalBuffer = (uint8 *)
-			g_pFullFileSystem->AllocOptimalReadBuffer( hFile, nAlignedBytesToRead, nAlignedOffset );
-		RunCodeAtScopeExit(g_pFullFileSystem->FreeOptimalReadBuffer( pOptimalBuffer ));
-		
-		g_pFullFileSystem->Seek( hFile, nAlignedOffset, FILESYSTEM_SEEK_HEAD );
-		g_pFullFileSystem->Read( pOptimalBuffer, nAlignedBytesToRead, hFile );
+		uint8 *const pOptimalBuffer = static_cast<uint8 *>(
+			g_pFullFileSystem->AllocOptimalReadBuffer( hFile, nAlignedBytesToRead, nAlignedOffset ) );
+		// dimhotepus: The buffer may not be allocated.
+		RunCodeAtScopeExit( if ( pOptimalBuffer ) g_pFullFileSystem->FreeOptimalReadBuffer( pOptimalBuffer ) );
 
-		if ( pFileCache.IsOldVersion() )
+		// dimhotepus: A short read left garbage to parse.
+		int nBytesRead = 0;
+		if ( pOptimalBuffer )
 		{
-			bOK = CreateDynamicCombos_Ver4( &lookup, pOptimalBuffer );
+			g_pFullFileSystem->Seek( hFile, nAlignedOffset, FILESYSTEM_SEEK_HEAD );
+			nBytesRead = g_pFullFileSystem->Read( pOptimalBuffer, nAlignedBytesToRead, hFile );
+		}
+
+		if ( nBytesRead >= nComboBufferSize )
+		{
+			if ( pFileCache.IsOldVersion() )
+			{
+				// dimhotepus: Frees the dictionary.
+				lookup.m_pComboDictionary = pComboDictionary.release();
+				bOK = CreateDynamicCombos_Ver4( &lookup, pOptimalBuffer, nComboBufferSize );
+			}
+			else
+			{
+				bOK = CreateDynamicCombos_Ver5( &lookup, pOptimalBuffer, nComboBufferSize, debugLabel );
+			}
 		}
 		else
 		{
-			bOK = CreateDynamicCombos_Ver5( &lookup, pOptimalBuffer, debugLabel );
+			WarnCorruptShaderFile( pFileName, "combo data is truncated" );
 		}
 	}
 
@@ -3201,6 +3666,12 @@ void CShaderManager::SpewVertexAndPixelShaders( void )
 		 cacheIndex = m_ShaderFileCache.Next( cacheIndex ) )
 	{
 		ShaderFileCache_t *pCache = &m_ShaderFileCache[cacheIndex];
+		if ( !pCache->IsValid() )
+		{
+			// dimhotepus: Failed to load, its header may be zero: divided by zero.
+			continue;
+		}
+
 		Msg( "Total Combos:%9d Static:%9d Dynamic:%7d SeekTable:%7d Ver:%d '%s'\n", 
 			pCache->m_Header.m_nTotalCombos, 
 			pCache->m_Header.m_nTotalCombos/pCache->m_Header.m_nDynamicCombos,
