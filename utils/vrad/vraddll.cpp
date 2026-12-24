@@ -238,7 +238,7 @@ bool CVRadDLL::Serialize()
 
 float CVRadDLL::GetPercentComplete()
 {
-	return static_cast<float>(g_iCurFace.load(std::memory_order_relaxed) / numfaces);
+	return static_cast<float>(g_iCurFace.load(std::memory_order_relaxed)) / numfaces;
 }
 
 
