@@ -1341,6 +1341,9 @@ bool CanLeafTraceToSky( int iLeaf )
 	}
 
 	FourVectors center4, delta;
+	// dimhotepus: Valve never initialized center4, so the rays were traced from
+	// garbage instead of the leaf center.
+	center4.DuplicateVector( center );
 	fltx4 fractionVisible;
 	for ( intp j = 0; j < ssize(g_anorms); j+=4 )
 	{
