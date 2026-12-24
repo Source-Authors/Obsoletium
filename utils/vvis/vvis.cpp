@@ -282,15 +282,15 @@ void CalcPortalVis (void)
 	}
 
 #ifdef MPI
-    if (g_bUseMPI) 
+	if (g_bUseMPI) 
 	{
- 		RunMPIPortalFlow();
+		RunMPIPortalFlow();
+		return;
 	}
 #endif
-	else 
-	{
-		RunThreadsOnIndividual (g_numportals*2, true, PortalFlow);
-	}
+
+	// dimhotepus: Don't let 'else' bind to 'if ( fastvis )' when MPI is off.
+	RunThreadsOnIndividual (g_numportals*2, true, PortalFlow);
 }
 
 
