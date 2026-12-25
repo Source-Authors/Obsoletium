@@ -2,8 +2,6 @@
 
 #include "dynamic_buffer_dx11.h"
 
-#include <mutex>
-
 #include "locald3dtypes.h"
 #include "shaderapi_global.h"
 
@@ -13,6 +11,7 @@
 #include "shaderapi/ishaderutil.h"
 #include "tier0/dbg.h"
 #include "tier0/memalloc.h"
+#include "tier0/threadtools.h"
 #include "windows/com_error_category.h"
 
 // NOTE: This has to be the last file included!
@@ -37,7 +36,9 @@ ID3D11DeviceContext4 *Context() {
 
 // Live buffers, see CBufferDx11Base::ReleaseAllDeviceBuffers.  Buffers are
 // created and destroyed on loader threads too.
-std::mutex g_BufferListMutex;
+// dimhotepus: tier0 fast mutex.  Link and unlink are a few pointer writes;
+// only device recovery holds it longer, and recovery is rare.
+CThreadFastMutex g_BufferListMutex;
 CBufferDx11Base *g_pFirstBuffer{nullptr};
 
 }  // namespace
@@ -341,7 +342,7 @@ void CBufferDx11Base::HandleLateCreation() {
 }
 
 void CBufferDx11Base::Link() {
-  std::scoped_lock lock{g_BufferListMutex};
+  AUTO_LOCK(g_BufferListMutex);
   m_pPrevBuffer = nullptr;
   m_pNextBuffer = g_pFirstBuffer;
   if (g_pFirstBuffer) g_pFirstBuffer->m_pPrevBuffer = this;
@@ -349,7 +350,7 @@ void CBufferDx11Base::Link() {
 }
 
 void CBufferDx11Base::Unlink() {
-  std::scoped_lock lock{g_BufferListMutex};
+  AUTO_LOCK(g_BufferListMutex);
   if (m_pPrevBuffer) {
     m_pPrevBuffer->m_pNextBuffer = m_pNextBuffer;
   } else {
@@ -361,7 +362,7 @@ void CBufferDx11Base::Unlink() {
 }
 
 void CBufferDx11Base::ReleaseAllDeviceBuffers() {
-  std::scoped_lock lock{g_BufferListMutex};
+  AUTO_LOCK(g_BufferListMutex);
   for (CBufferDx11Base *b{g_pFirstBuffer}; b; b = b->m_pNextBuffer) {
     // Recovery runs between frames, nothing is locked then.
     Assert(!b->m_bMapped);
@@ -377,7 +378,7 @@ void CBufferDx11Base::RestoreAllDeviceBuffers(int &count, size_t &bytes) {
   count = 0;
   bytes = 0;
 
-  std::scoped_lock lock{g_BufferListMutex};
+  AUTO_LOCK(g_BufferListMutex);
   for (CBufferDx11Base *b{g_pFirstBuffer}; b; b = b->m_pNextBuffer) {
     // Dynamic buffers: created on their next lock, contents are per frame.
     // Static ones never written: created on their first upload.

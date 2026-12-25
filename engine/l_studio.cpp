@@ -952,6 +952,16 @@ private:
 	void DestroyStaticPropColorData( ModelInstanceHandle_t handle );
 	bool UpdateStaticPropColorData( IHandleEntity *pEnt, ModelInstanceHandle_t handle );
 	void ProtectColorDataIfQueued( DataCacheHandle_t );
+	// dimhotepus: Removes a color mesh entry now, or later when frames in flight
+	// (queued mode) or a pending .vhv load no longer hold it locked.
+	void RemoveColorMeshData( DataCacheHandle_t hColorMesh );
+	// Retries the removals that found their entry locked, bFinishLoads first
+	// finishes their pending .vhv / .ppl loads (device release).
+	void RemovePendingColorMeshData( bool bFinishLoads );
+	// Finishes the pending .vhv / .ppl loads of a color mesh entry.
+	void FinishColorMeshLoads( DataCacheHandle_t hColorMesh );
+	// Model file of a color mesh entry, for messages.
+	void GetColorMeshName( DataCacheHandle_t hColorMesh, OUT_Z_CAP(nMaxLen) char *pDest, intp nMaxLen );
 
 	void ValidateStaticPropColorData( ModelInstanceHandle_t handle );
 	bool LoadStaticPropColorData( IHandleEntity *pProp, DataCacheHandle_t colorMeshHandle, studiohwdata_t *pStudioHWData );
@@ -1002,6 +1012,12 @@ private:
 
 	// Allocator for static prop color mesh vertex buffers (all are pooled into one VB)
 	CPooledVBAllocator_ColorMesh	m_colorMeshVBAllocator;
+
+	// dimhotepus: Color mesh entries whose removal found them locked.  The cache
+	// refuses to remove a locked entry, and the dropped handle left it (with its
+	// static vertex buffers) in the cache until a flush.  Main thread only, like
+	// the instances.
+	CUtlVector<DataCacheHandle_t> m_PendingColorMeshRemovals;
 };
 
 
@@ -1114,6 +1130,9 @@ bool CModelRender::Init()
 //-----------------------------------------------------------------------------
 void CModelRender::Shutdown()
 {
+	// dimhotepus: The section frees every entry, locked ones too.
+	m_PendingColorMeshRemovals.Purge();
+
 	// end the managed section
 	CCacheClientBaseClass::Shutdown();
 }
@@ -3349,6 +3368,10 @@ CColorMeshData *CModelRender::FindOrCreateStaticPropColorData( ModelInstanceHand
 		return NULL;
 	}
 
+	// dimhotepus: Frames passed since the earlier locked removals, retry them
+	// before adding more.
+	RemovePendingColorMeshData( false );
+
 	// create the meshes
 	params.m_fnHandle = instance.m_pModel->fnHandle;
 	instance.m_ColorMeshHandle = CacheCreate( params );
@@ -4234,10 +4257,134 @@ void CModelRender::DestroyStaticPropColorData( ModelInstanceHandle_t handle )
 
 	if ( m_ModelInstances[handle].m_ColorMeshHandle != DC_INVALID_HANDLE )
 	{
-		CacheRemove( m_ModelInstances[handle].m_ColorMeshHandle );
+		// dimhotepus: Not CacheRemove, it ignores a locked entry and the handle
+		// was dropped anyway: the entry stayed in the cache with its meshes.
+		RemoveColorMeshData( m_ModelInstances[handle].m_ColorMeshHandle );
 		m_ModelInstances[handle].m_ColorMeshHandle = DC_INVALID_HANDLE;
 	}
 #endif
+}
+
+
+//-----------------------------------------------------------------------------
+// Removes a color mesh entry, later if it is locked
+//-----------------------------------------------------------------------------
+void CModelRender::RemoveColorMeshData( DataCacheHandle_t hColorMesh )
+{
+#ifndef SWDS
+	Assert( ThreadInMainThread() );
+
+	const DataCacheRemoveResult_t result = GetCacheSection()->Remove( hColorMesh, true );
+	if ( result == DC_LOCKED )
+	{
+		// dimhotepus: Frames in flight (queued mode) still draw from it, or its
+		// .vhv load is pending.  Remove it once unlocked: breaking the lock
+		// would free meshes still in use.
+		m_PendingColorMeshRemovals.AddToTail( hColorMesh );
+
+		char name[MAX_PATH];
+		GetColorMeshName( hColorMesh, name, ssize( name ) );
+		DevMsg( "Static lighting of %s is still in use (%d locks), removed later.\n",
+			name, GetCacheSection()->GetLockCount( hColorMesh ) );
+	}
+#endif
+}
+
+
+//-----------------------------------------------------------------------------
+// Retries the color mesh removals that found their entry locked
+//-----------------------------------------------------------------------------
+void CModelRender::RemovePendingColorMeshData( bool bFinishLoads )
+{
+#ifndef SWDS
+	Assert( ThreadInMainThread() );
+
+	for ( intp i = m_PendingColorMeshRemovals.Count() - 1; i >= 0; --i )
+	{
+		const DataCacheHandle_t hColorMesh = m_PendingColorMeshRemovals[i];
+
+		if ( bFinishLoads )
+		{
+			FinishColorMeshLoads( hColorMesh );
+		}
+
+		// dimhotepus: Name and remove only entries no longer locked, the list is
+		// retried at every instance created or destroyed.
+		if ( GetCacheSection()->GetLockCount( hColorMesh ) == 0 )
+		{
+			char name[MAX_PATH];
+			GetColorMeshName( hColorMesh, name, ssize( name ) );
+
+			const DataCacheRemoveResult_t result = GetCacheSection()->Remove( hColorMesh, true );
+			if ( result != DC_LOCKED )
+			{
+				// Removed now, or the cache discarded it already (flush, age).
+				m_PendingColorMeshRemovals.FastRemove( i );
+
+				if ( result == DC_OK )
+				{
+					DevMsg( "Static lighting of %s removed, no longer in use.\n", name );
+				}
+			}
+		}
+	}
+
+	static_assert( sizeof( m_PendingColorMeshRemovals.Count() ) == sizeof( size_t ),
+		"%zd prints the pending count." );
+
+	if ( bFinishLoads && !m_PendingColorMeshRemovals.IsEmpty() )
+	{
+		CMatRenderContextPtr pRenderContext( materials );
+		if ( pRenderContext->GetCallQueue() )
+		{
+			// Queued frames still draw from them, a later retry removes them.
+			DevMsg( "%zd static lighting entries still in use by queued frames, removed later.\n",
+				m_PendingColorMeshRemovals.Count() );
+		}
+		else
+		{
+			Warning( "%zd static lighting entries still locked with no frame in flight, kept.\n",
+				m_PendingColorMeshRemovals.Count() );
+		}
+	}
+#endif
+}
+
+
+//-----------------------------------------------------------------------------
+// Finishes the pending .vhv / .ppl loads of a color mesh entry
+//-----------------------------------------------------------------------------
+void CModelRender::FinishColorMeshLoads( DataCacheHandle_t hColorMesh )
+{
+	// dimhotepus: Their callbacks unlock.  Locked meanwhile: an unlocked entry
+	// can be discarded by any thread (DestroyResource releases the controls).
+	const auto *pColorMeshData = static_cast<const CColorMeshData *>( GetCacheSection()->Lock( hColorMesh ) );
+	if ( pColorMeshData )
+	{
+		g_pFileSystem->AsyncFinish( pColorMeshData->m_hAsyncControlVertex, true );
+		g_pFileSystem->AsyncFinish( pColorMeshData->m_hAsyncControlTexel, true );
+		GetCacheSection()->Unlock( hColorMesh );
+	}
+}
+
+
+//-----------------------------------------------------------------------------
+// Model file of a color mesh entry
+//-----------------------------------------------------------------------------
+void CModelRender::GetColorMeshName( DataCacheHandle_t hColorMesh, OUT_Z_CAP(nMaxLen) char *pDest, intp nMaxLen )
+{
+	// dimhotepus: Locked while read: an unlocked entry can be discarded (and
+	// freed) by any thread, the render thread's queued unlock included.
+	const auto *pColorMeshData = static_cast<const CColorMeshData *>( GetCacheSection()->Lock( hColorMesh ) );
+	if ( pColorMeshData )
+	{
+		g_pFileSystem->String( pColorMeshData->m_fnHandle, pDest, nMaxLen );
+		GetCacheSection()->Unlock( hColorMesh );
+	}
+	else
+	{
+		V_strncpy( pDest, "(discarded)", nMaxLen );
+	}
 }
 
 
@@ -4251,6 +4398,10 @@ void CModelRender::ReleaseAllStaticPropColorData( void )
 	{
 		PurgeCachedStaticPropColorData();
 	}
+
+	// dimhotepus: Also the entries left locked before: the device (or the model
+	// LODs) they were made for goes away.
+	RemovePendingColorMeshData( true );
 }
 
 
@@ -4283,6 +4434,9 @@ void RestoreAllStaticPropColorData( void )
 ModelInstanceHandle_t CModelRender::CreateInstance( IClientRenderable *pRenderable, LightCacheHandle_t *pCache )
 {
 	Assert( pRenderable );
+
+	// dimhotepus: Retry the color mesh removals left locked, frames passed since.
+	RemovePendingColorMeshData( false );
 
 	// ensure all components are available
 	model_t *pModel = (model_t*)pRenderable->GetModel();
@@ -4507,6 +4661,9 @@ void CModelRender::DestroyInstance( ModelInstanceHandle_t handle )
 {
 	if ( handle == MODEL_INSTANCE_INVALID )
 		return;
+
+	// dimhotepus: Retry the color mesh removals left locked, frames passed since.
+	RemovePendingColorMeshData( false );
 
 	g_pStudioRender->DestroyDecalList( m_ModelInstances[handle].m_DecalHandle );
 #ifndef SWDS

@@ -72,6 +72,11 @@ public:
 	// Returns the number of buffers...
 	virtual int BufferCount() const = 0;
 
+	// dimhotepus: Lists the live static meshes by budget group (the subsystem
+	// that created them), to name the owners of buffers BufferCount reports.
+	// Debug builds only, a no-op in release.
+	virtual void SpewLiveStaticMeshes() const = 0;
+
 	// Use fat vertices (for tools)
 	virtual void UseFatVertices( bool bUseFat ) = 0;
 

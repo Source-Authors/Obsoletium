@@ -2844,8 +2844,11 @@ void CShaderDeviceDx8::ReleaseResources()
 #ifndef NDEBUG
 	const int bufferCount = MeshMgr()->BufferCount();
 
-	for( int i = 0; i < bufferCount; i++ )
+	// dimhotepus: Name the owners of the buffers left (the loop here was
+	// empty), before the assert stops the game.
+	if ( bufferCount != 0 )
 	{
+		MeshMgr()->SpewLiveStaticMeshes();
 	}
 
 	// All meshes cleaned up?

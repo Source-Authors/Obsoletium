@@ -784,7 +784,13 @@ public:
 			auto c = requested.Count();
 			for ( std::remove_reference_t<decltype(requested)>::IndexType_t i = 0; i  < c; ++i )
 			{
-				memhandle_t dat = requested[ i ].handle;
+				const memhandle_t dat = requested[ i ].handle;
+				// dimhotepus: A block still loading stays locked by this manager
+				// until PollForAsyncLoading sees it done.  Nothing polls it after
+				// Clear, and the cache refuses to remove a locked entry: it stayed
+				// forever.  DestroyResource waits for the read, the callback only
+				// sets a flag.
+				GetCacheSection()->BreakLock( dat );
 				CacheRemove( dat );
 			}
 

@@ -929,6 +929,8 @@ public:
 #endif
 	}
 
+	void SpewLiveStaticMeshes() const override;
+
 	CVertexBuffer *GetVertexIDBuffer();
 
 	IVertexBuffer *GetDynamicVertexBuffer( IMaterial *pMaterial, bool buffered = true );
@@ -1021,6 +1023,16 @@ private:
 
 	// 4096 byte static VB containing all-zeros
 	s1::win::com::com_ptr<IDirect3DVertexBuffer9> m_pZeroVertexBuffer;
+
+#ifndef NDEBUG
+	// dimhotepus: Live static meshes, to name the owners of buffers left at
+	// ReleaseResources.  In queued mode CreateStaticMesh runs on the main
+	// thread and DestroyStaticMesh (a queued call) on the render thread, and
+	// LOCK_SHADERAPI is a no-op.  A fast mutex: a few pointer operations, rare
+	// contention.
+	mutable CThreadFastMutex m_StaticMeshesMutex;
+	std::unordered_set<const CMeshDX8 *> m_StaticMeshes;
+#endif
 };
 
 //-----------------------------------------------------------------------------
@@ -5791,6 +5803,12 @@ IMesh* CMeshMgr::CreateStaticMesh( VertexFormat_t format, const char *pTextureBu
 		pNewMesh->SetMorphFormat( pMaterial->GetMorphFormat() );
 		pNewMesh->SetMaterial( pMaterial );
 	}
+#ifndef NDEBUG
+	{
+		AUTO_LOCK( m_StaticMeshesMutex );
+		m_StaticMeshes.insert( pNewMesh );
+	}
+#endif
 	return pNewMesh;
 }
 
@@ -5799,7 +5817,127 @@ void CMeshMgr::DestroyStaticMesh( IMesh* pMesh )
 	// Don't destroy the dynamic mesh!
 	Assert( !IsDynamicMesh( pMesh ) );
 	CBaseMeshDX8* pMeshImp = static_cast<CBaseMeshDX8*>(pMesh);
+#ifndef NDEBUG
+	{
+		// dimhotepus: Static meshes are CMeshDX8 (CreateStaticMesh).
+		static_assert( std::is_base_of_v<CBaseMeshDX8, CMeshDX8>,
+			"Static meshes must derive from CBaseMeshDX8." );
+		AUTO_LOCK( m_StaticMeshesMutex );
+		m_StaticMeshes.erase( static_cast<const CMeshDX8 *>( pMeshImp ) );
+	}
+#endif
 	delete pMeshImp;
+}
+
+//-----------------------------------------------------------------------------
+// Lists the live static meshes by budget group, debug builds only
+//-----------------------------------------------------------------------------
+void CMeshMgr::SpewLiveStaticMeshes() const
+{
+#ifndef NDEBUG
+	// dimhotepus: Name the owners of buffers left at ReleaseResources: the
+	// budget group is the subsystem that created the mesh ("Model Verts" =
+	// studiorender, "World Verts", "Displacement Verts", "Lighting Verts" =
+	// static prop color meshes in the engine).  Materials are not touched, they
+	// can be gone for exactly these meshes.
+	constexpr int kMaxExamples{ 4 };
+
+	struct MeshExample_t
+	{
+		VertexFormat_t m_Format;
+		int m_nVertices;
+		int m_nIndices;
+	};
+
+	struct GroupStats_t
+	{
+		const char *m_pName{ nullptr };
+		int m_nMeshes{ 0 };
+		int m_nVertexBuffers{ 0 };
+		int m_nIndexBuffers{ 0 };
+		int64 m_nVertices{ 0 };
+		int64 m_nIndices{ 0 };
+		int m_nExamples{ 0 };
+		MeshExample_t m_Examples[kMaxExamples]{};
+	};
+	static_assert( std::is_trivially_copyable_v<GroupStats_t>,
+		"GroupStats_t lives in a CUtlVector, which copies with memcpy." );
+
+	CUtlVector<GroupStats_t> groups;
+	std::unordered_set<const CIndexBuffer *> indexBuffers;
+	int nStaticVertexBuffers = 0;
+	size_t nStaticMeshes = 0;
+
+	{
+		AUTO_LOCK( m_StaticMeshesMutex );
+		nStaticMeshes = m_StaticMeshes.size();
+
+		for ( const CMeshDX8 *pMesh : m_StaticMeshes )
+		{
+			const char *pName = pMesh->m_pTextureGroupName ? pMesh->m_pTextureGroupName : "(no group)";
+
+			intp iGroup = 0;
+			while ( iGroup < groups.Count() && V_strcmp( groups[iGroup].m_pName, pName ) != 0 )
+			{
+				++iGroup;
+			}
+			if ( iGroup == groups.Count() )
+			{
+				iGroup = groups.AddToTail( GroupStats_t{ pName } );
+			}
+
+			GroupStats_t &group = groups[iGroup];
+			++group.m_nMeshes;
+
+			const int nVertices = pMesh->m_pVertexBuffer ? pMesh->m_pVertexBuffer->VertexCount() : 0;
+			const int nIndices = pMesh->m_pIndexBuffer ? pMesh->m_pIndexBuffer->IndexCount() : 0;
+
+			if ( pMesh->m_pVertexBuffer )
+			{
+				++group.m_nVertexBuffers;
+				group.m_nVertices += nVertices;
+				++nStaticVertexBuffers;
+			}
+
+			// Index buffers are reference counted and can be shared.
+			if ( pMesh->m_pIndexBuffer && indexBuffers.insert( pMesh->m_pIndexBuffer ).second )
+			{
+				++group.m_nIndexBuffers;
+				group.m_nIndices += nIndices;
+			}
+
+			if ( group.m_nExamples < kMaxExamples && ( pMesh->m_pVertexBuffer || pMesh->m_pIndexBuffer ) )
+			{
+				group.m_Examples[group.m_nExamples++] = { pMesh->GetVertexFormat(), nVertices, nIndices };
+			}
+		}
+	}
+
+	const int nVertexBuffers = CVertexBuffer::BufferCount();
+	const int nIndexBuffers = CIndexBuffer::BufferCount();
+
+	Warning( __FUNCTION__ ": %d vertex and %d index buffers alive, %zu static meshes:\n",
+		nVertexBuffers, nIndexBuffers, nStaticMeshes );
+
+	for ( const GroupStats_t &group : groups )
+	{
+		Warning( "  '%s': %d meshes, %d vertex buffers (%lld vertices), %d index buffers (%lld indices).\n",
+			group.m_pName, group.m_nMeshes,
+			group.m_nVertexBuffers, static_cast<long long>( group.m_nVertices ),
+			group.m_nIndexBuffers, static_cast<long long>( group.m_nIndices ) );
+
+		for ( int i = 0; i < group.m_nExamples; ++i )
+		{
+			const MeshExample_t &example = group.m_Examples[i];
+			Warning( "    format 0x%llx, %d vertices, %d indices.\n",
+				static_cast<unsigned long long>( example.m_Format ), example.m_nVertices, example.m_nIndices );
+		}
+	}
+
+	Warning( "  Not owned by static meshes: %d vertex buffers, %d index buffers.\n",
+		nVertexBuffers - nStaticVertexBuffers,
+		nIndexBuffers - static_cast<int>( indexBuffers.size() ) );
+#endif
 }
 
 //-----------------------------------------------------------------------------
