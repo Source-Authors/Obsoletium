@@ -305,8 +305,9 @@ template<unsigned declSize>
 		++i;
 	}
 
+	constexpr int kMaxUserDataSize{ VERTEX_ELEMENT_USERDATA4 - VERTEX_ELEMENT_USERDATA1 + 1 };
 	const int userDataSize = UserDataSize(fmt);
-	if ( userDataSize > 0 )
+	if ( userDataSize > 0 && userDataSize <= kMaxUserDataSize )
 	{
 		Assert( userDataSize == 4 ); // This is actually only ever used for tangents
 		pDecl[i].Stream = 0;
@@ -325,12 +326,19 @@ template<unsigned declSize>
 		pDecl[i].Usage = D3DDECLUSAGE_TANGENT;
 		pDecl[i].UsageIndex = 0;
 		// dimhotepus: The element is USERDATA1 plus the size - 1.
-		static_assert( VERTEX_ELEMENT_USERDATA4 - VERTEX_ELEMENT_USERDATA1 == 3,
-			"User data elements 1-4 are not consecutive." );
+		static_assert( kMaxUserDataSize == 4, "User data elements 1-4 are not consecutive." );
 		const VertexElement_t userDataElement = static_cast<VertexElement_t>( VERTEX_ELEMENT_USERDATA1 + ( userDataSize - 1 ) );
 		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( userDataElement, compressionType ) );
 		offset += GetVertexElementSize( userDataElement, compressionType );
 		++i;
+	}
+	else if ( userDataSize > kMaxUserDataSize )
+	{
+		// dimhotepus: Sizes 1-4 have an element; the format has 3 bits (up to 7)
+		// and a larger size became a texture coordinate element.  Fail the whole
+		// declaration, as for an oversized texture coordinate.
+		AssertMsg( false, "User data size %d is over %d.", userDataSize, kMaxUserDataSize );
+		return false;
 	}
 
 	if ( bStaticLit )

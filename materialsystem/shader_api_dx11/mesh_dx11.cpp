@@ -5388,6 +5388,13 @@ void CMeshMgr::DestroyVertexBuffer( IVertexBuffer *pVertexBuffer )
 {
 	if ( pVertexBuffer && !IsDynamicVertexBuffer( pVertexBuffer ) )
 	{
+		// dimhotepus: Unbind it.  It stayed bound and Draw used the freed buffer.
+		if ( m_pCurrentVertexBuffer && static_cast<IVertexBuffer *>( m_pCurrentVertexBuffer ) == pVertexBuffer )
+		{
+			m_pCurrentVertexBuffer = nullptr;
+			m_pCurrentVertexStride[0] = 0;
+		}
+
 		delete pVertexBuffer;
 	}
 }
@@ -5396,6 +5403,12 @@ void CMeshMgr::DestroyIndexBuffer( IIndexBuffer *pIndexBuffer )
 {
 	if ( pIndexBuffer && !IsDynamicIndexBuffer( pIndexBuffer ) )
 	{
+		// dimhotepus: Unbind it.  It stayed bound and Draw used the freed buffer.
+		if ( m_pCurrentIndexBuffer && static_cast<IIndexBuffer *>( m_pCurrentIndexBuffer ) == pIndexBuffer )
+		{
+			m_pCurrentIndexBuffer = nullptr;
+		}
+
 		delete pIndexBuffer;
 	}
 }
@@ -5586,18 +5599,40 @@ bool CMeshMgr::SetRenderState( int nVertexOffsetInBytes, int nFirstVertexIdx, Ve
 	return true;
 }
 
+// Indices per primitive of the only type the bound buffer draw supports.
+static constexpr int kBoundBufferIndicesPerTriangle = 3;
+
 void CMeshMgr::BindVertexBuffer( int nStreamID, IVertexBuffer *pVertexBuffer, int nOffsetInBytes, int nFirstVertex, int nVertexCount, VertexFormat_t fmt, int nRepetitions )
 {
-	// FIXME: Multiple stream support isn't implemented yet
-	Assert( nStreamID == 0 );
+	static_assert( std::extent_v<decltype( m_pVertexBufferOffset )> == MAX_DX11_STREAMS );
+	static_assert( std::extent_v<decltype( m_pCurrentVertexStride )> == MAX_DX11_STREAMS );
+	static_assert( std::extent_v<decltype( m_pFirstVertex )> == MAX_DX11_STREAMS );
+	static_assert( std::extent_v<decltype( m_pVertexCount )> == MAX_DX11_STREAMS );
 
-	m_pCurrentVertexBuffer = static_cast< CVertexBufferDx11 * >( pVertexBuffer ); 
-	m_CurrentVertexFormat = fmt;
-	m_pVertexBufferOffset[nStreamID] = nOffsetInBytes;
-	m_pCurrentVertexStride[nStreamID] = m_pCurrentVertexBuffer->VertexSize();
-	m_pFirstVertex[nStreamID] = nFirstVertex;
-	m_pVertexCount[nStreamID] = nVertexCount; 
-	m_pVertexIDBuffer = NULL;
+	// FIXME: Multiple stream support isn't implemented yet
+	// dimhotepus: Only stream 0.  Another id replaced the stream 0 buffer with
+	// its own (drawn with stream 0's offset / stride), and an id outside
+	// [0, MAX_DX11_STREAMS) wrote past the per stream arrays: ignore the bind.
+	if ( nStreamID == 0 )
+	{
+		m_pCurrentVertexBuffer = static_cast< CVertexBufferDx11 * >( pVertexBuffer );
+		m_CurrentVertexFormat = fmt;
+		m_pVertexBufferOffset[nStreamID] = nOffsetInBytes;
+		// dimhotepus: nullptr unbinds (crashed here), Draw skips with no buffer.
+		m_pCurrentVertexStride[nStreamID] = m_pCurrentVertexBuffer ? m_pCurrentVertexBuffer->VertexSize() : 0;
+		m_pFirstVertex[nStreamID] = nFirstVertex;
+		m_pVertexCount[nStreamID] = nVertexCount;
+		m_pVertexIDBuffer = NULL;
+	}
+	else
+	{
+		static std::atomic_bool s_bWarned{ false };
+		AssertMsg( false, "%s: stream %d is not supported (only 0), bind ignored.\n", __FUNCTION__, nStreamID );
+		if ( !s_bWarned.exchange( true ) )
+		{
+			Warning( "%s: stream %d is not supported (only 0), bind ignored.\n", __FUNCTION__, nStreamID );
+		}
+	}
 }
 
 void CMeshMgr::BindIndexBuffer( IIndexBuffer *pIndexBuffer, int nOffsetInBytes )
@@ -5613,15 +5648,43 @@ void CMeshMgr::Draw( MaterialPrimitiveType_t primitiveType, int nFirstIndex, int
 //	Assert( !IsUsingMorphData() );
 //	Assert( !m_pColorMesh );
 
-	SetRenderState( m_pVertexBufferOffset[0], /* nFirstVertexIdx */0, m_CurrentVertexFormat, m_pCurrentVertexStride[0] );
+	// dimhotepus: Only what RenderPassWithVertexAndIndexBuffers draws right: a
+	// triangle list (indices / 3 primitives) of at least one triangle from bound
+	// buffers.  Another type was drawn as a triangle list (broken geometry), no
+	// bound buffer crashed in SetRenderState, and a negative first index / vertex
+	// or no vertices went to D3D: skip such draws.
+	if ( primitiveType == MATERIAL_TRIANGLES &&
+		nFirstIndex >= 0 && nIndexCount >= kBoundBufferIndicesPerTriangle &&
+		m_pCurrentVertexBuffer && m_pCurrentIndexBuffer &&
+		m_pFirstVertex[0] >= 0 && m_pVertexCount[0] > 0 )
+	{
+		// dimhotepus: Deactivated (removed / occluded device): no draw, as for
+		// meshes.  It committed state and drew the material for nothing.
+		if ( SetRenderState( m_pVertexBufferOffset[0], /* nFirstVertexIdx */0, m_CurrentVertexFormat, m_pCurrentVertexStride[0] ) )
+		{
+			m_PrimitiveType = MATERIAL_TRIANGLES;
 
-	m_PrimitiveType = MATERIAL_TRIANGLES;
-	Assert( primitiveType == MATERIAL_TRIANGLES );
+			m_nFirstIndex = nFirstIndex;
+			m_nNumIndices = nIndexCount;
 
-	m_nFirstIndex = nFirstIndex;
-	m_nNumIndices = nIndexCount;
-
-	ShaderAPI()->DrawWithVertexAndIndexBuffers();
+			ShaderAPI()->DrawWithVertexAndIndexBuffers();
+		}
+	}
+	else
+	{
+		static std::atomic_bool s_bWarned{ false };
+		AssertMsg( false, "%s: can't draw primitive type %d, first index %d, %d indices, vertex buffer %p [%d, +%d), index buffer %p: draw skipped.\n",
+			__FUNCTION__, static_cast<int>( primitiveType ), nFirstIndex, nIndexCount,
+			static_cast<const void *>( m_pCurrentVertexBuffer ), m_pFirstVertex[0], m_pVertexCount[0],
+			static_cast<const void *>( m_pCurrentIndexBuffer ) );
+		if ( !s_bWarned.exchange( true ) )
+		{
+			Warning( "%s: can't draw primitive type %d, first index %d, %d indices, vertex buffer %p [%d, +%d), index buffer %p: draw skipped.\n",
+				__FUNCTION__, static_cast<int>( primitiveType ), nFirstIndex, nIndexCount,
+				static_cast<const void *>( m_pCurrentVertexBuffer ), m_pFirstVertex[0], m_pVertexCount[0],
+				static_cast<const void *>( m_pCurrentIndexBuffer ) );
+		}
+	}
 }
 
 void CMeshMgr::RenderPassWithVertexAndIndexBuffers( void )

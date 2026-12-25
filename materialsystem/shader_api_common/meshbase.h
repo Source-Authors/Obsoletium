@@ -17,6 +17,8 @@
 #include "materialsystem/imesh.h"
 #include "materialsystem/imaterial.h"
 
+#include <atomic>
+
 
 //-----------------------------------------------------------------------------
 // Base vertex buffer
@@ -111,7 +113,7 @@ inline void ComputeVertexDesc( unsigned char * pBuffer, VertexFormat_t vertexFor
 	int nVertexSizesToSet = 0;
 	// dimhotepus: 32 ok for float and SIMD code.
 	alignas(32) static ModelVertexDX8_t temp[4];
-	float *dummyData = (float*)&temp; // should be larger than any CMeshBuilder command can set.
+	float *dummyData = reinterpret_cast<float *>( temp ); // should be larger than any CMeshBuilder command can set.
 
 	// Determine which vertex compression type this format specifies (affects element sizes/decls):
 	VertexCompressionType_t compression = CompressionType( vertexFormat );
@@ -184,7 +186,7 @@ inline void ComputeVertexDesc( unsigned char * pBuffer, VertexFormat_t vertexFor
 		desc.m_pBoneWeight = dummyData;
 		desc.m_VertexSize_BoneWeight = 0;
 
-		desc.m_pBoneMatrixIndex = (unsigned char*)dummyData;
+		desc.m_pBoneMatrixIndex = reinterpret_cast<unsigned char *>( dummyData );
 		desc.m_VertexSize_BoneMatrixIndex = 0;
 	}
 
@@ -209,7 +211,7 @@ inline void ComputeVertexDesc( unsigned char * pBuffer, VertexFormat_t vertexFor
 	}
 	else
 	{
-		desc.m_pColor = (unsigned char*)dummyData;
+		desc.m_pColor = reinterpret_cast<unsigned char *>( dummyData );
 		desc.m_VertexSize_Color = 0;
 	}
 
@@ -221,25 +223,48 @@ inline void ComputeVertexDesc( unsigned char * pBuffer, VertexFormat_t vertexFor
 	}
 	else
 	{
-		desc.m_pSpecular = (unsigned char*)dummyData;
+		desc.m_pSpecular = reinterpret_cast<unsigned char *>( dummyData );
 		desc.m_VertexSize_Specular = 0;
 	}
 
 	// Set up texture coordinates
+	constexpr VertexElement_t texCoordElements[]{ VERTEX_ELEMENT_TEXCOORD1D_0, VERTEX_ELEMENT_TEXCOORD2D_0, VERTEX_ELEMENT_TEXCOORD3D_0, VERTEX_ELEMENT_TEXCOORD4D_0 };
+	constexpr int kMaxTexCoordSize{ static_cast<int>( sizeof( texCoordElements ) / sizeof( texCoordElements[0] ) ) };
+	// dimhotepus: The element is the first one of its size plus the coordinate
+	// index, so each size has VERTEX_MAX_TEXTURE_COORDINATES consecutive ones.
+	static_assert( VERTEX_ELEMENT_TEXCOORD2D_0 - VERTEX_ELEMENT_TEXCOORD1D_0 == VERTEX_MAX_TEXTURE_COORDINATES &&
+		VERTEX_ELEMENT_TEXCOORD3D_0 - VERTEX_ELEMENT_TEXCOORD2D_0 == VERTEX_MAX_TEXTURE_COORDINATES &&
+		VERTEX_ELEMENT_TEXCOORD4D_0 - VERTEX_ELEMENT_TEXCOORD3D_0 == VERTEX_MAX_TEXTURE_COORDINATES &&
+		VERTEX_ELEMENT_TEXCOORD4D_7 - VERTEX_ELEMENT_TEXCOORD4D_0 + 1 == VERTEX_MAX_TEXTURE_COORDINATES,
+		"Texture coordinate elements are not VERTEX_MAX_TEXTURE_COORDINATES consecutive ones per size." );
 	for ( i = 0; i < VERTEX_MAX_TEXTURE_COORDINATES; ++i )
 	{
 		// FIXME: compress texcoords to SHORT2N/SHORT4N, with a scale rolled into the texture transform
-		VertexElement_t texCoordElements[4] = { VERTEX_ELEMENT_TEXCOORD1D_0, VERTEX_ELEMENT_TEXCOORD2D_0, VERTEX_ELEMENT_TEXCOORD3D_0, VERTEX_ELEMENT_TEXCOORD4D_0 };
-		int nSize = TexCoordSize( i, vertexFormat );
-		if ( nSize != 0 )
+		const int nSize = TexCoordSize( i, vertexFormat );
+		// dimhotepus: Sizes 1-4 have an element; the format has 3 bits (up to 7)
+		// and a larger size read past texCoordElements.  It has no element now,
+		// as in the DX11 input layout, so offsets after it still match there.
+		if ( nSize > 0 && nSize <= kMaxTexCoordSize )
 		{
 			desc.m_pTexCoord[i] = reinterpret_cast<float*>(pBuffer + offset);
-			VertexElement_t texCoordElement = (VertexElement_t)( texCoordElements[ nSize - 1 ] + i );
+			const VertexElement_t texCoordElement = static_cast<VertexElement_t>( texCoordElements[ nSize - 1 ] + i );
 			offset += GetVertexElementSize( texCoordElement, compression );
 			pVertexSizesToSet[nVertexSizesToSet++] = &desc.m_VertexSize_TexCoord[i];
 		}
 		else
 		{
+			if ( nSize != 0 )
+			{
+				static std::atomic_bool s_bWarned{ false };
+				AssertMsg( false, "Vertex format 0x%llx texture coordinate %d size %d is over %d, skipped.\n",
+					static_cast<unsigned long long>( vertexFormat ), i, nSize, kMaxTexCoordSize );
+				if ( !s_bWarned.exchange( true ) )
+				{
+					Warning( "Vertex format 0x%llx texture coordinate %d size %d is over %d, skipped.\n",
+						static_cast<unsigned long long>( vertexFormat ), i, nSize, kMaxTexCoordSize );
+				}
+			}
+
 			desc.m_pTexCoord[i] = dummyData;
 			desc.m_VertexSize_TexCoord[i] = 0;
 		}
@@ -274,11 +299,16 @@ inline void ComputeVertexDesc( unsigned char * pBuffer, VertexFormat_t vertexFor
 	}
 
 	// User data..
-	int userDataSize = UserDataSize( vertexFormat );
-	if ( userDataSize > 0 )
+	constexpr int kMaxUserDataSize{ VERTEX_ELEMENT_USERDATA4 - VERTEX_ELEMENT_USERDATA1 + 1 };
+	static_assert( kMaxUserDataSize == 4, "User data elements 1-4 are not consecutive." );
+	const int userDataSize = UserDataSize( vertexFormat );
+	// dimhotepus: Sizes 1-4 have an element; the format has 3 bits (up to 7)
+	// and a larger size became a texture coordinate element.  No element now,
+	// as in the DX11 input layout.
+	if ( userDataSize > 0 && userDataSize <= kMaxUserDataSize )
 	{
 		desc.m_pUserData = reinterpret_cast<float*>(pBuffer + offset);
-		VertexElement_t userDataElement = (VertexElement_t)( VERTEX_ELEMENT_USERDATA1 + ( userDataSize - 1 ) );
+		const VertexElement_t userDataElement = static_cast<VertexElement_t>( VERTEX_ELEMENT_USERDATA1 + ( userDataSize - 1 ) );
 		// See PackNormal_[SHORT2|UBYTE4|HEND3N] in mathlib.h for the compression algorithm
 		offset += GetVertexElementSize( userDataElement, compression );
 
@@ -286,6 +316,18 @@ inline void ComputeVertexDesc( unsigned char * pBuffer, VertexFormat_t vertexFor
 	}
 	else
 	{
+		if ( userDataSize != 0 )
+		{
+			static std::atomic_bool s_bWarned{ false };
+			AssertMsg( false, "Vertex format 0x%llx user data size %d is over %d, skipped.\n",
+				static_cast<unsigned long long>( vertexFormat ), userDataSize, kMaxUserDataSize );
+			if ( !s_bWarned.exchange( true ) )
+			{
+				Warning( "Vertex format 0x%llx user data size %d is over %d, skipped.\n",
+					static_cast<unsigned long long>( vertexFormat ), userDataSize, kMaxUserDataSize );
+			}
+		}
+
 		desc.m_pUserData = dummyData;
 		desc.m_VertexSize_UserData = 0;
 	}

@@ -9,6 +9,8 @@
 #include <d3d11shader.h>
 #include <dxgiformat.h>
 
+#include <iterator>
+
 #include "tier0/dbg.h"
 #include "tier1/strtools.h"
 #include "materialsystem/imaterial.h"
@@ -194,24 +196,56 @@ void ComputeVertexSpec(VertexFormat_t fmt, unsigned flags, CInputDesc &desc) {
     add("COLOR", 1, VERTEX_ELEMENT_SPECULAR);
   }
 
-  constexpr VertexElement_t tex_coord_dimensions[4] = {
+  constexpr VertexElement_t tex_coord_dimensions[] = {
       VERTEX_ELEMENT_TEXCOORD1D_0, VERTEX_ELEMENT_TEXCOORD2D_0,
       VERTEX_ELEMENT_TEXCOORD3D_0, VERTEX_ELEMENT_TEXCOORD4D_0};
+  constexpr int kMaxTexCoordSize{static_cast<int>(std::size(tex_coord_dimensions))};
+  // dimhotepus: The element is the first one of its size plus the coordinate
+  // index, so each size has VERTEX_MAX_TEXTURE_COORDINATES consecutive ones.
+  static_assert(
+      VERTEX_ELEMENT_TEXCOORD2D_0 - VERTEX_ELEMENT_TEXCOORD1D_0 ==
+              VERTEX_MAX_TEXTURE_COORDINATES &&
+          VERTEX_ELEMENT_TEXCOORD3D_0 - VERTEX_ELEMENT_TEXCOORD2D_0 ==
+              VERTEX_MAX_TEXTURE_COORDINATES &&
+          VERTEX_ELEMENT_TEXCOORD4D_0 - VERTEX_ELEMENT_TEXCOORD3D_0 ==
+              VERTEX_MAX_TEXTURE_COORDINATES &&
+          VERTEX_ELEMENT_TEXCOORD4D_7 - VERTEX_ELEMENT_TEXCOORD4D_0 + 1 ==
+              VERTEX_MAX_TEXTURE_COORDINATES,
+      "Texture coordinate elements are not VERTEX_MAX_TEXTURE_COORDINATES "
+      "consecutive ones per size.");
   for (unsigned j = 0; j < VERTEX_MAX_TEXTURE_COORDINATES; ++j) {
     const int coord_size = TexCoordSize(j, fmt);
     if (coord_size <= 0) continue;
 
-    Assert(coord_size <= 4);
-    const auto element = static_cast<VertexElement_t>(
-        tex_coord_dimensions[coord_size - 1] + j);
-    add("TEXCOORD", j, element);
+    // dimhotepus: Sizes 1-4 have an element; the format has 3 bits (up to 7)
+    // and a larger size read past tex_coord_dimensions.  Skipped, as
+    // ComputeVertexDesc skips it, so the offsets after it match; the shader
+    // gets zeros (AddMissingShaderInputs).
+    if (coord_size <= kMaxTexCoordSize) {
+      const auto element = static_cast<VertexElement_t>(
+          tex_coord_dimensions[coord_size - 1] + j);
+      add("TEXCOORD", j, element);
+    } else {
+      AssertMsg(false, "Texture coordinate %u size %d is over %d, skipped.", j,
+                coord_size, kMaxTexCoordSize);
+    }
   }
 
   if (fmt & VERTEX_TANGENT_S) add("TANGENT", 0, VERTEX_ELEMENT_TANGENT_S);
   if (fmt & VERTEX_TANGENT_T) add("BINORMAL", 0, VERTEX_ELEMENT_TANGENT_T);
 
+  constexpr int kMaxUserDataSize{VERTEX_ELEMENT_USERDATA4 -
+                                 VERTEX_ELEMENT_USERDATA1 + 1};
+  static_assert(kMaxUserDataSize == 4,
+                "User data elements 1-4 are not consecutive.");
   const int user_data_size = UserDataSize(fmt);
-  if (user_data_size > 0) {
+  // dimhotepus: Sizes 1-4 have an element; the format has 3 bits (up to 7) and
+  // a larger size became a texture coordinate element.  Skipped, as
+  // ComputeVertexDesc skips it.
+  AssertMsg(user_data_size <= kMaxUserDataSize,
+            "User data size %d is over %d, skipped.", user_data_size,
+            kMaxUserDataSize);
+  if (user_data_size > 0 && user_data_size <= kMaxUserDataSize) {
     // This is actually only ever used for tangents.
     Assert(user_data_size == 4);
     const auto element = static_cast<VertexElement_t>(
