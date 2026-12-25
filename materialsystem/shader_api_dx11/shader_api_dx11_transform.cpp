@@ -25,6 +25,7 @@
 #include "tier1/convar.h"
 #include "tier1/strtools.h"
 
+#include <algorithm>
 #include <atomic>
 
 #include "commandbufferreader.h"
@@ -1994,28 +1995,68 @@ void CShaderAPIDx11::MarkMatrixTransformChanged( TransformType_t type )
 void CShaderAPIDx11::PushDeformation( DeformationBase_t const *pDef )
 {
 	Assert( m_pDeformationStackPtr > m_DeformationStack );
-	--m_pDeformationStackPtr;
-	m_pDeformationStackPtr->m_nDeformationType = pDef->m_eType;
-
-	switch( pDef->m_eType )
+	// dimhotepus: Checked in release too, the stack grows down from its end.
+	if ( m_pDeformationStackPtr > m_DeformationStack )
 	{
-		case DEFORMATION_CLAMP_TO_BOX_IN_WORLDSPACE:
+		--m_pDeformationStackPtr;
+		m_pDeformationStackPtr->m_nDeformationType = pDef->m_eType;
+
+		switch( pDef->m_eType )
 		{
-			BoxDeformation_t const *pBox = reinterpret_cast< const BoxDeformation_t *>( pDef );
-			m_pDeformationStackPtr->m_nNumParameters = 16;
-			memcpy( m_pDeformationStackPtr->m_flDeformationParameters, pBox, 16 * sizeof( float ) );
+			case DEFORMATION_CLAMP_TO_BOX_IN_WORLDSPACE:
+			{
+				BoxDeformation_t const *pBox = static_cast< const BoxDeformation_t *>( pDef );
+				static_assert( sizeof( m_pDeformationStackPtr->m_flDeformationParameters ) >= 16 * sizeof( float ),
+					"Box deformation has 16 parameters." );
+				static_assert( sizeof( Vector ) == 3 * sizeof( float ), "Vector is xyz." );
+				m_pDeformationStackPtr->m_nNumParameters = 16;
+				// dimhotepus: Four float4 rows, member by member.  It copied 16 floats
+				// from the struct start, which is m_eType: the parameters were one
+				// float off (ApplyDeformation reads the clamp box from rows 2 and 3).
+				float *pParams = m_pDeformationStackPtr->m_flDeformationParameters;
+				const auto copyRow = [&pParams]( const Vector &xyz, const float &w )
+				{
+					memcpy( pParams, &xyz, 3 * sizeof( float ) );
+					memcpy( pParams + 3, &w, sizeof( float ) );
+					pParams += 4;
+				};
+				copyRow( pBox->m_SourceMins, pBox->m_flPad0 );
+				copyRow( pBox->m_SourceMaxes, pBox->m_flPad1 );
+				copyRow( pBox->m_ClampMins, pBox->m_flPad2 );
+				copyRow( pBox->m_ClampMaxes, pBox->m_flPad3 );
+			}
+			break;
+
+			default:
+				Assert( 0 );
+				// dimhotepus: No parameters, was the previous entry's count.
+				m_pDeformationStackPtr->m_nNumParameters = 0;
 		}
-		break;
-		
-		default:
-			Assert( 0 );
+		return;
 	}
+
+	static std::atomic_bool s_bWarned{ false };
+	if ( !s_bWarned.exchange( true ) )
+	{
+		Warning( "PushDeformation: more than %d deformations pushed, extra ignored.\n",
+			DEFORMATION_STACK_DEPTH );
+	}
+	++m_nDeformationOverflowCount;
 }
 
 void CShaderAPIDx11::PopDeformation( )
 {
-	Assert( m_pDeformationStackPtr != m_DeformationStack + DEFORMATION_STACK_DEPTH );
-	++m_pDeformationStackPtr;
+	// dimhotepus: A push which overflowed pushed nothing, its pop pops nothing.
+	// Underflow is checked in release too.
+	if ( m_nDeformationOverflowCount == 0 )
+	{
+		Assert( m_pDeformationStackPtr != m_DeformationStack + DEFORMATION_STACK_DEPTH );
+		if ( m_pDeformationStackPtr != m_DeformationStack + DEFORMATION_STACK_DEPTH )
+			++m_pDeformationStackPtr;
+		return;
+	}
+
+	--m_nDeformationOverflowCount;
 }
 
 intp CShaderAPIDx11::GetNumActiveDeformations( void ) const
@@ -2031,10 +2072,14 @@ int CShaderAPIDx11::GetPackedDeformationInformation( int nMaskOfUnderstoodDeform
 													 int *pDefCombosOut ) const
 {
 	int nCombosFound = 0;
-	memset( pDefCombosOut, 0, sizeof( pDefCombosOut[0] ) * nMaximumDeformations );
-	size_t nRemainingBufferSize = nBufferSize;
+	// dimhotepus: Negative sizes are 0.  pDefCombosOut holds nMaximumDeformations
+	// entries: more understood deformations wrote past it.
+	const int nMaxCombos = std::max( nMaximumDeformations, 0 );
+	memset( pDefCombosOut, 0, sizeof( pDefCombosOut[0] ) * nMaxCombos );
+	size_t nRemainingBufferSize = static_cast<size_t>( std::max( nBufferSize, 0 ) );
 
-	for( const Deformation_t *i = m_DeformationStack + DEFORMATION_STACK_DEPTH -1; i >= m_pDeformationStackPtr; i-- )
+	for( const Deformation_t *i = m_DeformationStack + DEFORMATION_STACK_DEPTH -1;
+		i >= m_pDeformationStackPtr && nCombosFound < nMaxCombos; i-- )
 	{
 		int nFloatsOut = 4 * ( ( i->m_nNumParameters + 3 )>> 2 );
 		if ( 

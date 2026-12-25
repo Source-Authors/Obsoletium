@@ -1113,6 +1113,9 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
 
   Deformation_t m_DeformationStack[DEFORMATION_STACK_DEPTH];
   Deformation_t *m_pDeformationStackPtr;
+  // dimhotepus: Pushes past the stack depth, which pushed nothing.  Their pops
+  // pop nothing.
+  int m_nDeformationOverflowCount;
 
   // Render parameters
   int IntRenderingParameters[MAX_INT_RENDER_PARMS];

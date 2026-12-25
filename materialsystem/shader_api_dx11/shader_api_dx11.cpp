@@ -321,6 +321,7 @@ CShaderAPIDx11::CShaderAPIDx11()
   memset(FloatRenderingParameters, 0, sizeof(FloatRenderingParameters));
   memset(VectorRenderingParameters, 0, sizeof(VectorRenderingParameters));
   m_pDeformationStackPtr = m_DeformationStack + DEFORMATION_STACK_DEPTH;
+  m_nDeformationOverflowCount = 0;
   m_VertexShaderFogParams[0] = m_VertexShaderFogParams[1] = 0.0f;
 
   memset(m_VSFloatConstants, 0, sizeof(m_VSFloatConstants));
