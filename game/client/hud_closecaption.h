@@ -50,7 +50,8 @@ struct AsyncCaption_t
 	};
 
 	// dimhotepus: Add explicit copy ctor.
-	AsyncCaption_t( const AsyncCaption_t& rhs )
+	AsyncCaption_t( const AsyncCaption_t &rhs )
+		: m_RequestedBlocks( 0, 0, BlockInfo_t::Less )
 	{
 		m_CaptionDirectory = rhs.m_CaptionDirectory;
 		m_Header = rhs.m_Header;
