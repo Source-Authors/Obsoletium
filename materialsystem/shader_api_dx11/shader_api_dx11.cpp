@@ -596,9 +596,10 @@ void CShaderAPIDx11::InitRenderState() {
   // state to something well defined.
   m_SnapshotTable.TakeDefaultStateSnapshot();
 
-  if (!IsDeactivated()) {
-    ResetRenderState();
-  }
+  // dimhotepus: Also while deactivated: then it queues itself for the next
+  // BeginFrame.  Skipped and never queued, the render state wasn't reset after
+  // ClearSnapshots while deactivated.
+  ResetRenderState();
 }
 
 void CShaderAPIDx11::InitVertexAndPixelShaders() {
@@ -2942,8 +2943,10 @@ void CShaderAPIDx11::BeginFrame()
 
 	if ( m_bResetRenderStateNeeded )
 	{
-		ResetRenderState( false );
+		// dimhotepus: Clear it first.  ResetRenderState queues itself again while
+		// it can't run (deactivated), that was cleared right after.
 		m_bResetRenderStateNeeded = false;
+		ResetRenderState( false );
 	}
 
 

@@ -22,6 +22,8 @@
 // Required for DEBUG_BOARD_STATE
 #include "shaderapidx8_global.h"
 
+#include <type_traits>
+
 
 //-----------------------------------------------------------------------------
 // Forward declarations
@@ -226,6 +228,9 @@ private:
 
 	typedef intp ShadowStateId_t;
 
+	// dimhotepus: -1 is "none" for both (current / default state).
+	static_assert( std::is_signed_v<ShadowStateId_t> && std::is_signed_v<StateSnapshot_t> );
+
 	// For the transition table
 	struct TransitionList_t
 	{
@@ -298,6 +303,18 @@ private:
 	// Finds identical transition lists
 	unsigned int FindIdenticalTransitionList( unsigned int firstElem, 
 		unsigned short numOps, unsigned int nFirstTest ) const;
+
+	// dimhotepus: Shadow state of the default snapshot, -1 without one.  The
+	// snapshot id itself was used as the shadow state id (equal only because
+	// the default is the first snapshot after a reset).
+	[[nodiscard]] ShadowStateId_t DefaultShadowStateId() const;
+
+	// dimhotepus: Sets all shadowed state to the default snapshot's.
+	void ApplyDefaultTransition();
+
+	// dimhotepus: Makes the default state current when there is no current shadow
+	// state (slow path of UseSnapshot).  False if there is still none.
+	[[nodiscard]] bool RecoverCurrentShadowState();
 
 	// Adds a transition
 	void AddTransition( RenderStateFunc_t func );
@@ -397,11 +414,23 @@ inline const ShadowState_t *CTransitionTable::CurrentShadowState() const
 
 inline const ShadowShaderState_t *CTransitionTable::CurrentShadowShaderState() const
 {
-	if ( m_CurrentShadowId == -1 )
+	// dimhotepus: The current snapshot's, it indexed the snapshot list with the
+	// shadow state id.
+	if ( m_CurrentSnapshotId < 0 )
 		return NULL;
 
-	Assert( (m_CurrentShadowId >= 0) && (m_CurrentShadowId < m_ShadowStateList.Count()) );
-	return &m_SnapshotList[m_CurrentShadowId].m_ShaderState;
+	Assert( m_CurrentSnapshotId < m_SnapshotList.Count() );
+	return &m_SnapshotList[m_CurrentSnapshotId].m_ShaderState;
+}
+
+inline CTransitionTable::ShadowStateId_t CTransitionTable::DefaultShadowStateId() const
+{
+	if ( m_DefaultStateSnapshot >= 0 && m_DefaultStateSnapshot < m_SnapshotList.Count() )
+	{
+		return m_SnapshotList[m_DefaultStateSnapshot].m_ShadowStateId;
+	}
+
+	return -1;
 }
 
 

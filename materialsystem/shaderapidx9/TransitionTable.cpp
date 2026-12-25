@@ -18,6 +18,8 @@
 #include "tier0/vprof.h"
 #include "shaderdevicedx8.h"
 
+#include <atomic>
+
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
  
@@ -316,6 +318,8 @@ void CTransitionTable::Reset()
 	m_CurrentShadowId = -1;
 	m_CurrentSnapshotId = -1;
 	m_DefaultStateSnapshot = -1;
+	// dimhotepus: Its operations were just removed.
+	m_DefaultTransition = {};
 }
 
 
@@ -1308,7 +1312,7 @@ bool CTransitionTable::TestShadowState( const ShadowState_t& state, const Shadow
 #endif
 
 	// Now set the board state to match the default state
-	ApplyTransition( m_DefaultTransition, m_DefaultStateSnapshot );
+	ApplyDefaultTransition();
 
 	ShaderManager()->SetVertexShader( shaderState.m_VertexShader );
 	ShaderManager()->SetPixelShader( shaderState.m_PixelShader );
@@ -1383,8 +1387,80 @@ void CTransitionTable::TakeDefaultStateSnapshot( )
 		m_DefaultStateSnapshot = TakeSnapshot();
 
 		// This will create a transition which sets *all* shadowed state
-		CreateTransitionTableEntry( m_DefaultStateSnapshot, -1 );
+		CreateTransitionTableEntry( DefaultShadowStateId(), -1 );
 	}
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Sets all shadowed state to the default snapshot's
+//-----------------------------------------------------------------------------
+void CTransitionTable::ApplyDefaultTransition()
+{
+	const ShadowStateId_t nDefaultShadowId = DefaultShadowStateId();
+	if ( nDefaultShadowId >= 0 )
+	{
+		ApplyTransition( m_DefaultTransition, nDefaultShadowId );
+	}
+	else
+	{
+		// No default snapshot (Reset without TakeDefaultStateSnapshot): its
+		// transition indexed the shadow state list with -1.
+		AssertMsg( false, "%s: no default state snapshot.\n", __FUNCTION__ );
+	}
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Makes the default state current when there is no current shadow
+// state: the snapshots were cleared (ClearSnapshots) while the device was
+// deactivated, so the render state reset which sets it hasn't run yet.
+//-----------------------------------------------------------------------------
+bool CTransitionTable::RecoverCurrentShadowState()
+{
+	Assert( m_CurrentShadowId < 0 );
+
+	if ( DefaultShadowStateId() >= 0 )
+	{
+		// What ResetRenderState does, it also resets the blend state the
+		// transitions test.  But it turns off the overrides set for this frame
+		// (ResetRenderState runs before they are set): keep and apply them.
+		const bool bForceDepthFuncEquals = m_CurrentState.m_ForceDepthFuncEquals;
+		const bool bOverrideDepthEnable = m_CurrentState.m_bOverrideDepthEnable;
+		const bool bOverrideAlphaWriteEnable = m_CurrentState.m_bOverrideAlphaWriteEnable;
+		const bool bOverrideColorWriteEnable = m_CurrentState.m_bOverrideColorWriteEnable;
+		const bool bLinearColorSpaceFrameBufferEnable = m_CurrentState.m_bLinearColorSpaceFrameBufferEnable;
+
+		UseDefaultState();
+
+		m_CurrentState.m_ForceDepthFuncEquals = bForceDepthFuncEquals;
+		m_CurrentState.m_bOverrideDepthEnable = bOverrideDepthEnable;
+		m_CurrentState.m_bOverrideAlphaWriteEnable = bOverrideAlphaWriteEnable;
+		m_CurrentState.m_bOverrideColorWriteEnable = bOverrideColorWriteEnable;
+		m_CurrentState.m_bLinearColorSpaceFrameBufferEnable = bLinearColorSpaceFrameBufferEnable;
+
+		if ( const ShadowState_t *pShadowState = CurrentShadowState() )
+		{
+			PerformShadowStateOverrides();
+			if ( bLinearColorSpaceFrameBufferEnable )
+			{
+				ApplySRGBWriteEnable( *pShadowState );
+			}
+		}
+	}
+
+	if ( m_CurrentShadowId >= 0 )
+	{
+		return true;
+	}
+
+	static std::atomic_bool s_bWarned{ false };
+	AssertMsg( false, "%s: no current or default render state, pass skipped.\n", __FUNCTION__ );
+	if ( !s_bWarned.exchange( true ) )
+	{
+		Warning( "%s: no current or default render state (snapshots cleared while the device was deactivated?), pass skipped.\n", __FUNCTION__ );
+	}
+	return false;
 }
 
 
@@ -1599,26 +1675,33 @@ void CTransitionTable::ApplyShaderState( const ShadowState_t &shadowState, const
 void CTransitionTable::UseSnapshot( StateSnapshot_t snapshotId )
 {
 	VPROF("CTransitionTable::UseSnapshot");
-	ShadowStateId_t id = m_SnapshotList[snapshotId].m_ShadowStateId;
-	if (m_CurrentSnapshotId != snapshotId)
+
+	// dimhotepus: Transitions need a current shadow state.  After ClearSnapshots
+	// while deactivated there was none: m_TransitionTable[id][-1] read a garbage
+	// transition list, which called state functions through garbage indices.
+	if ( m_CurrentShadowId >= 0 || RecoverCurrentShadowState() )
 	{
-		// First apply things that are in the transition table
-		if ( m_CurrentShadowId != id )
+		const ShadowStateId_t id = m_SnapshotList[snapshotId].m_ShadowStateId;
+		if (m_CurrentSnapshotId != snapshotId)
 		{
-			TransitionList_t& transition = m_TransitionTable[id][m_CurrentShadowId];
-			ApplyTransition( transition, id );
+			// First apply things that are in the transition table
+			if ( m_CurrentShadowId != id )
+			{
+				TransitionList_t& transition = m_TransitionTable[id][m_CurrentShadowId];
+				ApplyTransition( transition, id );
+			}
+
+			// NOTE: There is an opportunity here to set non-dynamic state that we don't
+			// store in the transition list if we ever need it.
+
+			m_CurrentSnapshotId = snapshotId;
 		}
 
-		// NOTE: There is an opportunity here to set non-dynamic state that we don't
-		// store in the transition list if we ever need it.
-
-		m_CurrentSnapshotId = snapshotId;
+		// NOTE: This occurs regardless of whether the snapshot changed because it depends
+		// on dynamic state (namely, the dynamic vertex + pixel shader index)
+		// Followed by things that are not
+		ApplyShaderState( m_ShadowStateList[id], m_SnapshotList[snapshotId].m_ShaderState );
 	}
-
-	// NOTE: This occurs regardless of whether the snapshot changed because it depends
-	// on dynamic state (namely, the dynamic vertex + pixel shader index)
-	// Followed by things that are not
-	ApplyShaderState( m_ShadowStateList[id], m_SnapshotList[snapshotId].m_ShaderState );
 
 #ifndef NDEBUG
 	// NOTE: We can't ship with this active because mod makers may well violate this rule
@@ -1713,7 +1796,7 @@ void CTransitionTable::UseDefaultState( )
 	m_CurrentState.m_bOverrideColorWriteEnable = false;
 	m_CurrentState.m_ForceDepthFuncEquals = false;
 	m_CurrentState.m_bLinearColorSpaceFrameBufferEnable = false;
-	ApplyTransition( m_DefaultTransition, m_DefaultStateSnapshot );
+	ApplyDefaultTransition();
 
 	ShaderManager()->SetVertexShader( INVALID_SHADER );
 	ShaderManager()->SetPixelShader( INVALID_SHADER );

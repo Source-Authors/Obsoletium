@@ -2940,7 +2940,12 @@ void CShaderAPIDx11::SetPixelShaderFogParams( int reg, ShaderFogMode_t fogMode )
 
 void CShaderAPIDx11::SetPixelShaderFogParams( int reg )
 {
-	SetPixelShaderFogParams( reg, m_SnapshotTable.CurrentShadowState()->m_FogMode );
+	// dimhotepus: No current shadow state after ClearSnapshots, before the first
+	// UseSnapshot: was a null dereference.  Fog disabled parameters until the
+	// pass applies its shadow state: ApplyFogMode sets them again then
+	// (m_DelayedShaderConstants).
+	const ShadowState_t *pShadowState = m_SnapshotTable.CurrentShadowState();
+	SetPixelShaderFogParams( reg, pShadowState ? pShadowState->m_FogMode : SHADER_FOGMODE_DISABLED );
 }
 
 void CShaderAPIDx11::SetToneMappingScaleLinear( const Vector &scale )

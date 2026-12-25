@@ -932,7 +932,9 @@ void CShaderAPIDx11::DeleteD3DTexture( ShaderAPITextureHandle_t hTexture )
 //-----------------------------------------------------------------------------
 bool CShaderAPIDx11::IsModulatingVertexColor() const
 {
-	return m_SnapshotTable.CurrentShadowShaderState()->m_ModulateConstantColor;
+	// dimhotepus: No current snapshot: was a null dereference.
+	const ShadowShaderState_t *pShaderState = m_SnapshotTable.CurrentShadowShaderState();
+	return pShaderState && pShaderState->m_ModulateConstantColor;
 }
 
 //-----------------------------------------------------------------------------

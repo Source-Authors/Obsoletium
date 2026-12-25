@@ -2930,10 +2930,10 @@ void CShaderAPIDx8::InitRenderState()
 	// state to something well defined.
 	m_TransitionTable.TakeDefaultStateSnapshot();
 
-	if ( !IsDeactivated() )
-	{
-		ResetRenderState();
-	}
+	// dimhotepus: Also while deactivated (occluded, resources released): then it
+	// queues itself for the next BeginFrame.  Skipped and never queued, the
+	// transition table had no current shadow state after ClearSnapshots.
+	ResetRenderState();
 }
 
 
@@ -3964,8 +3964,10 @@ void CShaderAPIDx8::BeginFrame()
 
 	if ( m_bResetRenderStateNeeded )
 	{
-		ResetRenderState( false );
+		// dimhotepus: Clear it first.  ResetRenderState queues itself again while
+		// it can't run (deactivated), that was cleared right after.
 		m_bResetRenderStateNeeded = false;
+		ResetRenderState( false );
 	}
 
 #if ALLOW_SMP_ACCESS
@@ -8089,7 +8091,9 @@ int CShaderAPIDx8::GetMatrixStack( MaterialMatrixMode_t mode ) const
 //-----------------------------------------------------------------------------
 bool CShaderAPIDx8::IsModulatingVertexColor() const
 {
-	return m_TransitionTable.CurrentShadowShaderState()->m_ModulateConstantColor;
+	// dimhotepus: No current snapshot: was a null dereference.
+	const ShadowShaderState_t *pShaderState = m_TransitionTable.CurrentShadowShaderState();
+	return pShaderState && pShaderState->m_ModulateConstantColor;
 }
 
 
@@ -12047,7 +12051,11 @@ void CShaderAPIDx8::SetPixelShaderFogParams( int reg, ShaderFogMode_t fogMode )
 
 void CShaderAPIDx8::SetPixelShaderFogParams( int reg )
 {
-	SetPixelShaderFogParams( reg, m_TransitionTable.CurrentShadowState()->m_FogMode );
+	// dimhotepus: No current shadow state after ClearSnapshots while deactivated:
+	// was a null dereference.  Fog disabled parameters until the pass applies its
+	// shadow state: ApplyFogMode sets them again then (m_DelayedShaderConstants).
+	const ShadowState_t *pShadowState = m_TransitionTable.CurrentShadowState();
+	SetPixelShaderFogParams( reg, pShadowState ? pShadowState->m_FogMode : SHADER_FOGMODE_DISABLED );
 }
 
 void CShaderAPIDx8::SetFlashlightState( const FlashlightState_t &state, const VMatrix &worldToTexture )
