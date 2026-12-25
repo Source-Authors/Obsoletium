@@ -45,7 +45,12 @@ $Configuration
 		$AdditionalIncludeDirectories		"$BASE;$SRCDIR\thirdparty\SDL"					[$SDL || $DEDICATED]
 	}
 
-	$PostBuildEvent [!$ANALYZE && $SDL]
+	// dimhotepus: Windows batch commands, but $SDL is set for GL builds:
+	// Linux and macOS (the multi-line Windows commands broke every generated
+	// makefile, "missing separator", and failed as an Xcode script).  $GL is
+	// off for Windows above, so this runs only with /define:GL, as before.
+	// Also $SDL3OUTDIR is no macro ($SDL + "3OUTDIR").
+	$PostBuildEvent [!$ANALYZE && $SDL && $WINDOWS]
 	{
 		$CommandLine		"IF NOT EXIST $QUOTE$OUTBINDIR$QUOTE MKDIR $QUOTE$OUTBINDIR$QUOTE" "\n" \
 							"COPY $SDL3OUTDIR\SDL3.dll $OUTBINDIR\SDL3.dll" "\n"					\

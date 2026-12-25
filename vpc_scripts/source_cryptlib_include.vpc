@@ -25,9 +25,10 @@ $Project
 	$Folder	"Link Libraries" 
 	{
 		$Lib	vpklib
-		$Libexternal $SRCDIR/thirdparty/libcryptopp [$OSXALL]
-
-		$Libexternal "$SRCDIR\thirdparty\$(CRYPTOPPDIR)\libcryptopp" [$LINUXALL]
+		// dimhotepus: Built by thirdparty\cryptopp\cryptopp.vpc.  Were prebuilt
+		// libraries (thirdparty/libcryptopp, thirdparty/$(CRYPTOPPDIR)), which
+		// nothing built.
+		$Lib	cryptopp	[$POSIX]
 	}
 
 	$Folder "Link Libraries" [$WINDOWS]

@@ -118,6 +118,13 @@ $Project "commedit"
 	"tools\commedit\commedit.vpc" [$WINDOWS]
 }
 
+// dimhotepus: Crypto++ for Linux and macOS.  Windows builds
+// thirdparty\cryptopp\cryptlib.vcxproj.
+$Project "cryptopp"
+{
+	"thirdparty\cryptopp\cryptopp.vpc" [$POSIX]
+}
+
 $Project "cubelight"
 {
 	"utils\cubelight\cubelight.vpc" [$WINDOWS]

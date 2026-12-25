@@ -1,7 +1,8 @@
 ALWAYS_SEARCH_USER_PATHS = YES
 HEADER_SEARCH_PATHS = $(HEADER_SEARCH_PATHS) $(SDKROOT)/usr/include/malloc
 
-ARCHS = i386
+// dimhotepus: No ARCHS here (was i386): vpc writes it into the projects,
+// arm64 for osxarm64 and x86_64 for osx64.
 ONLY_ACTIVE_ARCH = NO
 COPY_PHASE_STRIP = NO
 DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
@@ -9,7 +10,10 @@ DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
 DEAD_CODE_STRIPPING = YES
 PRESERVE_DEAD_CODE_INITS_AND_TERMS = YES
 
-GCC_C_LANGUAGE_STANDARD = gnu99
+// dimhotepus: Pinned language standards, the same on every platform (C++17,
+// as on Windows).  Were gnu99 and c++11.
+GCC_C_LANGUAGE_STANDARD = gnu17
+CLANG_CXX_LANGUAGE_STANDARD = c++17
 GCC_ENABLE_OBJC_EXCEPTIONS = YES
 GCC_SYMBOLS_PRIVATE_EXTERN = YES
 GCC_INLINES_ARE_PRIVATE_EXTERN = YES
@@ -17,24 +21,28 @@ GCC_REUSE_STRINGS = YES
 
 CLANG_CXX_LIBRARY = libc++
 GCC_PREPROCESSOR_DEFINITIONS = _DLL_EXT=.dylib VPROF_LEVEL=1 NO_HOOK_MALLOC=1 PNG_NO_PEDANTIC_WARNINGS
-BASE_CFLAGS= -Usprintf -Ustrncpy -UPROTECTED_THINGS_ENABLE -ftemplate-depth=512
+// dimhotepus: -ftemplate-depth=512 removed, it lowered Clang's default (1024).
+BASE_CFLAGS= -Usprintf -Ustrncpy -UPROTECTED_THINGS_ENABLE
 
 GCC_WARN_ABOUT_INVALID_OFFSETOF_MACRO = NO
 WARNING_CFLAGS = -Wno-deprecated-writable-strings -Wno-switch-enum -Wno-switch -Wno-unused-value -Wno-parentheses -Wno-logical-op-parentheses -Wno-c++11-narrowing -Wno-inconsistent-missing-override
 
-// CLANG - and use the ccache wrapper
+// dimhotepus: Xcode's own clang.  CC was a ccache wrapper, a 32 bit binary
+// (devtools/bin/osx32), and LDPLUSPLUS the default anyway.
 GCC_VERSION = com.apple.compilers.llvm.clang.1_0
-CC = $(SOURCE_ROOT)/devtools/bin/osx32/xcode_ccache_wrapper
-LDPLUSPLUS = $(DT_TOOLCHAIN_DIR)/usr/bin/clang++
-//CLANG_WARN_CXX0X_EXTENSIONS = NO
-CLANG_CXX_LANGUAGE_STANDARD = c++11
 
 // include <memory.h> gets confused, 'cause ivp has one, and the system has one, and only one
 // gets into the header map, so sacrifice speed for corectness.
 USE_HEADERMAP = NO
 
-SDKROOT = macosx10.10
-MACOSX_DEPLOYMENT_TARGET = 10.7
+// dimhotepus: The SDK of the Xcode used (was macosx10.10, which current Xcode
+// does not have): pin the Xcode version for reproducible builds.  macOS 11 is
+// the first with Apple silicon.
+SDKROOT = macosx
+MACOSX_DEPLOYMENT_TARGET = 11.0
 GCC_FAST_MATH = YES
 CLANG_LINK_OBJC_RUNTIME = false
 
+// dimhotepus: Ad-hoc signature, arm64 code must be signed to run.  Signing for
+// distribution (Developer ID, notarization) is a separate release step.
+CODE_SIGN_IDENTITY = -

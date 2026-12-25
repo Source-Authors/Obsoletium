@@ -1,4 +1,4 @@
 #include "base.xcconfig"
 GCC_OPTIMIZATION_LEVEL = 0
-OTHER_CFLAGS = $(derived) $(BASE_CFLAGS)
-
+// dimhotepus: $(inherited), was $(derived), which is no setting (empty).
+OTHER_CFLAGS = $(inherited) $(BASE_CFLAGS)
