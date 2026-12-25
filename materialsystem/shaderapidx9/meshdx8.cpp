@@ -45,6 +45,12 @@
 #include "tier1/utlvector.h"
 #include "tier1/convar.h"
 
+#include <atomic>
+#include <limits>
+#include <type_traits>
+
+#include "tristriputils.h"
+
 #include <DirectXMath.h>
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -391,7 +397,7 @@ public:
 	virtual bool NeedsVertexFormatReset( VertexFormat_t fmt ) const;
 
 	// Do I have enough room?
-	virtual bool HasEnoughRoom( int nVertexCount, int nIndexCount ) const;
+	[[nodiscard]] virtual bool HasEnoughRoom( int nVertexCount, int nIndexCount ) const;
 
 	// Operation to do pre-lock
 	virtual void PreLock() {}
@@ -489,7 +495,7 @@ protected:
 	void Unlock( int nIndexCount, IndexDesc_t &desc );
 
 	// computes how many primitives we've got
-	int NumPrimitives( int nVertexCount, int nIndexCount ) const;
+	[[nodiscard]] int NumPrimitives( int nVertexCount, int nIndexCount ) const;
 
 	// Debugging output...
 	void SpewMaterialVerts( );
@@ -573,7 +579,7 @@ public:
 	void Reset();
 
 	// Do I have enough room in the buffer?
-	bool HasEnoughRoom( int nVertexCount, int nIndexCount ) const;
+	[[nodiscard]] bool HasEnoughRoom( int nVertexCount, int nIndexCount ) const;
 
 	// returns the # of indices
 	int IndexCount( ) const;
@@ -3839,7 +3845,8 @@ void CMeshDX8::RenderPass()
 	{
 		CPrimList *pPrim = &s_pPrims[iPrim];
 
-		if ( pPrim->m_NumIndices == 0 )
+		// dimhotepus: <= 0, a negative count went to D3D as a huge UINT.
+		if ( pPrim->m_NumIndices <= 0 )
 			continue;
 
 		if ( ( m_Type == MATERIAL_POINTS ) || ( m_Type == MATERIAL_INSTANCED_QUADS ) )
@@ -3852,31 +3859,47 @@ void CMeshDX8::RenderPass()
 		}
 		else
 		{
-			int numPrimitives = NumPrimitives( s_NumVertices, pPrim->m_NumIndices );
+			const int numPrimitives = NumPrimitives( s_NumVertices, pPrim->m_NumIndices );
 
-#ifdef CHECK_INDICES
-			CheckIndices( pPrim, numPrimitives );
-#endif // CHECK_INDICES
+			// dimhotepus: Fewer indices than one primitive (a strip of < 3 gave
+			// n - 2 <= 0, passed to D3D as 0 or a huge UINT): skip the draw.
+			if ( numPrimitives > 0 )
 			{
-				VPROF( "Dx9Device()->DrawIndexedPrimitive" );
-				VPROF_INCREMENT_COUNTER( "DrawIndexedPrimitive", 1 );
-				VPROF_INCREMENT_COUNTER( "numPrimitives", numPrimitives );
-				VPROF_INCREMENT_GROUP_COUNTER( "render/DrawIndexedPrimitive", COUNTER_GROUP_TELEMETRY, 1 );
-				VPROF_INCREMENT_GROUP_COUNTER( "render/numPrimitives", COUNTER_GROUP_TELEMETRY, 1 );
+#ifdef CHECK_INDICES
+				CheckIndices( pPrim, numPrimitives );
+#endif // CHECK_INDICES
+				{
+					VPROF( "Dx9Device()->DrawIndexedPrimitive" );
+					VPROF_INCREMENT_COUNTER( "DrawIndexedPrimitive", 1 );
+					VPROF_INCREMENT_COUNTER( "numPrimitives", numPrimitives );
+					VPROF_INCREMENT_GROUP_COUNTER( "render/DrawIndexedPrimitive", COUNTER_GROUP_TELEMETRY, 1 );
+					VPROF_INCREMENT_GROUP_COUNTER( "render/numPrimitives", COUNTER_GROUP_TELEMETRY, 1 );
 
-				Dx9Device()->DrawIndexedPrimitive( 
-					m_Mode,			// Member of the D3DPRIMITIVETYPE enumerated type, describing the type of primitive to render. D3DPT_POINTLIST is not supported with this method.
+					Dx9Device()->DrawIndexedPrimitive( 
+						m_Mode,			// Member of the D3DPRIMITIVETYPE enumerated type, describing the type of primitive to render. D3DPT_POINTLIST is not supported with this method.
 
-					m_FirstIndex,	// Offset from the start of the vertex buffer to the first vertex index. An index of 0 in the index buffer refers to this location in the vertex buffer.
+						m_FirstIndex,	// Offset from the start of the vertex buffer to the first vertex index. An index of 0 in the index buffer refers to this location in the vertex buffer.
 
-					s_FirstVertex,	// Minimum vertex index for vertices used during this call. This is a zero based index relative to BaseVertexIndex.
-									// The first Vertex in the vertexbuffer that we are currently using for the current batch.
+						s_FirstVertex,	// Minimum vertex index for vertices used during this call. This is a zero based index relative to BaseVertexIndex.
+										// The first Vertex in the vertexbuffer that we are currently using for the current batch.
 
-					s_NumVertices,	// Number of vertices used during this call. The first vertex is located at index: BaseVertexIndex + MinIndex.
+						s_NumVertices,	// Number of vertices used during this call. The first vertex is located at index: BaseVertexIndex + MinIndex.
 
-					pPrim->m_FirstIndex, // Index of the first index to use when accesssing the vertex buffer. Beginning at StartIndex to index vertices from the vertex buffer.
+						pPrim->m_FirstIndex, // Index of the first index to use when accesssing the vertex buffer. Beginning at StartIndex to index vertices from the vertex buffer.
 
-					numPrimitives );// Number of primitives to render. The number of vertices used is a function of the primitive count and the primitive type.
+						numPrimitives );// Number of primitives to render. The number of vertices used is a function of the primitive count and the primitive type.
+				}
+			}
+			else
+			{
+				static std::atomic_bool s_bWarned{ false };
+				AssertMsg( false, "%s: %d indices make no primitive (mode %d), draw skipped.\n",
+					__FUNCTION__, pPrim->m_NumIndices, static_cast<int>( m_Mode ) );
+				if ( !s_bWarned.exchange( true ) )
+				{
+					Warning( "%s: %d indices make no primitive (mode %d), draw skipped.\n",
+						__FUNCTION__, pPrim->m_NumIndices, static_cast<int>( m_Mode ) );
+				}
 			}
 		}
 	}
@@ -4084,7 +4107,12 @@ void CDynamicMeshDX8::LockMesh( int nVertexCount, int nIndexCount, MeshDesc_t& d
 			tmZoneFiltered( TELEMETRY_LEVEL0, 50, TMZF_NONE, "Lock nFirstIndex" );
 			nFirstIndex = Lock( false, -1, nIndexCount, *static_cast<IndexDesc_t*>( &desc ) );
 		}
-		if (m_FirstIndex < 0)
+		// dimhotepus: A lock with no indices gets the scratch buffer and 0, not
+		// an index buffer position.  When it started the batch (a buffered mesh
+		// locked with no indices, also right after a flush), the whole batch was
+		// drawn from index 0.  The batch's indices start at the first lock that
+		// really locks some.  Index override locks none and keeps the old value.
+		if ( m_FirstIndex < 0 || ( m_TotalIndices == 0 && desc.m_nIndexSize != 0 ) )
 		{
 			m_FirstIndex = nFirstIndex;
 		}
@@ -5104,20 +5132,31 @@ void CBufferedMeshDX8::LockMesh( int nVertexCount, int nIndexCount, MeshDesc_t& 
 	m_pMesh->PreLock();
 
 	// for tristrips, gotta make degenerate ones...
-	m_ExtraIndices = 0;
-	bool tristripFixup = (m_pMesh->IndexCount() != 0) && 
-		(m_pMesh->GetPrimitiveType() == MATERIAL_TRIANGLE_STRIP);
-	if (tristripFixup)
-	{
-		m_ExtraIndices = (m_pMesh->IndexCount() & 0x1) != 0 ? 3 : 2;
-		nIndexCount += m_ExtraIndices;
-	}
+	const MaterialPrimitiveType_t type = m_pMesh->GetPrimitiveType();
+	int nExtraIndices = ComputeTriStripLinkIndexCount( type, m_pMesh->IndexCount() );
 
 	// Flush if we gotta
-	if (!m_pMesh->HasEnoughRoom(nVertexCount, nIndexCount))
+	if ( !m_pMesh->HasEnoughRoom( nVertexCount, nIndexCount + nExtraIndices ) )
 	{
 		ShaderAPI()->FlushBufferedPrimitives();
+
+		// dimhotepus: The link indices were computed for the batch the flush just
+		// drew.  The strip goes into a new batch now: linking it to the drawn one
+		// flipped its winding (odd old count) and referenced a vertex outside the
+		// new draw's range (CheckIndices "invalid index").  PreLock starts the new
+		// batch (only if the flush drew), recompute for it.
+		m_pMesh->PreLock();
+		nExtraIndices = ComputeTriStripLinkIndexCount( type, m_pMesh->IndexCount() );
 	}
+
+	// The link writes below: the last index, again for 3, then skip the slot
+	// UnlockMesh fills with the strip's first index.
+	static_assert( kMinTriStripLinkIndexCount == 2 && kMaxTriStripLinkIndexCount == 3 );
+	static_assert( kMaxTriStripLinkIndexCount <= (std::numeric_limits<decltype( m_ExtraIndices )>::max)() );
+	// m_LastIndex holds an index copied from / to the index buffer, no truncation.
+	static_assert( std::is_same_v<decltype( m_LastIndex ), std::remove_pointer_t<decltype( IndexDesc_t::m_pIndices )>> );
+	m_ExtraIndices = static_cast<decltype( m_ExtraIndices )>( nExtraIndices );
+	nIndexCount += nExtraIndices;
 
 	m_pMesh->LockMesh( nVertexCount, nIndexCount, desc );
 
@@ -5125,7 +5164,7 @@ void CBufferedMeshDX8::LockMesh( int nVertexCount, int nIndexCount, MeshDesc_t& 
 //	CBaseMeshDX8::m_bMeshLocked = true;
 
 	// Deal with fixing up the tristrip..
-	if ( tristripFixup && desc.m_nIndexSize )
+	if ( m_ExtraIndices > 0 && desc.m_nIndexSize )
 	{
 		char buf[32];
 		if (DebugTrace())
@@ -5174,22 +5213,29 @@ void CBufferedMeshDX8::UnlockMesh( int nVertexCount, int nIndexCount, MeshDesc_t
 	// Gotta fix up the first index to batch strips reasonably
 	if ((m_pMesh->GetPrimitiveType() == MATERIAL_TRIANGLE_STRIP) && desc.m_nIndexSize )
 	{
-		if (m_ExtraIndices > 0)
+		// dimhotepus: Only when the strip has indices.  With none, m_pIndices[-1]
+		// is before the locked range (or the unwritten padding index) and the
+		// links would join nothing: drop the reserved link indices, keep the
+		// previous strip's last index.
+		if ( nIndexCount > 0 )
 		{
-			*(desc.m_pIndices - 1) = *desc.m_pIndices;
-
-			if (DebugTrace())
+			if (m_ExtraIndices > 0)
 			{
-				char buf[32];
-				V_sprintf_safe(buf,"Link Index: %d\n", *desc.m_pIndices);
-				Plat_DebugString(buf);
-			}
-		}
-		
-		// Remember the last index for next time 
-		m_LastIndex = desc.m_pIndices[nIndexCount - 1];
+				*(desc.m_pIndices - 1) = *desc.m_pIndices;
 
-		nIndexCount += m_ExtraIndices;
+				if (DebugTrace())
+				{
+					char buf[32];
+					V_sprintf_safe(buf,"Link Index: %d\n", *desc.m_pIndices);
+					Plat_DebugString(buf);
+				}
+			}
+
+			// Remember the last index for next time
+			m_LastIndex = desc.m_pIndices[nIndexCount - 1];
+
+			nIndexCount += m_ExtraIndices;
+		}
 	}
 
 	m_pMesh->UnlockMesh( nVertexCount, nIndexCount, desc );
