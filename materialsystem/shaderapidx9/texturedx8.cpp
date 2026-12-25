@@ -163,7 +163,7 @@ IDirect3DBaseTexture* CreateD3DTexture( int width, int height, int nDepth,
 	bool isDynamic = ( nCreationFlags & TEXTURE_CREATE_DYNAMIC ) != 0;
 	bool bAutoMipMap = ( nCreationFlags & TEXTURE_CREATE_AUTOMIPMAP ) != 0;
 	bool bVertexTexture = ( nCreationFlags & TEXTURE_CREATE_VERTEXTEXTURE ) != 0;
-	bool bAllowNonFilterable = ( nCreationFlags & TEXTURE_CREATE_UNFILTERABLE_OK ) != 0;
+	const bool bAllowNonFilterable = ( nCreationFlags & TEXTURE_CREATE_UNFILTERABLE_OK ) != 0;
 	bool bVolumeTexture = ( nDepth > 1 );
 	[[maybe_unused]] bool bSRGB = (nCreationFlags & TEXTURE_CREATE_SRGB) != 0;			// for Posix/GL only
 
@@ -188,7 +188,10 @@ IDirect3DBaseTexture* CreateD3DTexture( int width, int height, int nDepth,
 	}
 #endif
 	
-	const D3DFORMAT d3dFormat = ImageLoader::ImageFormatToD3DFormat( FindNearestSupportedFormat( dstFormat, bVertexTexture, bIsRenderTarget, bAllowNonFilterable ) );
+	// dimhotepus: The last argument is "filterable required", it got "unfilterable
+	// OK": point sampled textures demanded a filterable format, the rest didn't.
+	const bool bFilterableRequired = !bAllowNonFilterable;
+	const D3DFORMAT d3dFormat = ImageLoader::ImageFormatToD3DFormat( FindNearestSupportedFormat( dstFormat, bVertexTexture, bIsRenderTarget, bFilterableRequired ) );
 	if ( d3dFormat == D3DFMT_UNKNOWN )
 	{
 		Assert( false );
@@ -531,23 +534,6 @@ void UnlockTexture( ShaderAPITextureHandle_t bindId, int copy, IDirect3DBaseText
 }
 
 //-----------------------------------------------------------------------------
-// Compute texture size based on compression
-//-----------------------------------------------------------------------------
-
-constexpr inline int DeterminePowerOfTwo( int val )
-{
-	int pow = 0;
-	while ((val & 0x1) == 0x0)
-	{
-		val >>= 1;
-		++pow;
-	}
-
-	return pow;
-}
-
-
-//-----------------------------------------------------------------------------
 // Blit in bits
 //-----------------------------------------------------------------------------
 // NOTE: IF YOU CHANGE THIS, CHANGE THE VERSION IN PLAYBACK.CPP!!!!
@@ -576,7 +562,9 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 		// Copy from system memory to video memory using D3D9Device->UpdateSurface
 		bool bSuccess = false;
 
-		D3DSURFACE_DESC desc;
+		// dimhotepus: Zeroed.  If GetDesc fails the format is unknown, every copy
+		// path fails and warns; desc was read uninitialized.
+		D3DSURFACE_DESC desc{};
 		Verify( pTextureLevel->GetDesc( &desc ) == S_OK );
 		ImageFormat dstFormat = ImageLoader::D3DFormatToImageFormat( desc.Format );
 		D3DFORMAT dstFormatD3D = ImageLoader::ImageFormatToD3DFormat( dstFormat );
@@ -596,7 +584,7 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 			if ( srcStride == 0 || srcStride == info.m_nWidth * ImageLoader::SizeInBytes( info.m_SrcFormat ) )
 			{
 				s1::win::com::com_ptr<IDirect3DTexture9> pTempTex;
-				if ( Dx9Device()->CreateTexture( info.m_nWidth, info.m_nHeight, 1, 0, dstFormatD3D, D3DPOOL_SYSTEMMEM, &pTempTex, (HANDLE*) &info.m_pSrcData ) == S_OK )
+				if ( Dx9Device()->CreateTexture( info.m_nWidth, info.m_nHeight, 1, 0, dstFormatD3D, D3DPOOL_SYSTEMMEM, &pTempTex, reinterpret_cast<HANDLE *>( &info.m_pSrcData ) ) == S_OK )
 				{
 					if ( pTempTex->GetSurfaceLevel( 0, &pSrcSurface ) == S_OK )
 					{
@@ -649,7 +637,7 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 		{
 			if ( pSrcSurface->LockRect( &lockedRect, NULL, D3DLOCK_NOSYSLOCK ) == S_OK )
 			{
-				unsigned char *pImage = (unsigned char *)lockedRect.pBits;
+				unsigned char *pImage = static_cast<unsigned char *>( lockedRect.pBits );
 				ShaderUtil()->ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
 					pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedRect.Pitch );
 				pSrcSurface->UnlockRect();
@@ -705,7 +693,7 @@ static void BlitSurfaceBits( TextureLoadInfo_t &info, int xOffset, int yOffset, 
 
 		// garymcthack : need to make a recording command for this.
 		ImageFormat dstFormat = GetImageFormat( info.m_pTexture );
-		unsigned char *pImage = (unsigned char *)lockedRect.pBits;
+		unsigned char *pImage = static_cast<unsigned char *>( lockedRect.pBits );
 		ShaderUtil()->ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
 							pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedRect.Pitch );
 	}
@@ -749,7 +737,9 @@ static void BlitVolumeBits( TextureLoadInfo_t &info, int xOffset, int yOffset, i
 	RECORD_INT( info.m_nCopy );
 	RECORD_INT( info.m_nLevel );
 	RECORD_INT( info.m_CubeFaceID );
-	RECORD_STRUCT( &srcRect, sizeof(srcRect) );
+	// dimhotepus: The locked box, srcRect doesn't exist here (RECORDING builds
+	// didn't compile).
+	RECORD_STRUCT( &srcBox, sizeof(srcBox) );
 	RECORD_INT( D3DLOCK_NOSYSLOCK );
 #endif
 
@@ -762,7 +752,7 @@ static void BlitVolumeBits( TextureLoadInfo_t &info, int xOffset, int yOffset, i
 
 	// garymcthack : need to make a recording command for this.
 	ImageFormat dstFormat = GetImageFormat( info.m_pTexture );
-	unsigned char *pImage = (unsigned char *)lockedBox.pBits;
+	unsigned char *pImage = static_cast<unsigned char *>( lockedBox.pBits );
 	ShaderUtil()->ConvertImageFormat( info.m_pSrcData, info.m_SrcFormat,
 						pImage, dstFormat, info.m_nWidth, info.m_nHeight, srcStride, lockedBox.RowPitch );
 
@@ -1113,7 +1103,8 @@ void LoadSubTexture( TextureLoadInfo_t &info, int xOffset, int yOffset, int srcS
 
 #ifndef NDEBUG
 	ImageFormat format = GetImageFormat( info.m_pTexture );
-	Assert( (format == FindNearestSupportedFormat(format, false, false, false )) && (format != -1) );
+	// dimhotepus: Checks -1 first, the format table was indexed with it.
+	Assert( (format != -1) && (format == FindNearestSupportedFormat(format, false, false, false )) );
 #endif
 
 	// Copy in the bits...

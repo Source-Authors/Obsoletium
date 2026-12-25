@@ -407,7 +407,9 @@ static_assert( ShaderTokenSkipCount( kShaderEndToken ) == 0, "D3DSIO_END has no 
 	// NOTE: This isn't recorded before the CreateVertexShader because
 	// we don't know the value of shader until after the CreateVertexShader.
 	RECORD_COMMAND( DX8_CREATE_VERTEX_SHADER, 3 );
-	RECORD_PTR( hShader ); // hack hack hack
+	// dimhotepus: The created shader, hShader doesn't exist (RECORDING builds
+	// didn't compile).
+	RECORD_PTR( shader ); // hack hack hack
 	RECORD_INT( numBytes );
 	RECORD_STRUCT( pByteCode, numBytes );
 

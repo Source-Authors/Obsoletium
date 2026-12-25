@@ -26,6 +26,14 @@ CUtlVector<unsigned char> g_pRecordingBuffer;
 unsigned char g_ArgsRemaining = 0;
 intp g_CommandStartIdx = 0;
 
+// dimhotepus: Command header: 4 byte size, command, argument count.
+constexpr intp kCommandSizeBytes = 4;
+constexpr intp kCommandOffset = kCommandSizeBytes;
+constexpr intp kArgCountOffset = kCommandOffset + 1;
+constexpr intp kCommandHeaderBytes = kArgCountOffset + 1;
+static_assert( kCommandSizeBytes == sizeof( int32 ) );
+static_assert( DX8_NUM_RECORDING_COMMANDS <= 256, "Command is recorded in a byte." );
+
 // set this to true in the debugger to actually record commands.
 bool g_bDoRecord = true;
 
@@ -71,14 +79,16 @@ void WriteRecordingFile()
 	constexpr intp COMMAND_BUFFER_SIZE = 32768;
 
 	// Store the command size
-	*(intp*)&g_pRecordingBuffer[g_CommandStartIdx] = 
-		g_pRecordingBuffer.Count() - g_CommandStartIdx;
+	// dimhotepus: 4 bytes, intp wrote 8 on x64 over the command and its
+	// argument count (and past the end for commands without arguments).
+	const int32 commandSize = size_cast<int32>( g_pRecordingBuffer.Count() - g_CommandStartIdx );
+	memcpy( &g_pRecordingBuffer[g_CommandStartIdx], &commandSize, sizeof( commandSize ) );
 
 #ifndef CRASH_RECORDING
 	// When not crash recording, flush when buffer gets too big, 
 	// or when Present() is called
 	if ((g_pRecordingBuffer.Count() < COMMAND_BUFFER_SIZE) &&
-		(g_pRecordingBuffer[g_CommandStartIdx+4] != DX8_PRESENT))
+		(g_pRecordingBuffer[g_CommandStartIdx + kCommandOffset] != DX8_PRESENT))
 		return;
 #endif
 
@@ -123,11 +133,11 @@ void RecordCommand( RecordingCommands_t cmd, unsigned char numargs )
 	}
 	Assert( g_ArgsRemaining == 0 );
 
-	g_CommandStartIdx = g_pRecordingBuffer.AddMultipleToTail( 6 );
+	g_CommandStartIdx = g_pRecordingBuffer.AddMultipleToTail( kCommandHeaderBytes );
 
 	// save space for the total command size
-	g_pRecordingBuffer[g_CommandStartIdx+4] = cmd;
-	g_pRecordingBuffer[g_CommandStartIdx+5] = numargs;
+	g_pRecordingBuffer[g_CommandStartIdx + kCommandOffset] = static_cast<unsigned char>( cmd );
+	g_pRecordingBuffer[g_CommandStartIdx + kArgCountOffset] = numargs;
 	g_ArgsRemaining = numargs;
 	if (g_ArgsRemaining == 0)
 		WriteRecordingFile();

@@ -142,16 +142,25 @@ void RecordCommand( RecordingCommands_t cmd, unsigned char numargs );
 void RecordArgument( const void *pMemory, intp size );
 void FinishRecording( void );
 
+// dimhotepus: Enums too, D3D states and formats are recorded as ints.
 template<typename TIntegral>
-inline std::enable_if_t<std::is_integral_v<TIntegral>> RecordInt( TIntegral i )
+inline std::enable_if_t<std::is_integral_v<TIntegral> || std::is_enum_v<TIntegral>> RecordInt( TIntegral i )
 {
 	RecordArgument( &i, sizeof(i) );
 }
 
+// dimhotepus: Records the pointer value, it recorded the bytes it points to.
 template<typename TPointer>
 inline std::enable_if_t<std::is_pointer_v<TPointer>> RecordPtr( TPointer p )
 {
-	RecordArgument( p, sizeof(p) );
+	RecordArgument( &p, sizeof(p) );
+}
+
+// dimhotepus: COM smart pointers (com_ptr) record their interface pointer.
+template<typename TComPtr>
+inline auto RecordPtr( const TComPtr &p ) -> decltype( RecordPtr( p.GetInterfacePtr() ) )
+{
+	RecordPtr( p.GetInterfacePtr() );
 }
 
 template<typename TFloat>
@@ -162,7 +171,7 @@ inline std::enable_if_t<std::is_floating_point_v<TFloat>> RecordFloat( TFloat f 
 
 #	define RECORD_COMMAND( _cmd, _numargs )		RecordCommand( _cmd, _numargs )
 #	define RECORD_INT( _int )					RecordInt( _int )
-#	define RECORD_PTR( _ptr )					RecordPtr( _int )
+#	define RECORD_PTR( _ptr )					RecordPtr( _ptr )
 #	define RECORD_FLOAT( _float )				RecordFloat( _float )
 #	define RECORD_STRING( _string )				RecordArgument( _string, strlen(_string) + 1 )
 #	define RECORD_STRUCT( _struct, _size )		RecordArgument( _struct, _size )

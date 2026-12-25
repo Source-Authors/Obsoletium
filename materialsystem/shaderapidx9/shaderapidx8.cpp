@@ -72,6 +72,7 @@ mat_fullbright 1 doesn't work properly on alpha materials in testroom_standards
 #include "bitmap/tgawriter.h"
 
 #include <crtmemdebug.h>
+#include <limits>
 
 #include "filesystem.h"
 #include "worldsize.h"
@@ -1668,6 +1669,9 @@ private:
 	Deformation_t m_DeformationStack[DEFORMATION_STACK_DEPTH];
 
 	Deformation_t *m_pDeformationStackPtr;
+	// dimhotepus: Pushes past the stack depth, which pushed nothing.  Their pops
+	// pop nothing.
+	int m_nDeformationOverflowCount;
 
 	// rendering parameter storage
 	int IntRenderingParameters[MAX_INT_RENDER_PARMS];
@@ -1896,6 +1900,7 @@ CShaderAPIDx8::CShaderAPIDx8() :
 	memset(VectorRenderingParameters,0,sizeof(VectorRenderingParameters));
 
 	m_pDeformationStackPtr = m_DeformationStack + DEFORMATION_STACK_DEPTH;
+	m_nDeformationOverflowCount = 0;
 
 	m_bGPUOwned = false;
 	m_MaxVectorVertexShaderConstant = 0;
@@ -4560,12 +4565,14 @@ void CShaderAPIDx8::ApplyTextureEnable( const ShadowState_t& state, int nSampler
 		// NOTE: We aren't doing this optimization quite yet.  There are situations
 		// where you want a texture stage enabled for its texture coordinates, but
 		// you don't actually bind a texture (texmvspec for example.)
-		SetTextureState( (Sampler_t)nSampler, SamplerState(nSampler).m_BoundTexture, true );
+		SetTextureState( static_cast<Sampler_t>( nSampler ), SamplerState(nSampler).m_BoundTexture, true );
 	}
 	else
 	{
 		SamplerState( nSampler ).m_TextureEnable = false;
-		SetTextureState( (Sampler_t)nSampler, INVALID_SHADERAPI_TEXTURE_HANDLE );
+		// dimhotepus: Unbind on the device only.  The bound texture is kept, so
+		// enabling the sampler again binds it; binding INVALID forgets it.
+		Dx9Device()->SetTexture( nSampler, nullptr );
 	}
 }
 
@@ -5054,6 +5061,12 @@ void CShaderAPIDx8::SetClipPlane( int index, const float *pPlane )
 {
 	LOCK_SHADERAPI();
 	Assert( index < g_pHardwareConfig->MaxUserClipPlanes() && index >= 0 );
+	// dimhotepus: Checked in release too, m_UserClipPlaneWorld and the changed
+	// bit mask are indexed by it.
+	static_assert( MAXUSERCLIPPLANES <= std::numeric_limits<decltype( m_DynamicState.m_UserClipPlaneChanged )>::digits,
+		"m_UserClipPlaneChanged has a bit per plane, 1 << index must not overflow it." );
+	if ( index < 0 || index >= MIN( g_pHardwareConfig->MaxUserClipPlanes(), MAXUSERCLIPPLANES ) )
+		return;
 
 	// NOTE: The plane here is specified in *world space*
 	// NOTE: This is done because they assume Ax+By+Cz+Dw = 0 (where w = 1 in real space)
@@ -6464,7 +6477,10 @@ void CShaderAPIDx8::SetTextureState( Sampler_t sampler, ShaderAPITextureHandle_t
 	// Disabling texturing
 	if ( hTexture == INVALID_SHADERAPI_TEXTURE_HANDLE || WouldBeOverTextureLimit( hTexture ) )
 	{
-		Dx9Device()->SetTexture( sampler, 0 );
+		Dx9Device()->SetTexture( sampler, nullptr );
+		// dimhotepus: Forget the texture.  The previous one was kept, so binding it
+		// again was skipped as already bound and the sampler stayed empty.
+		samplerState.m_BoundTexture = INVALID_SHADERAPI_TEXTURE_HANDLE;
 		return;
 	}
 
@@ -6475,7 +6491,7 @@ void CShaderAPIDx8::SetTextureState( Sampler_t sampler, ShaderAPITextureHandle_t
 		return;
 
 	RECORD_COMMAND( DX8_SET_TEXTURE, 3 );
-	RECORD_INT( stage );
+	RECORD_INT( sampler );
 	RECORD_INT( hTexture );
 	RECORD_INT( GetTexture( hTexture).m_CurrentCopy );
 
@@ -6918,12 +6934,15 @@ void CShaderAPIDx8::CreateTextures(
 		pTexture->m_CreationFlags = creationFlags;
 		pTexture->m_Flags |= usSetFlags;
 
+		// dimhotepus: Names and arguments of today, RECORDING builds didn't compile.
 		RECORD_COMMAND( DX8_CREATE_TEXTURE, 12 );
-		RECORD_INT( textureHandle );
+		RECORD_INT( pHandles[ idxFrame ] );
 		RECORD_INT( width );
 		RECORD_INT( height );
 		RECORD_INT( depth );		// depth for volume textures
-		RECORD_INT( ImageLoader::ImageFormatToD3DFormat( FindNearestSupportedFormat(dstImageFormat)) );
+		RECORD_INT( ImageLoader::ImageFormatToD3DFormat( FindNearestSupportedFormat( dstImageFormat,
+			( creationFlags & TEXTURE_CREATE_VERTEXTEXTURE ) != 0, isRenderTarget,
+			( creationFlags & TEXTURE_CREATE_UNFILTERABLE_OK ) == 0 ) ) );
 		RECORD_INT( numMipLevels );
 		RECORD_INT( isCubeMap );
 		RECORD_INT( numCopies <= 1 ? 1 : numCopies );
@@ -6940,7 +6959,7 @@ void CShaderAPIDx8::CreateTextures(
 			tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s - CreateD3DTexture", __FUNCTION__ );
 
 			pTexture->m_NumCopies = 1;
-			pD3DTex = CreateD3DTexture( width, height, depth, dstImageFormat, numMipLevels, creationFlags, (char*)pDebugName );
+			pD3DTex = CreateD3DTexture( width, height, depth, dstImageFormat, numMipLevels, creationFlags, const_cast<char *>( pDebugName ) );
 			pTexture->SetTexture( pD3DTex );
 		}
 		else
@@ -6957,7 +6976,7 @@ void CShaderAPIDx8::CreateTextures(
 
 			for (int k = 0; k < numCopies; ++k)
 			{
-				pD3DTex = CreateD3DTexture( width, height, depth, dstImageFormat, numMipLevels, creationFlags, (char*)pDebugName );
+				pD3DTex = CreateD3DTexture( width, height, depth, dstImageFormat, numMipLevels, creationFlags, const_cast<char *>( pDebugName ) );
 				pTexture->SetTexture( k, pD3DTex );
 			}
 		}
@@ -7142,10 +7161,10 @@ void CShaderAPIDx8::UnbindTexture( ShaderAPITextureHandle_t hTexture )
 	{
 		if ( hTexture == SamplerState( unit ).m_BoundTexture )
 		{
-			// Gotta set this here because INVALID_SHADERAPI_TEXTURE_HANDLE means don't actually
-			// set bound texture (it's used for disabling texturemapping)
-			SamplerState( unit ).m_BoundTexture = INVALID_SHADERAPI_TEXTURE_HANDLE;
-			SetTextureState( (Sampler_t)unit, INVALID_SHADERAPI_TEXTURE_HANDLE );
+			// dimhotepus: Binding INVALID forgets the texture.  Clearing it here
+			// first made SetTextureState return early: the deleted texture stayed
+			// bound on the device.
+			SetTextureState( static_cast<Sampler_t>( unit ), INVALID_SHADERAPI_TEXTURE_HANDLE );
 		}
 	}
 
@@ -7154,9 +7173,8 @@ void CShaderAPIDx8::UnbindTexture( ShaderAPITextureHandle_t hTexture )
 	{
 		if ( hTexture == m_DynamicState.m_VertexTextureState[ nSampler ].m_BoundTexture )
 		{
-			// Gotta set this here because INVALID_SHADERAPI_TEXTURE_HANDLE means don't actually
-			// set bound texture (it's used for disabling texturemapping)
-			BindVertexTexture( (VertexTextureSampler_t)nSampler, INVALID_SHADERAPI_TEXTURE_HANDLE );
+			// dimhotepus: Binds INVALID, the next commit unbinds it on the device.
+			BindVertexTexture( static_cast<VertexTextureSampler_t>( nSampler ), INVALID_SHADERAPI_TEXTURE_HANDLE );
 		}
 	}
 }
@@ -7257,8 +7275,9 @@ void CShaderAPIDx8::ReleaseAllTextures()
 	// Make sure all texture units are pointing to nothing
 	for (int unit = 0; unit < g_pHardwareConfig->GetSamplerCount(); ++unit )
 	{
-		SamplerState( unit ).m_BoundTexture = INVALID_SHADERAPI_TEXTURE_HANDLE;
-		SetTextureState( (Sampler_t)unit, INVALID_SHADERAPI_TEXTURE_HANDLE );
+		// dimhotepus: Forced, so the device unbinds too (it returned early when
+		// the bound texture was cleared first).
+		SetTextureState( static_cast<Sampler_t>( unit ), INVALID_SHADERAPI_TEXTURE_HANDLE, true );
 	}
 }
 
@@ -8126,11 +8145,32 @@ void CShaderAPIDx8::SetDefaultMaterial()
 // lighting related methods
 //-----------------------------------------------------------------------------
 
+namespace
+{
+
+// dimhotepus: [0, 1] color to a byte, clamped (NaN is 0).  D3DCOLOR_ARGB keeps
+// 8 bits a channel: a value out of range wrapped around (1.5 gave 126).
+[[nodiscard]] constexpr int UnitFloatToByte( float f )
+{
+	if ( f > 0.0f )
+	{
+		return f < 1.0f ? static_cast<int>( f * 255 ) : 255;
+	}
+	return 0;
+}
+
+static_assert( UnitFloatToByte( -1.0f ) == 0 );
+static_assert( UnitFloatToByte( 0.5f ) == 127 );
+static_assert( UnitFloatToByte( 1.0f ) == 255 );
+static_assert( UnitFloatToByte( 2.0f ) == 255 );
+
+}  // namespace
+
 void CShaderAPIDx8::SetAmbientLight( float r, float g, float b )
 {
 	LOCK_SHADERAPI();
-	unsigned int ambient = D3DCOLOR_ARGB( 255, (int)(r * 255), 
-		(int)(g * 255), (int)(b * 255) );
+	const unsigned int ambient = D3DCOLOR_ARGB( 255, UnitFloatToByte( r ),
+		UnitFloatToByte( g ), UnitFloatToByte( b ) );
 	if (ambient != m_DynamicState.m_Ambient)
 	{
 		m_DynamicState.m_Ambient = ambient;
@@ -8201,6 +8241,10 @@ void CShaderAPIDx8::SetLight( int lightNum, const LightDesc_t& desc_ )
 		break;
 
 	default:
+		AssertMsg( false, "Unknown light type %d.", desc.m_Type );
+		// dimhotepus: Mark the change: a light enabled before stayed enabled on
+		// the device.
+		m_DynamicState.m_LightEnableChanged[lightNum] = STATE_CHANGED;
 		m_DynamicState.m_LightEnable[lightNum] = false;
 		return;
 	}
@@ -9407,29 +9451,69 @@ void CShaderAPIDx8::MarkMatrixTransformChanged( TransformType_t type )
 void CShaderAPIDx8::PushDeformation( DeformationBase_t const *pDef )
 {
 	Assert( m_pDeformationStackPtr > m_DeformationStack );
-	--m_pDeformationStackPtr;
-	m_pDeformationStackPtr->m_nDeformationType = pDef->m_eType;
-
-	switch( pDef->m_eType )
+	// dimhotepus: Checked in release too, the stack grows down from its end.
+	if ( m_pDeformationStackPtr > m_DeformationStack )
 	{
-		case DEFORMATION_CLAMP_TO_BOX_IN_WORLDSPACE:
+		--m_pDeformationStackPtr;
+		m_pDeformationStackPtr->m_nDeformationType = pDef->m_eType;
+
+		switch( pDef->m_eType )
 		{
-			BoxDeformation_t const *pBox = reinterpret_cast< const BoxDeformation_t *>( pDef );
-			m_pDeformationStackPtr->m_nNumParameters = 16;
-			memcpy( m_pDeformationStackPtr->m_flDeformationParameters, pBox, 16 * sizeof( float ) );
+			case DEFORMATION_CLAMP_TO_BOX_IN_WORLDSPACE:
+			{
+				BoxDeformation_t const *pBox = static_cast< const BoxDeformation_t *>( pDef );
+				static_assert( sizeof( m_pDeformationStackPtr->m_flDeformationParameters ) >= 16 * sizeof( float ),
+					"Box deformation has 16 parameters." );
+				static_assert( sizeof( Vector ) == 3 * sizeof( float ), "Vector is xyz." );
+				m_pDeformationStackPtr->m_nNumParameters = 16;
+				// dimhotepus: Four float4 rows, member by member.  It copied 16 floats
+				// from the struct start, which is m_eType: the parameters were one
+				// float off (ApplyDeformation reads the clamp box from rows 2 and 3).
+				float *pParams = m_pDeformationStackPtr->m_flDeformationParameters;
+				const auto copyRow = [&pParams]( const Vector &xyz, const float &w )
+				{
+					memcpy( pParams, &xyz, 3 * sizeof( float ) );
+					memcpy( pParams + 3, &w, sizeof( float ) );
+					pParams += 4;
+				};
+				copyRow( pBox->m_SourceMins, pBox->m_flPad0 );
+				copyRow( pBox->m_SourceMaxes, pBox->m_flPad1 );
+				copyRow( pBox->m_ClampMins, pBox->m_flPad2 );
+				copyRow( pBox->m_ClampMaxes, pBox->m_flPad3 );
+			}
+			break;
+
+			default:
+				Assert( 0 );
+				// dimhotepus: No parameters, was the previous entry's count.
+				m_pDeformationStackPtr->m_nNumParameters = 0;
 		}
-		break;
-		
-		default:
-			Assert( 0 );
+		return;
 	}
+
+	static std::atomic_bool s_bWarned{ false };
+	if ( !s_bWarned.exchange( true ) )
+	{
+		Warning( "PushDeformation: more than %d deformations pushed, extra ignored.\n",
+			DEFORMATION_STACK_DEPTH );
+	}
+	++m_nDeformationOverflowCount;
 }
 
 
 void CShaderAPIDx8::PopDeformation( )
 {
-	Assert( m_pDeformationStackPtr != m_DeformationStack + DEFORMATION_STACK_DEPTH );
-	++m_pDeformationStackPtr;
+	// dimhotepus: A push which overflowed pushed nothing, its pop pops nothing.
+	// Underflow is checked in release too.
+	if ( m_nDeformationOverflowCount == 0 )
+	{
+		Assert( m_pDeformationStackPtr != m_DeformationStack + DEFORMATION_STACK_DEPTH );
+		if ( m_pDeformationStackPtr != m_DeformationStack + DEFORMATION_STACK_DEPTH )
+			++m_pDeformationStackPtr;
+		return;
+	}
+
+	--m_nDeformationOverflowCount;
 }
 
 intp CShaderAPIDx8::GetNumActiveDeformations( void ) const
@@ -9446,10 +9530,14 @@ int CShaderAPIDx8::GetPackedDeformationInformation( int nMaskOfUnderstoodDeforma
 													 int *pDefCombosOut ) const
 {
 	int nCombosFound = 0;
-	memset( pDefCombosOut, 0, sizeof( pDefCombosOut[0] ) * nMaximumDeformations );
-	size_t nRemainingBufferSize = nBufferSize;
+	// dimhotepus: Negative sizes are 0.  pDefCombosOut holds nMaximumDeformations
+	// entries: more understood deformations wrote past it.
+	const int nMaxCombos = MAX( nMaximumDeformations, 0 );
+	memset( pDefCombosOut, 0, sizeof( pDefCombosOut[0] ) * nMaxCombos );
+	size_t nRemainingBufferSize = static_cast<size_t>( MAX( nBufferSize, 0 ) );
 
-	for( const Deformation_t *i = m_DeformationStack + DEFORMATION_STACK_DEPTH -1; i >= m_pDeformationStackPtr; i-- )
+	for( const Deformation_t *i = m_DeformationStack + DEFORMATION_STACK_DEPTH -1;
+		i >= m_pDeformationStackPtr && nCombosFound < nMaxCombos; i-- )
 	{
 		int nFloatsOut = 4 * ( ( i->m_nNumParameters + 3 )>> 2 );
 		if ( 
@@ -9555,6 +9643,11 @@ void CShaderAPIDx8::LoadBoneMatrix( int boneIndex, const float *m )
 	if ( IsDeactivated() )	
 		return;
 
+	Assert( boneIndex >= 0 && boneIndex < NUM_MODEL_TRANSFORMS );
+	// dimhotepus: Checked in release too, m_boneMatrix is indexed by it.
+	if ( boneIndex < 0 || boneIndex >= NUM_MODEL_TRANSFORMS )
+		return;
+
 	memcpy( m_boneMatrix[boneIndex].Base(), m, sizeof(float)*12 );
 	if ( boneIndex > m_maxBoneLoaded )
 	{
@@ -9564,9 +9657,9 @@ void CShaderAPIDx8::LoadBoneMatrix( int boneIndex, const float *m )
 	{
 		MatrixMode( MATERIAL_MODEL );
 		VMatrix transposeMatrix;
-		transposeMatrix.Init( *(const matrix3x4_t *)m );
+		transposeMatrix.Init( *reinterpret_cast<const matrix3x4_t *>( m ) );
 		MatrixTranspose( transposeMatrix, transposeMatrix );
-		LoadMatrix( (float*)transposeMatrix.m );
+		LoadMatrix( transposeMatrix.Base() );
 	}
 }
 
@@ -9584,6 +9677,11 @@ void CShaderAPIDx8::SetFlexWeights( int nFirstWeight, int nCount, const MorphWei
 {
 	LOCK_SHADERAPI();
 	if ( g_pHardwareConfig->Caps().m_NumVertexShaderConstants < VERTEX_SHADER_FLEX_WEIGHTS + VERTEX_SHADER_MAX_FLEX_WEIGHT_COUNT )
+		return;
+
+	Assert( nFirstWeight >= 0 );
+	// dimhotepus: A negative first weight wrote before the flex weight constants.
+	if ( nFirstWeight < 0 )
 		return;
 
 	if ( nFirstWeight + nCount > VERTEX_SHADER_MAX_FLEX_WEIGHT_COUNT )	
@@ -10349,7 +10447,8 @@ void CShaderAPIDx8::CommitVertexShaderLighting()
 void CShaderAPIDx8::CommitPixelShaderLighting( int pshReg )
 {
 #ifndef NDEBUG
-	[[maybe_unused]] char const *materialName = m_pMaterial->GetName();
+	// dimhotepus: No material bound is possible, was a null dereference.
+	[[maybe_unused]] char const *materialName = m_pMaterial ? m_pMaterial->GetName() : "(no material)";
 #endif
 
 	// First, gotta sort the lights by their type
@@ -10661,6 +10760,39 @@ static void CommitSetViewports( IDirect3DDevice9 *pDevice, const DynamicState_t 
 }
 
 
+namespace
+{
+
+// dimhotepus: Fits a viewport span [start, start + size) into [0, max).  The
+// size was clamped to max but not start + size: D3D rejects a viewport out of
+// the render target and the previous viewport stayed.  A span starting at or
+// past max is left as is.
+constexpr void FitViewportSpan( DWORD &start, DWORD &size, DWORD max )
+{
+	if ( size > max )
+	{
+		size = max;
+	}
+	if ( start < max && size > max - start )
+	{
+		size = max - start;
+	}
+}
+
+[[nodiscard]] constexpr bool FitsAs( DWORD start, DWORD size, DWORD max, DWORD fitStart, DWORD fitSize )
+{
+	FitViewportSpan( start, size, max );
+	return start == fitStart && size == fitSize;
+}
+
+static_assert( FitsAs( 0, 800, 1024, 0, 800 ) );
+static_assert( FitsAs( 0, 2048, 1024, 0, 1024 ) );
+static_assert( FitsAs( 512, 1024, 1024, 512, 512 ) );
+static_assert( FitsAs( 1023, 10, 1024, 1023, 1 ) );
+static_assert( FitsAs( 1024, 10, 1024, 1024, 10 ) );
+
+}  // namespace
+
 void CShaderAPIDx8::SetViewports( int nCount, const ShaderViewport_t* pViewports )
 {
 	Assert( nCount == 1 && pViewports[0].m_nVersion == SHADER_VIEWPORT_VERSION );
@@ -10687,9 +10819,9 @@ void CShaderAPIDx8::SetViewports( int nCount, const ShaderViewport_t* pViewports
 		{
 			RECT viewRect;
 #if !defined( DX_TO_GL_ABSTRACTION )
-			GetClientRect( ( HWND )m_ViewHWnd, &viewRect );
+			GetClientRect( static_cast<HWND>( m_ViewHWnd ), &viewRect );
 #else
-			toglGetClientRect( (VD3DHWND)m_ViewHWnd, &viewRect );
+			toglGetClientRect( static_cast<VD3DHWND>( m_ViewHWnd ), &viewRect );
 #endif
 			m_nWindowWidth = viewRect.right - viewRect.left;
 			m_nWindowHeight = viewRect.bottom - viewRect.top;
@@ -10698,27 +10830,21 @@ void CShaderAPIDx8::SetViewports( int nCount, const ShaderViewport_t* pViewports
 		}
 
 		// Dimensions can freak out on app exit, so at least make sure the viewport is positive
-		if ( (viewport.Width > (unsigned int)nMaxWidth ) && (nMaxWidth > 0) )
+		if ( nMaxWidth > 0 )
 		{
-			viewport.Width = nMaxWidth;
+			FitViewportSpan( viewport.X, viewport.Width, static_cast<DWORD>( nMaxWidth ) );
 		}
 
 		// Dimensions can freak out on app exit, so at least make sure the viewport is positive
-		if ( ( viewport.Height > (unsigned int)nMaxHeight ) && (nMaxHeight > 0) )
+		if ( nMaxHeight > 0 )
 		{
-			viewport.Height = nMaxHeight;
+			FitViewportSpan( viewport.Y, viewport.Height, static_cast<DWORD>( nMaxHeight ) );
 		}
 	}
 	else
 	{
-		if ( viewport.Width > (unsigned int)m_ViewportMaxWidth )
-		{
-			viewport.Width = m_ViewportMaxWidth;
-		}
-		if ( viewport.Height > (unsigned int)m_ViewportMaxHeight )
-		{
-			viewport.Height = m_ViewportMaxHeight;
-		}
+		FitViewportSpan( viewport.X, viewport.Width, static_cast<DWORD>( MAX( m_ViewportMaxWidth, 0 ) ) );
+		FitViewportSpan( viewport.Y, viewport.Height, static_cast<DWORD>( MAX( m_ViewportMaxHeight, 0 ) ) );
 	}
 
 	// FIXME: Once we extract buffered primitives out, we can directly fill in desired state

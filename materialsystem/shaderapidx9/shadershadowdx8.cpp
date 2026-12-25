@@ -575,6 +575,27 @@ void CShaderShadowDX8::EnableAlphaTest( bool bEnable )
 	m_ShadowState.m_AlphaTestEnable = bEnable;
 }
 
+namespace
+{
+
+// dimhotepus: [0, 1] to a byte, clamped (NaN is 0).  D3DRS_ALPHAREF takes
+// 0..255, an out of range reference got there unclamped.
+[[nodiscard]] constexpr int UnitFloatToByte( float f )
+{
+	if ( f > 0.0f )
+	{
+		return f < 1.0f ? static_cast<int>( f * 255 ) : 255;
+	}
+	return 0;
+}
+
+static_assert( UnitFloatToByte( -1.0f ) == 0 );
+static_assert( UnitFloatToByte( 0.5f ) == 127 );
+static_assert( UnitFloatToByte( 1.0f ) == 255 );
+static_assert( UnitFloatToByte( 2.0f ) == 255 );
+
+}  // namespace
+
 void CShaderShadowDX8::AlphaFunc( ShaderAlphaFunc_t alphaFunc, float alphaRef /* [0-1] */ )
 {
 	D3DCMPFUNC d3dCmpFunc;
@@ -611,7 +632,7 @@ void CShaderShadowDX8::AlphaFunc( ShaderAlphaFunc_t alphaFunc, float alphaRef /*
 	}
 
 	m_AlphaFunc = d3dCmpFunc;
-	m_AlphaRef = (int)(alphaRef * 255);
+	m_AlphaRef = UnitFloatToByte( alphaRef );
 }
 
 D3DBLEND CShaderShadowDX8::BlendFuncValue( ShaderBlendFactor_t factor ) const
@@ -861,15 +882,11 @@ void CShaderShadowDX8::EnableTexture( Sampler_t sampler, bool bEnable )
 
 void CShaderShadowDX8::EnableSRGBRead( Sampler_t sampler, bool bEnable )
 {
-	if ( !m_pHardwareConfig->SupportsSRGB() )
-	{
-		m_ShadowState.m_SamplerState[sampler].m_SRGBReadEnable = false;
-		return;
-	}
-
 	if ( sampler < m_pHardwareConfig->GetSamplerCount() )
 	{
-		m_ShadowState.m_SamplerState[sampler].m_SRGBReadEnable = bEnable;
+		// dimhotepus: Bounds checked without SRGB support too, the sampler was
+		// written unchecked then.
+		m_ShadowState.m_SamplerState[sampler].m_SRGBReadEnable = bEnable && m_pHardwareConfig->SupportsSRGB();
 	}
 	else
 	{
@@ -886,15 +903,11 @@ void CShaderShadowDX8::SetShadowDepthFiltering( Sampler_t stage )
 		return;
 	}
 #else
-	if ( !m_pHardwareConfig->SupportsFetch4() )
-	{
-		m_ShadowState.m_SamplerState[stage].m_Fetch4Enable = false;
-		return;
-	}
-
 	if ( stage < m_pHardwareConfig->GetSamplerCount() )
 	{
-		m_ShadowState.m_SamplerState[stage].m_Fetch4Enable = true;
+		// dimhotepus: Bounds checked without Fetch4 too (most NVIDIA GPUs), the
+		// sampler was written unchecked then.
+		m_ShadowState.m_SamplerState[stage].m_Fetch4Enable = m_pHardwareConfig->SupportsFetch4();
 		return;
 	}
 #endif
@@ -1012,18 +1025,34 @@ void CShaderShadowDX8::EnableCustomPixelPipe( bool bEnable )
 
 void CShaderShadowDX8::CustomTextureStages( int stageCount )
 {
-	m_CustomTextureStages = stageCount;
-	Assert( stageCount <= m_pHardwareConfig->GetTextureStageCount() );
-	if ( stageCount > m_pHardwareConfig->GetTextureStageCount() )
-		stageCount = m_pHardwareConfig->GetTextureStageCount();
+	const int maxStages = m_pHardwareConfig->GetTextureStageCount();
+	Assert( stageCount >= 0 && stageCount <= maxStages );
+	// dimhotepus: Store the clamped count.  The count was stored before the
+	// clamp, ConfigureCustomFVFVertexShader indexed past m_TextureStage[].
+	m_CustomTextureStages = stageCount < maxStages ? MAX( stageCount, 0 ) : maxStages;
 }
 
 void CShaderShadowDX8::CustomTextureOperation( TextureStage_t stage, 
 	ShaderTexChannel_t channel, ShaderTexOp_t op, ShaderTexArg_t arg1, ShaderTexArg_t arg2 )
 {
-	m_TextureStage[stage].m_Op[channel]= op;
-	m_TextureStage[stage].m_Arg[channel][0] = arg1;
-	m_TextureStage[stage].m_Arg[channel][1] = arg2;
+	static_assert( sizeof( TextureStageState_t::m_Op ) / sizeof( TextureStageState_t::m_Op[0] ) ==
+		SHADER_TEXCHANNEL_ALPHA + 1, "One operation per channel." );
+	static_assert( sizeof( TextureStageState_t::m_Arg ) / sizeof( TextureStageState_t::m_Arg[0] ) ==
+		SHADER_TEXCHANNEL_ALPHA + 1, "One argument pair per channel." );
+
+	const int nStage = static_cast<int>( stage );
+	const int nChannel = static_cast<int>( channel );
+	Assert( nStage >= 0 && nStage < MAX_TEXTURE_STAGES &&
+		nChannel >= 0 && nChannel <= SHADER_TEXCHANNEL_ALPHA );
+	// dimhotepus: Checked in release too, m_TextureStage[] and the per channel
+	// arrays are indexed by them.
+	if ( nStage >= 0 && nStage < MAX_TEXTURE_STAGES &&
+		nChannel >= 0 && nChannel <= SHADER_TEXCHANNEL_ALPHA )
+	{
+		m_TextureStage[nStage].m_Op[nChannel] = op;
+		m_TextureStage[nStage].m_Arg[nChannel][0] = arg1;
+		m_TextureStage[nStage].m_Arg[nChannel][1] = arg2;
+	}
 }
 
 

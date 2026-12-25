@@ -122,7 +122,9 @@ bool CShaderDeviceMgrDx8::Connect( CreateInterfaceFn factory )
 	gGL = ToGLConnectLibraries( factory );
 #endif
 
-#if defined(IS_WINDOWS_PC) && defined(SHADERAPIDX9) && !defined(RECORDING) && !defined( DX_TO_GL_ABSTRACTION )
+// dimhotepus: RECORDING builds too.  They took the Direct3DCreate9 branch below,
+// which fails (hr is E_FAIL) and doesn't fit m_pD3D (IDirect3D9Ex).
+#if defined(IS_WINDOWS_PC) && defined(SHADERAPIDX9) && !defined( DX_TO_GL_ABSTRACTION )
 	if (m_pD3D)
 	{
 		m_pD3D.Release();
@@ -158,10 +160,12 @@ bool CShaderDeviceMgrDx8::Connect( CreateInterfaceFn factory )
 		Plat_DebugString( "PIX_INSTRUMENTATION: Loaded d3d9.dll\n" );
 		printf( "PIX_INSTRUMENTATION: Loaded d3d9.dll\n" );
 
-		m_pBeginEvent = (D3DPERF_BeginEvent_FuncPtr)GetProcAddress( m_hD3D9, "D3DPERF_BeginEvent" );
-		m_pEndEvent = (D3DPERF_EndEvent_FuncPtr)GetProcAddress( m_hD3D9, "D3DPERF_EndEvent" );
-		m_pSetMarker = (D3DPERF_SetMarker_FuncPtr)GetProcAddress( m_hD3D9, "D3DPERF_SetOptions" );
-		m_pSetOptions = (D3DPERF_SetOptions_FuncPtr)GetProcAddress( m_hD3D9, "D3DPERF_SetMarker" );
+		m_pBeginEvent = reinterpret_cast<D3DPERF_BeginEvent_FuncPtr>( GetProcAddress( m_hD3D9, "D3DPERF_BeginEvent" ) );
+		m_pEndEvent = reinterpret_cast<D3DPERF_EndEvent_FuncPtr>( GetProcAddress( m_hD3D9, "D3DPERF_EndEvent" ) );
+		// dimhotepus: SetMarker and SetOptions were swapped: a marker called
+		// D3DPERF_SetOptions with the marker's arguments.
+		m_pSetMarker = reinterpret_cast<D3DPERF_SetMarker_FuncPtr>( GetProcAddress( m_hD3D9, "D3DPERF_SetMarker" ) );
+		m_pSetOptions = reinterpret_cast<D3DPERF_SetOptions_FuncPtr>( GetProcAddress( m_hD3D9, "D3DPERF_SetOptions" ) );
 	}
 #endif
 

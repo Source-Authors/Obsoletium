@@ -92,7 +92,7 @@ public:
 #if ENABLE_VB_ALLOC_TRACKER
 
 public:
-	CVBAllocTracker() : m_bSuperSpew( false ) { m_MeshAllocatorName[0] = '\0'; }
+	CVBAllocTracker() : m_nMeshAllocatorDepth( 0 ), m_bSuperSpew( false ) { m_MeshAllocatorName[0] = '\0'; }
 
 private:
 
@@ -121,6 +121,8 @@ private:
 	static constexpr inline int SPEW_RATE  = 64;
 	static constexpr inline int MAX_ALLOCATOR_NAME_SIZE = 128;
 	char m_MeshAllocatorName[ MAX_ALLOCATOR_NAME_SIZE ];
+	// dimhotepus: Nested TrackMeshAllocations names, the outer name is kept.
+	int m_nMeshAllocatorDepth;
 	bool m_bSuperSpew;
 
 	CCounterTable			m_VBCountTable;
@@ -211,6 +213,22 @@ static constexpr ElementData elementTable[ VERTEX_ELEMENT_NUMELEMENTS ] = {	posi
 																		texCoord4D0Element, texCoord4D1Element, texCoord4D2Element, texCoord4D3Element, texCoord4D4Element, texCoord4D5Element, texCoord4D6Element, texCoord4D7Element,
 																		};
 
+// dimhotepus: Checked at compile time, was a runtime warning in the loops.
+[[nodiscard]] constexpr bool IsElementTableInVertexElementOrder()
+{
+	for ( int i = 0; i < VERTEX_ELEMENT_NUMELEMENTS; ++i )
+	{
+		if ( elementTable[ i ].element != static_cast<VertexElement_t>( i ) )
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static_assert( IsElementTableInVertexElementOrder(),
+	"elementTable must follow VertexElement_t, update it with VertexElement_t." );
+
 static ConVar mem_vballocspew( "mem_vballocspew", "0", FCVAR_CHEAT, "How often to spew vertex buffer allocation stats - 1: every alloc, 2+: every 2+ allocs, 0: off" );
 
 #endif // ENABLE_VB_ALLOC_TRACKER
@@ -277,22 +295,6 @@ UtlHashFixedHandle_t CVBAllocTracker::GetCounterHandle( const char * allocatorNa
 	return handle;
 }
 
-void CheckForElementTableUpdates( const ElementData & element )
-{
-	// Ensure that 'elementTable' gets updated if VertexElement_t ever changes:
-	intp tableIndex = &element - &elementTable[0];
-	Assert( tableIndex == element.element );
-	if ( tableIndex != element.element )
-	{
-		static int timesToSpew = 20;
-		if ( timesToSpew > 0 )
-		{
-			Warning( "VertexElement_t structure has changed, ElementData table in cvballoctracker needs updating!\n" );
-			timesToSpew--;
-		}
-	}
-}
-
 void CVBAllocTracker::SpewElements( const char * allocatorName, unsigned nameHash )
 {
 	unsigned allocatorHash = allocatorName ? HashString( allocatorName ) : nameHash;
@@ -303,7 +305,6 @@ void CVBAllocTracker::SpewElements( const char * allocatorName, unsigned nameHas
 		intp originalSum = 0, currentSum = 0, idealSum = 0;
 		for (int i = 0;i < VERTEX_ELEMENT_NUMELEMENTS;i++)
 		{
-			CheckForElementTableUpdates( elementTable[ i ] );
 			const int numCompressed = data.m_elementsCompressed[ i ];
 			const int numUncompressed = data.m_elementsUncompressed[ i ];
 			const int numVerts = numCompressed + numUncompressed;
@@ -348,7 +349,6 @@ int CVBAllocTracker::ComputeVertexSize( VertexElementMap_t map, VertexFormat_t f
 	for ( int i = 0;i < VERTEX_ELEMENT_NUMELEMENTS;i++ )
 	{
 		const ElementData & element = elementTable[ i ];
-		CheckForElementTableUpdates( element );
 		VertexElementMap_t LSB = 1;
 		if ( map & ( LSB << i ) )
 		{
@@ -450,7 +450,6 @@ void CVBAllocTracker::AddSaving( intp & alreadySaved, intp & yetToSave, const ch
 	auto handle = GetCounterHandle( allocatorName, HashString( allocatorName ) );
 	if ( handle != m_VBCountTable.InvalidHandle() )
 	{
-		CheckForElementTableUpdates( elementTable[ element ] );
 		CounterData & counterData = m_VBCountTable.Element( handle );
 		const ElementData & elementData = elementTable[ element ];
 		int numVerts        = counterData.m_vertCount;
@@ -692,19 +691,23 @@ bool CVBAllocTracker::TrackMeshAllocations( const char * allocatorName )
 #if ENABLE_VB_ALLOC_TRACKER
 	// Tracks mesh allocations by name (set this before an alloc, clear it after)
 
-	if ( !Q_isempty( m_MeshAllocatorName ) )
-	{
-		return true;
-	}
-
+	// dimhotepus: The name is read under the lock, it was read before it.
+	// Clearing (NULL) returned early while a name was set, so the first name was
+	// never cleared and got every later allocation.  Now NULL ends a name; a
+	// nested name keeps the outer one (returns true) until the outer clear.
 	AUTO_LOCK_D( m_VBAllocMutex, 10 );
 
 	if ( allocatorName )
 	{
-		Assert( Q_isempty( m_MeshAllocatorName ) );
-		V_strcpy_safe( m_MeshAllocatorName, allocatorName );
+		if ( m_nMeshAllocatorDepth++ == 0 )
+		{
+			V_strcpy_safe( m_MeshAllocatorName, allocatorName );
+			return false;
+		}
+		return true;
 	}
-	else
+
+	if ( m_nMeshAllocatorDepth > 0 && --m_nMeshAllocatorDepth == 0 )
 	{
 		m_MeshAllocatorName[0] = '\0';
 	}

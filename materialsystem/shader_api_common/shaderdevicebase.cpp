@@ -842,9 +842,18 @@ void CShaderDeviceMgrBase::RemoveModeChangeCallback( ShaderModeChangeCallbackFun
 
 void CShaderDeviceMgrBase::InvokeModeChangeCallbacks()
 {
-	for ( auto &&cb : m_ModeChangeCallbacks )
+	// dimhotepus: Walks a copy.  A callback adding or removing callbacks changed
+	// the vector under the loop: a removal skipped the next callback, an
+	// addition could reallocate it.  A callback removed meanwhile isn't called.
+	CUtlVector< ShaderModeChangeCallbackFunc_t > callbacks;
+	callbacks.CopyArray( m_ModeChangeCallbacks.Base(), m_ModeChangeCallbacks.Count() );
+
+	for ( const ShaderModeChangeCallbackFunc_t cb : callbacks )
 	{
-		cb();
+		if ( m_ModeChangeCallbacks.Find( cb ) >= 0 )
+		{
+			cb();
+		}
 	}
 }
 
