@@ -25,6 +25,10 @@
 #include "tier1/convar.h"
 #include "tier1/strtools.h"
 
+#include <atomic>
+
+#include "commandbufferreader.h"
+
 #include "../stdshaders/common_hlsl_cpp_consts.h"  // hack hack hack!
 
 // NOTE: This has to be the last file included!
@@ -37,11 +41,6 @@ namespace s1::shaderapidx11 {
 static ConVar r_pixelfog("r_pixelfog", "1");
 
 #define MAX_LIGHTS 4
-
-template <class T>
-FORCEINLINE T GetData(uint8 const *pData) {
-  return *(reinterpret_cast<T const *>(pData));
-}
 
 //-----------------------------------------------------------------------------
 // Shader constants.  Stored in D3D9 register files, uploaded to constant
@@ -1209,163 +1208,295 @@ D3DCOLOR CShaderAPIDx11::ComputeGammaCorrectedFogColor( unsigned char r, unsigne
 
 void CShaderAPIDx11::ExecuteCommandBuffer( uint8 *pCmdBuf )
 {
-	uint8 *pReturnStack[20];
-	uint8 **pSP = &pReturnStack[std::size(pReturnStack)];
-	uint8 *pLastCmd;
+	// dimhotepus: Ints and floats are read in place, CFixedCommandStorageBuffer
+	// is 8-byte aligned and every field size is a multiple of 4.
+	Assert( ( reinterpret_cast<uintp>( pCmdBuf ) & ( kCommandBufferIntSize - 1 ) ) == 0 );
+
+	// dimhotepus: Register file sizes for the constant checks below, constant
+	// ranges were checked by Assert only.
+	constexpr int nPixelShaderConstants = static_cast<int>( kPSFloatRegisters );
+	constexpr int nVertexShaderConstants = static_cast<int>( kVSFloatRegisters );
+
+	// dimhotepus: Constants the register commands write.
+	constexpr int kFogParamsConstants = 1;
+	constexpr int kEyePosConstants = 1;
+	constexpr int kLightingConstants = 6;
+	constexpr int kAmbientCubeConstants = 6;
+	constexpr int kDepthFeatheringConstants = 1;
+	static_assert( std::extent_v<decltype( m_DynamicState.m_AmbientLightCube )> == kAmbientCubeConstants );
+	// dimhotepus: The bind checks below guard these arrays.
+	static_assert( std::extent_v<decltype( m_StdTextureHandles )> == TEXTURE_MAX_STD_TEXTURES );
+	static_assert( std::extent_v<decltype( m_DynamicState.m_SamplerState )> == MAX_SAMPLERS );
+	// dimhotepus: Every sampler the bind checks accept is a Sampler_t value.
+	static_assert( SHADER_SAMPLER15 + 1 == MAX_SAMPLERS );
+
+	// dimhotepus: Does a register command (nCount constants at nReg) fit?
+	// Local, called right away: default capture (nPixelShaderConstants is
+	// constexpr in DX11, an explicit capture of it is flagged as unneeded).
+	const auto IsPixelShaderRegisterValid = [&]( int nCmd, int nReg, int nCount )
+	{
+		if ( CheckCommandBufferConstants( nReg, nCount, nPixelShaderConstants ) == CommandBufferConstantsCheck::Valid )
+		{
+			return true;
+		}
+
+		static std::atomic_bool s_bWarned{ false };
+		AssertMsg( false, "Command buffer command %d pixel shader constants c%d (%d) are out of range.\n", nCmd, nReg, nCount );
+		if ( !s_bWarned.exchange( true ) )
+		{
+			Warning( "ExecuteCommandBuffer: command %d pixel shader constants c%d, count %d are out of range [0, %d), skipped.\n",
+				nCmd, nReg, nCount, nPixelShaderConstants );
+		}
+		return false;
+	};
+
+	// dimhotepus: The command before a bad one, its length is the likely culprit.
+	int nPrevCmd = -1;
+
 	for(;;)
 	{
-		uint8 *pCmd=pCmdBuf;
-		int nCmd = GetData<int>( pCmdBuf );
+		const uint8 *const pCmd = pCmdBuf;
+		const int nCmd = GetCommandBufferData<int>( pCmd );
 		switch( nCmd )
 		{
 			case CBCMD_END:
 			{
-				if ( pSP == &pReturnStack[std::size(pReturnStack)] )
-					return;
-				else
-				{
-					// pop pc
-					pCmdBuf = *( pSP ++ );
-					break;
-				}
+				// dimhotepus: CBCMD_JSR recurses, the unused return stack is gone.
+				return;
 			}
 
 			case CBCMD_JUMP:
-				pCmdBuf = GetData<uint8 *>(  pCmdBuf + sizeof( int ) );
+				pCmdBuf = GetCommandBufferData<uint8 *>( pCmd + kCommandBufferIntSize );
 				break;
-				
+
 			case CBCMD_JSR:
 			{
-				Assert( pSP > &(pReturnStack[0] ) );
-// 				*(--pSP ) = pCmdBuf + sizeof( int ) + sizeof( uint8 *);
-// 				pCmdBuf = GetData<uint8 *>(  pCmdBuf + sizeof( int ) );
-				ExecuteCommandBuffer( GetData<uint8 *>(  pCmdBuf + sizeof( int ) ) );
-				pCmdBuf = pCmdBuf + sizeof( int ) + sizeof( uint8 *);
+				ExecuteCommandBuffer( GetCommandBufferData<uint8 *>( pCmd + kCommandBufferIntSize ) );
+				pCmdBuf += kCommandBufferIntSize + kCommandBufferPtrSize;
 				break;
 			}
 
 			case CBCMD_SET_PIXEL_SHADER_FLOAT_CONST:
 			{
-				int nStartConst = GetData<int>( pCmdBuf + sizeof( int ) );
-				int nNumConsts = GetData<int>( pCmdBuf + 2 * sizeof( int ) );
-				float const *pValues = reinterpret_cast< float const *> ( pCmdBuf + 3 * sizeof( int ) );
-				pCmdBuf += nNumConsts * 4 * sizeof( float ) + 3 * sizeof( int );
-				SetPixelShaderConstant( nStartConst, pValues, nNumConsts, false );
-				break;
+				const int nStartConst = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
+				const int nNumConsts = GetCommandBufferData<int>( pCmd + 2 * kCommandBufferIntSize );
+				// dimhotepus: Constant range was checked by Assert only.
+				const CommandBufferConstantsCheck check = CheckCommandBufferConstants( nStartConst, nNumConsts, nPixelShaderConstants );
+				if ( check != CommandBufferConstantsCheck::Stop )
+				{
+					const float *const pValues = reinterpret_cast<const float *>( pCmd + 3 * kCommandBufferIntSize );
+					pCmdBuf += 3 * kCommandBufferIntSize + nNumConsts * kCommandBufferConstantSize;
+					if ( check == CommandBufferConstantsCheck::Valid )
+					{
+						SetPixelShaderConstant( nStartConst, pValues, nNumConsts, false );
+						break;
+					}
+
+					static std::atomic_bool s_bWarnedRange{ false };
+					AssertMsg( false, "Command buffer pixel shader constants c%d (%d) are out of range.\n", nStartConst, nNumConsts );
+					if ( !s_bWarnedRange.exchange( true ) )
+					{
+						Warning( "ExecuteCommandBuffer: pixel shader constants c%d, count %d are out of range [0, %d), skipped.\n",
+							nStartConst, nNumConsts, nPixelShaderConstants );
+					}
+					break;
+				}
+
+				static std::atomic_bool s_bWarnedCount{ false };
+				AssertMsg( false, "Command buffer pixel shader constant count %d is invalid.\n", nNumConsts );
+				if ( !s_bWarnedCount.exchange( true ) )
+				{
+					Warning( "ExecuteCommandBuffer: pixel shader constant count %d is invalid (after command %d), rest of the command buffer skipped.\n",
+						nNumConsts, nPrevCmd );
+				}
+				return;
 			}
 
 			case CBCMD_SETPIXELSHADERFOGPARAMS:
 			{
-				int nReg = GetData<int>( pCmdBuf + sizeof( int ) );
-				pCmdBuf += 2 * sizeof( int );
-				SetPixelShaderFogParams( nReg );			// !! speed fixme
+				const int nReg = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
+				pCmdBuf += 2 * kCommandBufferIntSize;
+				if ( IsPixelShaderRegisterValid( nCmd, nReg, kFogParamsConstants ) )
+				{
+					SetPixelShaderFogParams( nReg );			// !! speed fixme
+				}
 				break;
 			}
 			case CBCMD_STORE_EYE_POS_IN_PSCONST:
 			{
-				int nReg = GetData<int>( pCmdBuf + sizeof( int ) );
-				pCmdBuf += 2 * sizeof( int );
-				SetPixelShaderConstant( nReg, m_WorldSpaceCameraPositon.Base(), 1, false  );
+				const int nReg = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
+				pCmdBuf += 2 * kCommandBufferIntSize;
+				if ( IsPixelShaderRegisterValid( nCmd, nReg, kEyePosConstants ) )
+				{
+					SetPixelShaderConstant( nReg, m_WorldSpaceCameraPositon.Base(), kEyePosConstants, false );
+				}
 				break;
 			}
 
 			case CBCMD_COMMITPIXELSHADERLIGHTING:
 			{
-				int nReg = GetData<int>( pCmdBuf + sizeof( int ) );
-				pCmdBuf += 2 * sizeof( int );
-				CommitPixelShaderLighting( nReg );
+				const int nReg = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
+				pCmdBuf += 2 * kCommandBufferIntSize;
+				if ( IsPixelShaderRegisterValid( nCmd, nReg, kLightingConstants ) )
+				{
+					CommitPixelShaderLighting( nReg );
+				}
 				break;
 			}
 
 			case CBCMD_SETPIXELSHADERSTATEAMBIENTLIGHTCUBE:
 			{
-				int nReg = GetData<int>( pCmdBuf + sizeof( int ) );
-				pCmdBuf += 2 * sizeof( int );
-				float *pCubeBase = m_DynamicState.m_AmbientLightCube[0].Base();
-				SetPixelShaderConstant( nReg, pCubeBase, 6, false );
+				const int nReg = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
+				pCmdBuf += 2 * kCommandBufferIntSize;
+				if ( IsPixelShaderRegisterValid( nCmd, nReg, kAmbientCubeConstants ) )
+				{
+					const float *const pCubeBase = m_DynamicState.m_AmbientLightCube[0].Base();
+					SetPixelShaderConstant( nReg, pCubeBase, kAmbientCubeConstants, false );
+				}
 				break;
 			}
 
 			case CBCMD_SETAMBIENTCUBEDYNAMICSTATEVERTEXSHADER:
 			{
-				pCmdBuf +=sizeof( int );
+				pCmdBuf += kCommandBufferIntSize;
 				SetVertexShaderStateAmbientLightCube();
 				break;
 			}
 
 			case CBCMD_SET_DEPTH_FEATHERING_CONST:
 			{
-				int nConst = GetData<int>( pCmdBuf + sizeof( int ) );
-				float fDepthBlendScale = GetData<float>( pCmdBuf + 2 * sizeof( int ) );
-				pCmdBuf += 2 * sizeof( int ) + sizeof( float );
-				SetDepthFeatheringPixelShaderConstant( nConst, fDepthBlendScale );
+				const int nConst = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
+				const float fDepthBlendScale = GetCommandBufferData<float>( pCmd + 2 * kCommandBufferIntSize );
+				pCmdBuf += 2 * kCommandBufferIntSize + sizeof( float );
+				if ( IsPixelShaderRegisterValid( nCmd, nConst, kDepthFeatheringConstants ) )
+				{
+					SetDepthFeatheringPixelShaderConstant( nConst, fDepthBlendScale );
+				}
 				break;
 			}
 
 			case CBCMD_SET_VERTEX_SHADER_FLOAT_CONST:
 			{
-				int nStartConst = GetData<int>( pCmdBuf + sizeof( int ) );
-				int nNumConsts = GetData<int>( pCmdBuf + 2 * sizeof( int ) );
-				float const *pValues = reinterpret_cast< float const *> ( pCmdBuf + 3 * sizeof( int ) );
-				pCmdBuf += nNumConsts * 4 * sizeof( float ) + 3 * sizeof( int );
-				SetVertexShaderConstant( nStartConst, pValues, nNumConsts, false );
-				break;
+				const int nStartConst = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
+				const int nNumConsts = GetCommandBufferData<int>( pCmd + 2 * kCommandBufferIntSize );
+				// dimhotepus: Constant range was checked by Assert only.
+				const CommandBufferConstantsCheck check = CheckCommandBufferConstants( nStartConst, nNumConsts, nVertexShaderConstants );
+				if ( check != CommandBufferConstantsCheck::Stop )
+				{
+					const float *const pValues = reinterpret_cast<const float *>( pCmd + 3 * kCommandBufferIntSize );
+					pCmdBuf += 3 * kCommandBufferIntSize + nNumConsts * kCommandBufferConstantSize;
+					if ( check == CommandBufferConstantsCheck::Valid )
+					{
+						SetVertexShaderConstant( nStartConst, pValues, nNumConsts, false );
+						break;
+					}
+
+					static std::atomic_bool s_bWarnedRange{ false };
+					AssertMsg( false, "Command buffer vertex shader constants c%d (%d) are out of range.\n", nStartConst, nNumConsts );
+					if ( !s_bWarnedRange.exchange( true ) )
+					{
+						Warning( "ExecuteCommandBuffer: vertex shader constants c%d, count %d are out of range [0, %d), skipped.\n",
+							nStartConst, nNumConsts, nVertexShaderConstants );
+					}
+					break;
+				}
+
+				static std::atomic_bool s_bWarnedCount{ false };
+				AssertMsg( false, "Command buffer vertex shader constant count %d is invalid.\n", nNumConsts );
+				if ( !s_bWarnedCount.exchange( true ) )
+				{
+					Warning( "ExecuteCommandBuffer: vertex shader constant count %d is invalid (after command %d), rest of the command buffer skipped.\n",
+						nNumConsts, nPrevCmd );
+				}
+				return;
 			}
 
 			case CBCMD_BIND_STANDARD_TEXTURE:
 			{
-				int nSampler = GetData<int>( pCmdBuf + sizeof( int ) );
-				int nTextureID = GetData<int>( pCmdBuf + 2 * sizeof( int ) );
-				pCmdBuf += 3 * sizeof( int );
-				if ( m_StdTextureHandles[nTextureID] != INVALID_SHADERAPI_TEXTURE_HANDLE )
+				const int nSampler = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
+				const int nTextureID = GetCommandBufferData<int>( pCmd + 2 * kCommandBufferIntSize );
+				pCmdBuf += 3 * kCommandBufferIntSize;
+				// dimhotepus: Texture id indexes m_StdTextureHandles and sampler
+				// SamplerState(), both were unchecked.
+				if ( IsCommandBufferIndexValid( nTextureID, TEXTURE_MAX_STD_TEXTURES ) &&
+					 IsCommandBufferIndexValid( nSampler, MAX_SAMPLERS ) )
 				{
-					BindTexture( (Sampler_t) nSampler, m_StdTextureHandles[nTextureID] );
+					if ( m_StdTextureHandles[nTextureID] != INVALID_SHADERAPI_TEXTURE_HANDLE )
+					{
+						BindTexture( static_cast<Sampler_t>( nSampler ), m_StdTextureHandles[nTextureID] );
+					}
+					else
+					{
+						ShaderUtil()->BindStandardTexture( static_cast<Sampler_t>( nSampler ), static_cast<StandardTextureId_t>( nTextureID ) );
+					}
+					break;
 				}
-				else
+
+				static std::atomic_bool s_bWarned{ false };
+				AssertMsg( false, "Command buffer standard texture %d / sampler %d is out of range.\n", nTextureID, nSampler );
+				if ( !s_bWarned.exchange( true ) )
 				{
-					ShaderUtil()->BindStandardTexture( (Sampler_t) nSampler, (StandardTextureId_t ) nTextureID );
+					Warning( "ExecuteCommandBuffer: standard texture %d [0, %d) / sampler %d [0, %d) is out of range, bind skipped.\n",
+						nTextureID, static_cast<int>( TEXTURE_MAX_STD_TEXTURES ), nSampler, static_cast<int>( MAX_SAMPLERS ) );
 				}
 				break;
 			}
 
 			case CBCMD_BIND_SHADERAPI_TEXTURE_HANDLE:
 			{
-				int nSampler = GetData<int>( pCmdBuf + sizeof( int ) );
-				ShaderAPITextureHandle_t hTexture = GetData<ShaderAPITextureHandle_t>( pCmdBuf + 2 * sizeof( int ) );
+				const int nSampler = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
+				const ShaderAPITextureHandle_t hTexture = GetCommandBufferData<ShaderAPITextureHandle_t>( pCmd + 2 * kCommandBufferIntSize );
 				Assert( hTexture != INVALID_SHADERAPI_TEXTURE_HANDLE );
-				pCmdBuf += 2 * sizeof( int ) + sizeof( ShaderAPITextureHandle_t );
-				BindTexture( (Sampler_t) nSampler, hTexture );
+				pCmdBuf += 2 * kCommandBufferIntSize + kCommandBufferHandleSize;
+				// dimhotepus: Sampler indexes SamplerState(), it was unchecked.
+				if ( IsCommandBufferIndexValid( nSampler, MAX_SAMPLERS ) )
+				{
+					BindTexture( static_cast<Sampler_t>( nSampler ), hTexture );
+					break;
+				}
+
+				static std::atomic_bool s_bWarned{ false };
+				AssertMsg( false, "Command buffer sampler %d is out of range.\n", nSampler );
+				if ( !s_bWarned.exchange( true ) )
+				{
+					Warning( "ExecuteCommandBuffer: sampler %d [0, %d) is out of range, bind skipped.\n",
+						nSampler, static_cast<int>( MAX_SAMPLERS ) );
+				}
 				break;
 			}
 
 			case CBCMD_SET_PSHINDEX:
 			{
-				int nIdx = GetData<int>( pCmdBuf + sizeof( int ) );
+				const int nIdx = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
 				g_pShaderManagerDx11->SetPixelShaderIndex( nIdx );
-				pCmdBuf += 2 * sizeof( int );
+				pCmdBuf += 2 * kCommandBufferIntSize;
 				break;
 			}
 
 			case CBCMD_SET_VSHINDEX:
 			{
-				int nIdx = GetData<int>( pCmdBuf + sizeof( int ) );
+				const int nIdx = GetCommandBufferData<int>( pCmd + kCommandBufferIntSize );
 				g_pShaderManagerDx11->SetVertexShaderIndex( nIdx );
-				pCmdBuf += 2 * sizeof( int );
+				pCmdBuf += 2 * kCommandBufferIntSize;
 				break;
 			}
 
-
-
-#ifndef NDEBUG
 			default:
 			{
-				Assert(0);
+				// dimhotepus: The length of an unknown command is unknown, stop.  It
+				// looped forever on the same command before (asserting in debug).
+				static std::atomic_bool s_bWarned{ false };
+				AssertMsg( false, "Unknown command buffer command %d (after command %d).\n", nCmd, nPrevCmd );
+				if ( !s_bWarned.exchange( true ) )
+				{
+					Warning( "ExecuteCommandBuffer: unknown command %d (after command %d), rest of the command buffer skipped.\n",
+						nCmd, nPrevCmd );
+				}
+				return;
 			}
-#endif
-
-
 		}
-		pLastCmd = pCmd;
+
+		nPrevCmd = nCmd;
 	}
 }
 
