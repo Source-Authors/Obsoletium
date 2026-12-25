@@ -451,7 +451,28 @@ void CShaderAPIDx11::ReleaseShaderObjects() {
   SafeRelease(m_pBackBufferCopySRV);
   SafeRelease(m_pBackBufferCopy);
 
-  ResetDeviceContextState();
+  // dimhotepus: The material system released its textures before this.  D3D11
+  // destroys released objects only when the immediate context lets go of them
+  // (views still bound, commands not submitted).  With no frame in between
+  // (EnableHDR during a map load) their memory stayed in use while every
+  // texture was created again: slow loads and driver stalls on GPUs with
+  // little memory.  Unbind everything and submit now.
+  auto *const context =
+      IsDeactivated() ? nullptr : g_pShaderDeviceDx11->Context();
+  if (context) {
+    context->ClearState();
+    context->Flush();
+  }
+
+  m_bShaderObjectsReleased.store(true, std::memory_order_release);
+
+  // dimhotepus: Rebinds the constant buffers ClearState unbound (needs the
+  // context); the next draw binds everything else again.
+  if (context) {
+    InvalidateDeviceState();
+  } else {
+    ResetDeviceContextState();
+  }
 }
 
 void CShaderAPIDx11::ReleaseDeviceObjects() {
@@ -548,6 +569,10 @@ bool CShaderAPIDx11::RestoreDeviceObjects() {
 }
 
 void CShaderAPIDx11::RestoreShaderObjects() {
+  // dimhotepus: Textures can be downloaded again: the material system restores
+  // them right after this (CShaderDeviceDx11::ReacquireResources).
+  m_bShaderObjectsReleased.store(false, std::memory_order_release);
+
   // Scene targets may have changed size.
   SetRenderTarget();
 
@@ -3042,10 +3067,13 @@ void CShaderAPIDx11::FlushBufferedPrimitivesInternal( )
 //-----------------------------------------------------------------------------
 bool CShaderAPIDx11::CanDownloadTextures() const
 {
-	if ( IsDeactivated() )
-		return false;
-
-	return !!g_pShaderDeviceDx11->Device();
+	// dimhotepus: Not while the shader objects are released either, as D3D9
+	// (IsDeviceUnusable).  Downloads then were thrown away by the restore: a
+	// HDR <-> LDR map change (EnableHDR) re-created every texture three times,
+	// mod_offline_hdr_switch could not prevent it.
+	return !IsDeactivated() &&
+		   !m_bShaderObjectsReleased.load( std::memory_order_acquire ) &&
+		   g_pShaderDeviceDx11->Device() != nullptr;
 }
 
 //-----------------------------------------------------------------------------

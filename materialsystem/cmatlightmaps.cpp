@@ -469,10 +469,17 @@ void CMatLightmaps::AllocateLightmapTexture( int lightmap )
 				imageFormat, 
 				1, 1, flags, debugName, TEXTURE_GROUP_LIGHTMAP );	// don't mipmap lightmaps
 
+			// dimhotepus: The config's filtering (mat_filterlightmaps), not
+			// always linear: pages created or restored after it changed
+			// (EnableLightmapFiltering skips released pages) keep it.
+			const ShaderTexFilterMode_t filterMode = g_config.bFilterLightmaps
+				? SHADER_TEXFILTERMODE_LINEAR
+				: SHADER_TEXFILTERMODE_NEAREST;
+
 			// Load up the texture data
 			g_pShaderAPI->ModifyTexture( m_LightmapPageTextureHandles[lightmap] );
-			g_pShaderAPI->TexMinFilter( SHADER_TEXFILTERMODE_LINEAR );
-			g_pShaderAPI->TexMagFilter( SHADER_TEXFILTERMODE_LINEAR );
+			g_pShaderAPI->TexMinFilter( filterMode );
+			g_pShaderAPI->TexMagFilter( filterMode );
 
 			if ( !bUseDynamicTextures )
 			{
@@ -1243,18 +1250,21 @@ void CMatLightmaps::GetSortInfo( MaterialSystem_SortInfo_t *pSortInfoArray )
 //-----------------------------------------------------------------------------
 void CMatLightmaps::EnableLightmapFiltering( bool enabled )
 {
-	for( int i = 0; i < GetNumLightmapPages(); i++ )
+	// dimhotepus: Released pages have no textures, their handles were deleted
+	// (ModifyTexture asserted and wrote into freed slots).  OverrideConfig runs
+	// while released when EnableHDR switches offline.  RestoreLightmapPages
+	// creates them with the config's filtering (AllocateLightmapTexture).
+	if ( m_eLightmapsState == STATE_DEFAULT )
 	{
-		g_pShaderAPI->ModifyTexture( m_LightmapPageTextureHandles[i] );
-		if( enabled )
+		const ShaderTexFilterMode_t filterMode = enabled
+			? SHADER_TEXFILTERMODE_LINEAR
+			: SHADER_TEXFILTERMODE_NEAREST;
+
+		for( int i = 0; i < GetNumLightmapPages(); i++ )
 		{
-			g_pShaderAPI->TexMinFilter( SHADER_TEXFILTERMODE_LINEAR );
-			g_pShaderAPI->TexMagFilter( SHADER_TEXFILTERMODE_LINEAR );
-		}
-		else
-		{
-			g_pShaderAPI->TexMinFilter( SHADER_TEXFILTERMODE_NEAREST );
-			g_pShaderAPI->TexMagFilter( SHADER_TEXFILTERMODE_NEAREST );
+			g_pShaderAPI->ModifyTexture( m_LightmapPageTextureHandles[i] );
+			g_pShaderAPI->TexMinFilter( filterMode );
+			g_pShaderAPI->TexMagFilter( filterMode );
 		}
 	}
 }

@@ -23,6 +23,7 @@
 
 #include <DirectXMath.h>
 
+#include <atomic>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -720,7 +721,7 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   void PopSelectionName() override;
   void FlushHardware() override;
   void ResetRenderState(bool bFullReset = true) override;
-  bool CanDownloadTextures() const override;
+  [[nodiscard]] bool CanDownloadTextures() const override;
   void BeginFrame() override;
   void EndFrame() override;
   double CurrentTime() const override;
@@ -1085,6 +1086,13 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   bool m_bResettingRenderState;
   bool m_bBuffer2FramesAhead;
   bool m_bResetRenderStateNeeded;
+  // dimhotepus: Between ReleaseShaderObjects and RestoreShaderObjects
+  // (IShaderDevice::ReleaseResources / ReacquireResources): no texture
+  // downloads then, as D3D9 while released.  The material system restores
+  // every texture with the shader objects anyway.
+  std::atomic_bool m_bShaderObjectsReleased{false};
+  static_assert(std::atomic_bool::is_always_lock_free,
+                "CanDownloadTextures reads it on any thread without locking.");
 
   // Selection name stack
   CUtlStack<int> m_SelectionNames;

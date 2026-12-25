@@ -62,11 +62,11 @@
 ConVar mat_loadtextures( "mat_loadtextures", "1", FCVAR_CHEAT );
 
 // OS X and Linux are blowing up right now due to this.  Benefits vs possible regressions on DX less clear.
-#if defined( DX_TO_GL_ABSTRACTION ) || defined( STAGING_ONLY )
-	#define CONVAR_DEFAULT_MOD_OFFLINE_HDR_SWITCH "1"
-#else
-	#define CONVAR_DEFAULT_MOD_OFFLINE_HDR_SWITCH "0"
-#endif
+// dimhotepus: On for D3D too.  Online, a HDR <-> LDR map change re-created
+// every texture three times (ReloadMaterials, OverrideConfig, then
+// ReacquireResources), the old ones not freed yet: very slow loads and driver
+// stalls on GPUs with little memory.  Offline they are created once.
+#define CONVAR_DEFAULT_MOD_OFFLINE_HDR_SWITCH "1"
 static ConVar mod_offline_hdr_switch( "mod_offline_hdr_switch", CONVAR_DEFAULT_MOD_OFFLINE_HDR_SWITCH, FCVAR_INTERNAL_USE,
                                       "Re-order the HDR/LDR mode switch to do most of the material system "
                                       "reloading with the device offline. This reduces unnecessary device "
@@ -916,25 +916,32 @@ void EnableHDR( bool bEnable )
 	if ( g_pMaterialSystemHardwareConfig->GetHDREnabled() == bEnable )
 		return;
 
+	/// XXX(JohnS): This works around part of the terribleness the comments below discuss by performing
+	///             UpdateMaterialSystemConfig with the device offline, removing its need to do multiple re-uploads of
+	///             things.  I am not positive my changes to allow that won't introduce terrible regressions or awaken
+	///             ancient bugs, hence the kill switch.
+	const bool bUpdateOffline = mod_offline_hdr_switch.GetBool();
+#ifndef DEDICATED
+	extern void V_RenderVGuiOnly();
+
+	// dimhotepus: Draw the frame before switching HDR, not after.
+	// V_RenderVGuiOnly calls UpdateMaterialSystemConfig, which applied the HDR
+	// change right there with the device online (ReloadMaterials and
+	// OverrideConfig re-created every texture twice), before the offline
+	// release below could prevent it.
+	if ( bUpdateOffline )
+	{
+		V_RenderVGuiOnly();
+	}
+#endif
+
 	g_pMaterialSystemHardwareConfig->SetHDREnabled( bEnable );
 
 	ShutdownWellKnownRenderTargets();
 	InitWellKnownRenderTargets();
 
-	/// XXX(JohnS): This works around part of the terribleness the comments below discuss by performing
-	///             UpdateMaterialSystemConfig with the device offline, removing its need to do multiple re-uploads of
-	///             things.  I am not positive my changes to allow that won't introduce terrible regressions or awaken
-	///             ancient bugs, hence the kill switch.
-	bool bUpdateOffline = mod_offline_hdr_switch.GetBool();
-#ifndef DEDICATED
-	extern void V_RenderVGuiOnly();
-#endif
-
 	if ( bUpdateOffline )
 	{
-#ifndef DEDICATED
-		V_RenderVGuiOnly();
-#endif
 		materials->ReleaseResources();
 	}
 
