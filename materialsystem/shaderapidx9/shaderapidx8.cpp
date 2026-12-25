@@ -2258,8 +2258,6 @@ void CShaderAPIDx8::OnDeviceShutdown()
 	// Deallocate all textures
 	DeleteAllTextures();
 
-	ReleaseAllVertexDecl();
-	
 	// Free objects that are used for frame syncing.
 	FreeFrameSyncObjects();
 
@@ -2286,6 +2284,14 @@ void CShaderAPIDx8::OnDeviceShutdown()
 
 	// Release render targets
 	ReleaseInternalRenderTargets();
+
+	// dimhotepus: Last, after anything that can still draw: ClearBuffers above
+	// flushes the buffered meshes, and a draw creates and binds declarations
+	// the next device would get from the cache.  The bound one belongs to the
+	// device being shut down too, and ResetRenderState drops it only when the
+	// device is not deactivated (else it queues the reset).
+	ReleaseAllVertexDecl();
+	s1::win::com::SafeRelease( m_DynamicState.m_pVertexDecl );
 }
 
 

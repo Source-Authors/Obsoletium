@@ -18,8 +18,9 @@
 
 #include "windows/com_ptr.h"
 
-// Gets the declspec associated with a vertex format
-s1::win::com::com_ptr<IDirect3DVertexDeclaration9> FindOrCreateVertexDecl(
+// Gets the declspec associated with a vertex format, null if it can't be
+// created.
+[[nodiscard]] s1::win::com::com_ptr<IDirect3DVertexDeclaration9> FindOrCreateVertexDecl(
 	IDirect3DDevice9Ex *pD3D,
 	VertexFormat_t fmt,
 	bool bStaticLit,

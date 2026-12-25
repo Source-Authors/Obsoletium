@@ -25,111 +25,10 @@
 
 #include "windows/com_error_category.h"
 
+#include <iterator>
+
 // NOTE: This has to be the last file included!
 #include "tier0/memdbgon.h"
-
-//-----------------------------------------------------------------------------
-// Computes the DX8 vertex specification
-//-----------------------------------------------------------------------------
-static const char *DeclTypeToString( BYTE type )
-{
-	switch( type )
-	{
-	case D3DDECLTYPE_FLOAT1:
-		return "D3DDECLTYPE_FLOAT1";
-	case D3DDECLTYPE_FLOAT2:
-		return "D3DDECLTYPE_FLOAT2";
-	case D3DDECLTYPE_FLOAT3:
-		return "D3DDECLTYPE_FLOAT3";
-	case D3DDECLTYPE_FLOAT4:
-		return "D3DDECLTYPE_FLOAT4";
-	case D3DDECLTYPE_D3DCOLOR:
-		return "D3DDECLTYPE_D3DCOLOR";
-	case D3DDECLTYPE_UBYTE4:
-		return "D3DDECLTYPE_UBYTE4";
-	case D3DDECLTYPE_SHORT2:
-		return "D3DDECLTYPE_SHORT2";
-	case D3DDECLTYPE_SHORT4:
-		return "D3DDECLTYPE_SHORT4";
-	case D3DDECLTYPE_UBYTE4N:
-		return "D3DDECLTYPE_UBYTE4N";
-	case D3DDECLTYPE_SHORT2N:
-		return "D3DDECLTYPE_SHORT2N";
-	case D3DDECLTYPE_SHORT4N:
-		return "D3DDECLTYPE_SHORT4N";
-	case D3DDECLTYPE_USHORT2N:
-		return "D3DDECLTYPE_USHORT2N";
-	case D3DDECLTYPE_USHORT4N:
-		return "D3DDECLTYPE_USHORT4N";
-	case D3DDECLTYPE_UDEC3:
-		return "D3DDECLTYPE_UDEC3";
-	case D3DDECLTYPE_DEC3N:
-		return "D3DDECLTYPE_DEC3N";
-	case D3DDECLTYPE_FLOAT16_2:
-		return "D3DDECLTYPE_FLOAT16_2";
-	case D3DDECLTYPE_FLOAT16_4:
-		return "D3DDECLTYPE_FLOAT16_4";
-	default:
-		Assert( 0 );
-		return "ERROR";
-	}
-}
-
-static const char *DeclMethodToString( BYTE method )
-{
-	switch( method )
-	{
-	case D3DDECLMETHOD_DEFAULT:
-		return "D3DDECLMETHOD_DEFAULT";
-	case D3DDECLMETHOD_PARTIALU:
-		return "D3DDECLMETHOD_PARTIALU";
-	case D3DDECLMETHOD_PARTIALV:
-		return "D3DDECLMETHOD_PARTIALV";
-	case D3DDECLMETHOD_CROSSUV:
-		return "D3DDECLMETHOD_CROSSUV";
-	case D3DDECLMETHOD_UV:
-		return "D3DDECLMETHOD_UV";
-	case D3DDECLMETHOD_LOOKUP:
-		return "D3DDECLMETHOD_LOOKUP";
-	case D3DDECLMETHOD_LOOKUPPRESAMPLED:
-		return "D3DDECLMETHOD_LOOKUPPRESAMPLED";
-	default:
-		Assert( 0 );
-		return "ERROR";
-	}
-}
-
-static const char *DeclUsageToString( BYTE usage )
-{
-	switch( usage )
-	{
-	case D3DDECLUSAGE_POSITION:
-		return "D3DDECLUSAGE_POSITION";
-	case D3DDECLUSAGE_BLENDWEIGHT:
-		return "D3DDECLUSAGE_BLENDWEIGHT";
-	case D3DDECLUSAGE_BLENDINDICES:
-		return "D3DDECLUSAGE_BLENDINDICES";
-	case D3DDECLUSAGE_NORMAL:
-		return "D3DDECLUSAGE_NORMAL";
-	case D3DDECLUSAGE_PSIZE:
-		return "D3DDECLUSAGE_PSIZE";
-	case D3DDECLUSAGE_COLOR:
-		return "D3DDECLUSAGE_COLOR";
-	case D3DDECLUSAGE_TEXCOORD:
-		return "D3DDECLUSAGE_TEXCOORD";
-	case D3DDECLUSAGE_TANGENT:
-		return "D3DDECLUSAGE_TANGENT";
-	case D3DDECLUSAGE_BINORMAL:
-		return "D3DDECLUSAGE_BINORMAL";
-	case D3DDECLUSAGE_TESSFACTOR:
-		return "D3DDECLUSAGE_TESSFACTOR";
-//	case D3DDECLUSAGE_POSITIONTL:
-//		return "D3DDECLUSAGE_POSITIONTL";
-	default:
-		Assert( 0 );
-		return "ERROR";
-	}
-}
 
 static D3DDECLTYPE VertexElementToDeclType( VertexElement_t element, VertexCompressionType_t compressionType )
 {
@@ -220,36 +119,44 @@ static D3DDECLTYPE VertexElementToDeclType( VertexElement_t element, VertexCompr
 	};
 }
 
-void PrintVertexDeclaration( const D3DVERTEXELEMENT9 *pDecl )
-{
-	int i;
-	static D3DVERTEXELEMENT9 declEnd = D3DDECL_END();
-	for ( i = 0; ; i++ )
-	{
-		if ( memcmp( &pDecl[i], &declEnd, sizeof( declEnd ) ) == 0 )
-		{
-			Warning( "D3DDECL_END\n" );
-			break;
-		}
-		Msg( "%d: Stream: %d, Offset: %d, Type: %s, Method: %s, Usage: %s, UsageIndex: %d\n",
-			i, ( int )pDecl[i].Stream, ( int )pDecl[i].Offset,
-			DeclTypeToString( pDecl[i].Type ),
-			DeclMethodToString( pDecl[i].Method ),
-			DeclUsageToString( pDecl[i].Usage ),
-			( int )pDecl[i].UsageIndex );
-	}
-}
+//-----------------------------------------------------------------------------
+// Most elements ComputeVertexSpec writes, D3DDECL_END not counted
+//-----------------------------------------------------------------------------
+// dimhotepus: Bounds the declaration arrays at compile time.
+constexpr unsigned kMaxVertexDeclElements{
+	1 +	// position
+	1 +	// bone weights
+	1 +	// bone index
+	1 +	// normal
+	1 +	// color
+	1 +	// specular
+	VERTEX_MAX_TEXTURE_COORDINATES +
+	1 +	// tangent S
+	1 +	// tangent T
+	1 +	// user data
+	1 +	// static lighting color, stream 1
+	2 +	// flex position and normal deltas, stream 2
+	1 };	// morph vertex index, stream 3
+static_assert( kMaxVertexDeclElements <= MAXD3DDECLLENGTH,
+	"D3D9 takes at most MAXD3DDECLLENGTH elements before D3DDECL_END." );
+
+constexpr D3DVERTEXELEMENT9 kDeclEnd = D3DDECL_END();
 
 //-----------------------------------------------------------------------------
-// Converts format to a vertex decl
+// Converts format to a vertex decl, false (pDecl then unusable) for a format no
+// declaration fits
 //-----------------------------------------------------------------------------
 template<unsigned declSize>
-void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize], bool bStaticLit, bool bUsingFlex, bool bUsingMorph )
+[[nodiscard]] bool ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize], bool bStaticLit, bool bUsingFlex, bool bUsingMorph )
 {
+	// dimhotepus: Every element and D3DDECL_END fit, whatever the format.
+	static_assert( declSize > kMaxVertexDeclElements,
+		"Vertex declaration array too small for every element and D3DDECL_END." );
+
 	unsigned i = 0;
 	WORD offset = 0;
 
-	VertexCompressionType_t compressionType = CompressionType( fmt );
+	const VertexCompressionType_t compressionType = CompressionType( fmt );
 
 	if ( fmt & VERTEX_POSITION )
 	{
@@ -258,12 +165,12 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
 		pDecl[i].Usage = D3DDECLUSAGE_POSITION;
 		pDecl[i].UsageIndex = 0;
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_POSITION, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_POSITION, compressionType ) );
 		offset += GetVertexElementSize( VERTEX_ELEMENT_POSITION, compressionType );
 		++i;
 	}
 
-	int numBones = NumBoneWeights(fmt);
+	const int numBones = NumBoneWeights(fmt);
 	if ( numBones > 0 )
 	{
 		pDecl[i].Stream = 0;
@@ -273,7 +180,7 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].UsageIndex = 0;
 
 		// Always exactly two weights
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_BONEWEIGHTS2, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_BONEWEIGHTS2, compressionType ) );
 		offset += GetVertexElementSize( VERTEX_ELEMENT_BONEWEIGHTS2, compressionType );
 		++i;
 	}
@@ -286,7 +193,7 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
 		pDecl[i].Usage = D3DDECLUSAGE_BLENDINDICES;
 		pDecl[i].UsageIndex = 0;
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_BONEINDEX, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_BONEINDEX, compressionType ) );
 		offset += GetVertexElementSize( VERTEX_ELEMENT_BONEINDEX, compressionType );
 		++i;
 	}
@@ -300,7 +207,7 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
 		pDecl[i].Usage = D3DDECLUSAGE_NORMAL;
 		pDecl[i].UsageIndex = 0;
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_NORMAL, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_NORMAL, compressionType ) );
 		offset += GetVertexElementSize( VERTEX_ELEMENT_NORMAL, compressionType );
 		++i;
 	}
@@ -312,7 +219,7 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
 		pDecl[i].Usage = D3DDECLUSAGE_COLOR;
 		pDecl[i].UsageIndex = 0;
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_COLOR, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_COLOR, compressionType ) );
 		offset += GetVertexElementSize( VERTEX_ELEMENT_COLOR, compressionType );
 		++i;
 	}
@@ -325,31 +232,51 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
 		pDecl[i].Usage = D3DDECLUSAGE_COLOR;
 		pDecl[i].UsageIndex = 1; // SPECULAR goes in the second COLOR slot
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_SPECULAR, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_SPECULAR, compressionType ) );
 		offset += GetVertexElementSize( VERTEX_ELEMENT_SPECULAR, compressionType );
 		++i;
 	}
 
-	VertexElement_t texCoordDimensions[4] = {	VERTEX_ELEMENT_TEXCOORD1D_0,
-												VERTEX_ELEMENT_TEXCOORD2D_0,
-												VERTEX_ELEMENT_TEXCOORD3D_0,
-												VERTEX_ELEMENT_TEXCOORD4D_0 };
+	constexpr VertexElement_t kTexCoordDimensions[]{	VERTEX_ELEMENT_TEXCOORD1D_0,
+													VERTEX_ELEMENT_TEXCOORD2D_0,
+													VERTEX_ELEMENT_TEXCOORD3D_0,
+													VERTEX_ELEMENT_TEXCOORD4D_0 };
+	constexpr int kMaxTexCoordSize{ static_cast<int>( std::size( kTexCoordDimensions ) ) };
+	// dimhotepus: The element is the first one of its size plus the coordinate
+	// index, so each size has VERTEX_MAX_TEXTURE_COORDINATES consecutive ones.
+	static_assert( VERTEX_ELEMENT_TEXCOORD2D_0 - VERTEX_ELEMENT_TEXCOORD1D_0 == VERTEX_MAX_TEXTURE_COORDINATES &&
+		VERTEX_ELEMENT_TEXCOORD3D_0 - VERTEX_ELEMENT_TEXCOORD2D_0 == VERTEX_MAX_TEXTURE_COORDINATES &&
+		VERTEX_ELEMENT_TEXCOORD4D_0 - VERTEX_ELEMENT_TEXCOORD3D_0 == VERTEX_MAX_TEXTURE_COORDINATES &&
+		VERTEX_ELEMENT_TEXCOORD4D_7 - VERTEX_ELEMENT_TEXCOORD4D_0 + 1 == VERTEX_MAX_TEXTURE_COORDINATES,
+		"Texture coordinate elements are not VERTEX_MAX_TEXTURE_COORDINATES consecutive ones per size." );
 	for ( BYTE j = 0; j < VERTEX_MAX_TEXTURE_COORDINATES; ++j )
 	{
-		int nCoordSize = TexCoordSize( j, fmt );
+		const int nCoordSize = TexCoordSize( j, fmt );
 		if ( nCoordSize <= 0 )
 			continue;
-		Assert( nCoordSize <= 4 );
 
-		pDecl[i].Stream = 0;
-		pDecl[i].Offset = offset;
-		pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
-		pDecl[i].Usage = D3DDECLUSAGE_TEXCOORD;
-		pDecl[i].UsageIndex = j;
-		VertexElement_t texCoordElement = (VertexElement_t)( texCoordDimensions[ nCoordSize - 1 ] + j );
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( texCoordElement, compressionType );
-		offset += GetVertexElementSize( texCoordElement, compressionType );
-		++i;
+		// dimhotepus: The format has 3 bits per size (up to 7), the table 1D-4D:
+		// never index past it.  Fail the whole declaration for such a broken
+		// format, skipping the coordinate would shift the offsets of the elements
+		// after it and draw garbage without a word in release.
+		if ( nCoordSize <= kMaxTexCoordSize )
+		{
+			pDecl[i].Stream = 0;
+			pDecl[i].Offset = offset;
+			pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
+			pDecl[i].Usage = D3DDECLUSAGE_TEXCOORD;
+			pDecl[i].UsageIndex = j;
+			const VertexElement_t texCoordElement = static_cast<VertexElement_t>( kTexCoordDimensions[ nCoordSize - 1 ] + j );
+			pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( texCoordElement, compressionType ) );
+			offset += GetVertexElementSize( texCoordElement, compressionType );
+			++i;
+		}
+		else
+		{
+			AssertMsg( false, "Texture coordinate %u size %d is over %d.",
+				static_cast<unsigned>( j ), nCoordSize, kMaxTexCoordSize );
+			return false;
+		}
 	}
 
 	if ( fmt & VERTEX_TANGENT_S )
@@ -360,7 +287,7 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Usage = D3DDECLUSAGE_TANGENT;
 		pDecl[i].UsageIndex = 0;
 		// NOTE: this is currently *not* compressed
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_TANGENT_S, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_TANGENT_S, compressionType ) );
 		offset += GetVertexElementSize( VERTEX_ELEMENT_TANGENT_S, compressionType );
 		++i;
 	}
@@ -373,12 +300,12 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Usage =   D3DDECLUSAGE_BINORMAL;
 		pDecl[i].UsageIndex = 0;
 		// NOTE: this is currently *not* compressed
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_TANGENT_T, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_TANGENT_T, compressionType ) );
 		offset += GetVertexElementSize( VERTEX_ELEMENT_TANGENT_T, compressionType );
 		++i;
 	}
 
-	int userDataSize = UserDataSize(fmt);
+	const int userDataSize = UserDataSize(fmt);
 	if ( userDataSize > 0 )
 	{
 		Assert( userDataSize == 4 ); // This is actually only ever used for tangents
@@ -397,8 +324,11 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
 		pDecl[i].Usage = D3DDECLUSAGE_TANGENT;
 		pDecl[i].UsageIndex = 0;
-		VertexElement_t userDataElement = (VertexElement_t)( VERTEX_ELEMENT_USERDATA1 + ( userDataSize - 1 ) );
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( userDataElement, compressionType );
+		// dimhotepus: The element is USERDATA1 plus the size - 1.
+		static_assert( VERTEX_ELEMENT_USERDATA4 - VERTEX_ELEMENT_USERDATA1 == 3,
+			"User data elements 1-4 are not consecutive." );
+		const VertexElement_t userDataElement = static_cast<VertexElement_t>( VERTEX_ELEMENT_USERDATA1 + ( userDataSize - 1 ) );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( userDataElement, compressionType ) );
 		offset += GetVertexElementSize( userDataElement, compressionType );
 		++i;
 	}
@@ -411,7 +341,7 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
 		pDecl[i].Usage = D3DDECLUSAGE_COLOR;
 		pDecl[i].UsageIndex = 1; // SPECULAR goes into the second COLOR slot
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_SPECULAR, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_SPECULAR, compressionType ) );
 		++i;
 	}
 
@@ -419,7 +349,7 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 	{
 		// FIXME: There needs to be a better way of doing this
 		// In 2.0b, assume position is 4d, storing wrinkle in pos.w.
-		bool bUseWrinkle = HardwareConfig()->SupportsPixelShaders_2_b();
+		const bool bUseWrinkle = HardwareConfig()->SupportsPixelShaders_2_b();
 
 		// Force stream 2 to have flex deltas in it
 		pDecl[i].Stream = 2;
@@ -428,7 +358,7 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Usage = D3DDECLUSAGE_POSITION;
 		pDecl[i].UsageIndex = 1;
 		// FIXME: unify this with VertexElementToDeclType():
-		pDecl[i].Type = (BYTE)(bUseWrinkle ? D3DDECLTYPE_FLOAT4 : D3DDECLTYPE_FLOAT3);
+		pDecl[i].Type = static_cast<BYTE>( bUseWrinkle ? D3DDECLTYPE_FLOAT4 : D3DDECLTYPE_FLOAT3 );
 		++i;
 
 		WORD normalOffset2 = GetVertexElementSize( VERTEX_ELEMENT_POSITION, compressionType );
@@ -444,7 +374,7 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Usage = D3DDECLUSAGE_NORMAL;
 		pDecl[i].UsageIndex = 1;
 		// NOTE: this is currently *not* compressed
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_NORMAL, VERTEX_COMPRESSION_NONE );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_NORMAL, VERTEX_COMPRESSION_NONE ) );
 		++i;
 	}
 
@@ -456,13 +386,13 @@ void ComputeVertexSpec( VertexFormat_t fmt, D3DVERTEXELEMENT9 (&pDecl)[declSize]
 		pDecl[i].Method = D3DDECLMETHOD_DEFAULT;
 		pDecl[i].Usage = D3DDECLUSAGE_POSITION;
 		pDecl[i].UsageIndex = 2;
-		pDecl[i].Type = (BYTE)VertexElementToDeclType( VERTEX_ELEMENT_USERDATA1, compressionType );
+		pDecl[i].Type = static_cast<BYTE>( VertexElementToDeclType( VERTEX_ELEMENT_USERDATA1, compressionType ) );
 		++i;
 	}
 
-	static D3DVERTEXELEMENT9 declEnd = D3DDECL_END();
-
-	pDecl[i] = declEnd;
+	Assert( i <= kMaxVertexDeclElements );
+	pDecl[i] = kDeclEnd;
+	return true;
 }
 
 //-----------------------------------------------------------------------------
@@ -480,6 +410,9 @@ struct VertexDeclLookup_t
 	VertexFormat_t				m_VertexFormat;
 	int							m_nFlags;
 	s1::win::com::com_ptr<IDirect3DVertexDeclaration9> m_pDecl;
+	// dimhotepus: Result of the last CreateVertexDeclaration, decides whether a
+	// failed one is retried, see FindOrCreateVertexDecl.
+	HRESULT						m_hrCreate{ S_OK };
 
 	bool operator==( const VertexDeclLookup_t &src ) const
 	{
@@ -491,7 +424,7 @@ struct VertexDeclLookup_t
 //-----------------------------------------------------------------------------
 // Dictionary of vertex decls
 // FIXME: stick this in the class?
-// FIXME: Does anything cause this to get flushed?
+// dimhotepus: Flushed by ReleaseAllVertexDecl at device shutdown.
 //-----------------------------------------------------------------------------
 static bool VertexDeclLessFunc( const VertexDeclLookup_t &src1, const VertexDeclLookup_t &src2 )
 {
@@ -504,9 +437,44 @@ static bool VertexDeclLessFunc( const VertexDeclLookup_t &src1, const VertexDecl
 static CUtlRBTree<VertexDeclLookup_t, int> s_VertexDeclDict( 0, 256, VertexDeclLessFunc );
 
 //-----------------------------------------------------------------------------
+// Creates the declaration of a dictionary entry, null on failure
+//-----------------------------------------------------------------------------
+[[nodiscard]] static HRESULT CreateVertexDecl( IDirect3DDevice9Ex *pD3D, VertexDeclLookup_t &entry )
+{
+	const bool bStaticLit = ( entry.m_nFlags & VertexDeclLookup_t::STATIC_LIT ) != 0;
+	const bool bUsingFlex = ( entry.m_nFlags & VertexDeclLookup_t::USING_FLEX ) != 0;
+	const bool bUsingMorph = ( entry.m_nFlags & VertexDeclLookup_t::USING_MORPH ) != 0;
+
+	// dimhotepus: Zeroed, the recording takes the whole array.
+	D3DVERTEXELEMENT9 decl[kMaxVertexDeclElements + 1]{};
+	if ( ComputeVertexSpec( entry.m_VertexFormat, decl, bStaticLit, bUsingFlex, bUsingMorph ) )
+	{
+		Assert( pD3D );
+		const HRESULT hr = pD3D->CreateVertexDeclaration( decl, &entry.m_pDecl );
+		if ( FAILED( hr ) )
+		{
+			// dimhotepus: Callers take null for a failure.  Not Release(): it throws
+			// on a null pointer, which a failed call normally leaves.
+			s1::win::com::SafeRelease( entry.m_pDecl );
+		}
+
+		// NOTE: can't record until we have m_pDecl!
+		RECORD_COMMAND( DX8_CREATE_VERTEX_DECLARATION, 2 );
+		RECORD_PTR( entry.m_pDecl );
+		RECORD_STRUCT( decl, sizeof( decl ) );
+
+		return hr;
+	}
+
+	// dimhotepus: No declaration fits the format: invalid as the device would
+	// say, so it is cached and not retried.
+	return D3DERR_INVALIDCALL;
+}
+
+//-----------------------------------------------------------------------------
 // Gets the declspec associated with a vertex format
 //-----------------------------------------------------------------------------
-s1::win::com::com_ptr<IDirect3DVertexDeclaration9> FindOrCreateVertexDecl(
+[[nodiscard]] s1::win::com::com_ptr<IDirect3DVertexDeclaration9> FindOrCreateVertexDecl(
 	IDirect3DDevice9Ex *pD3D,
 	VertexFormat_t fmt,
 	bool bStaticLit,
@@ -531,33 +499,46 @@ s1::win::com::com_ptr<IDirect3DVertexDeclaration9> FindOrCreateVertexDecl(
 		lookup.m_nFlags |= VertexDeclLookup_t::USING_FLEX;
 	}
 
-	auto i = s_VertexDeclDict.Find( lookup );
+	static_assert( sizeof( fmt ) <= sizeof( unsigned long long ),
+		"Vertex format fits the %llx of the messages." );
+
+	const auto i = s_VertexDeclDict.Find( lookup );
 	if ( i != s_VertexDeclDict.InvalidIndex() )
 	{
 		// found
-		return s_VertexDeclDict[i].m_pDecl;
+		VertexDeclLookup_t &found = s_VertexDeclDict[i];
+
+		// dimhotepus: Retry a creation that failed for a reason that can pass (out
+		// of memory), warned at the first failure.  An invalid declaration stays
+		// invalid, retrying it every draw would only cost time.
+		if ( !found.m_pDecl && found.m_hrCreate != D3DERR_INVALIDCALL )
+		{
+			found.m_hrCreate = CreateVertexDecl( pD3D, found );
+			if ( SUCCEEDED( found.m_hrCreate ) )
+			{
+				DevMsg( __FUNCTION__ ": Created vertex declaration (format = 0x%llx, static = %s, flex = %s, morph = %s) after an earlier failure.\n",
+					static_cast<unsigned long long>( fmt ),
+					bStaticLit ? "true" : "false",
+					bUsingFlex ? "true" : "false",
+					bUsingMorph ? "true" : "false" );
+			}
+		}
+
+		return found.m_pDecl;
 	}
 
-	D3DVERTEXELEMENT9 decl[32];
-	ComputeVertexSpec( fmt, decl, bStaticLit, bUsingFlex, bUsingMorph );
-
-	Assert(pD3D);
-	const HRESULT hr = pD3D->CreateVertexDeclaration( decl, &lookup.m_pDecl );
-	if ( FAILED( hr ) )
+	lookup.m_hrCreate = CreateVertexDecl( pD3D, lookup );
+	if ( FAILED( lookup.m_hrCreate ) )
 	{
 		Assert(false);
-		Warning( __FUNCTION__ ": IDirect3DDevice9Ex::CreateVertexDeclaration(format = 0x%zx, static = %s, flex = %s, morph = %s) failed w/e %s. You'll probably see messed-up mesh rendering - to diagnose, build shaderapidx9.dll in debug.\n",
-			fmt,
+		Warning( __FUNCTION__ ": Vertex declaration (format = 0x%llx, static = %s, flex = %s, morph = %s) creation failed w/e %s%s. You'll probably see messed-up mesh rendering - to diagnose, build shaderapidx9.dll in debug.\n",
+			static_cast<unsigned long long>( fmt ),
 			bStaticLit ? "true" : "false",
 			bUsingFlex ? "true" : "false",
 			bUsingMorph ? "true" : "false",
-			s1::win::com::com_error_category().message(hr).c_str() );
+			s1::win::com::com_error_category().message(lookup.m_hrCreate).c_str(),
+			lookup.m_hrCreate == D3DERR_INVALIDCALL ? "" : " (retried on the next draw)" );
 	}
-
-	// NOTE: can't record until we have m_pDecl!
-	RECORD_COMMAND( DX8_CREATE_VERTEX_DECLARATION, 2 );
-	RECORD_PTR( lookup.m_pDecl );
-	RECORD_STRUCT( decl, sizeof( decl ) );
 
 	s_VertexDeclDict.Insert( lookup );
 	return lookup.m_pDecl;
@@ -569,14 +550,10 @@ s1::win::com::com_ptr<IDirect3DVertexDeclaration9> FindOrCreateVertexDecl(
 //-----------------------------------------------------------------------------
 void ReleaseAllVertexDecl()
 {
-	auto i = s_VertexDeclDict.FirstInorder();
-	while ( i != s_VertexDeclDict.InvalidIndex() )
-	{
-		auto &e = s_VertexDeclDict[i];
-		if ( e.m_pDecl )
-			e.m_pDecl.Release();
-
-		i = s_VertexDeclDict.NextInorder( i );
-	}
+	// dimhotepus: Remove the entries, not only their declarations.  They belong
+	// to the device being shut down, and the kept null ones made
+	// FindOrCreateVertexDecl return null for every known format on the next
+	// device, which then drew nothing.  RemoveAll destroys the entries, so
+	// their com_ptrs release the declarations.
+	s_VertexDeclDict.RemoveAll();
 }
-
