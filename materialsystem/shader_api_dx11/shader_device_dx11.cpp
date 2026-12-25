@@ -24,6 +24,8 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <string>
+#include <system_error>
 #include <type_traits>
 #include <dxgi1_6.h>
 
@@ -229,6 +231,66 @@ constexpr float kDefaultPeakNits{1000.0f};
       AssertMsg(false, "Unknown D3D feature level 0x%x.", feature_level);
       return "Unknown";
   }
+}
+
+// dimhotepus: A window of another process is in front (or none is): what
+// WM_ACTIVATEAPP reports.  Our own windows (assert dialogs, message boxes)
+// don't count.
+[[nodiscard]] bool IsOtherProcessInForeground() {
+  const HWND foreground{::GetForegroundWindow()};
+  DWORD process_id{0};
+  if (foreground) {
+    ::GetWindowThreadProcessId(foreground, &process_id);
+  }
+  return process_id != ::GetCurrentProcessId();
+}
+
+// Window state ShowWindowNoWait sets.
+enum class WindowShow { kMinimized, kRestored };
+
+// dimhotepus: Minimizes or restores the window without changing which window
+// is active and without waiting for another thread.  Returns the Win32 error,
+// ERROR_SUCCESS when done or queued.
+// ShowWindowAsync only queues the request for the window's thread, which runs
+// it when it next reads its messages.  In queued mode that is the main thread,
+// which reads them every frame.  But during a map load the engine draws from
+// the main thread, which owns the window and reads no messages until the load
+// ends, so the window stayed on the desktop the whole load.  On the window's
+// own thread ShowWindow sends its messages straight to the window procedure.
+// No activation either way: during a load this thread has not handled its own
+// focus changes yet, and the window is in front when it is restored.
+[[nodiscard]] DWORD ShowWindowNoWait(HWND window, WindowShow show) {
+  const bool should_minimize{show == WindowShow::kMinimized};
+  const int command{should_minimize ? SW_SHOWMINNOACTIVE : SW_SHOWNOACTIVATE};
+  constexpr DWORD kNoError{ERROR_SUCCESS};
+
+  if (::GetWindowThreadProcessId(window, nullptr) == ::GetCurrentThreadId()) {
+    // Returns the previous visibility and sets no error: check the result.
+    ::ShowWindow(window, command);
+    const bool is_minimized{::IsIconic(window) != FALSE};
+    if (is_minimized == should_minimize) {
+      // Minimizing took the keyboard focus (keys came as WM_SYSKEYDOWN, no
+      // WM_CHAR), and SW_SHOWNOACTIVATE does not give it back: do what
+      // activation would.  Focus and active window are this thread's.
+      if (!is_minimized && ::GetActiveWindow() == window && !::GetFocus()) {
+        ::SetFocus(window);
+      }
+      return kNoError;
+    }
+
+    // Refused (a CBT hook can do that).
+    constexpr DWORD kRefused{ERROR_CANCELLED};
+    return kRefused;
+  }
+
+  return ::ShowWindowAsync(window, command) ? kNoError : ::GetLastError();
+}
+
+// Win32 error text for warnings.
+[[nodiscard]] std::string Win32ErrorText(DWORD error) {
+  static_assert(sizeof(error) <= sizeof(int),
+                "Win32 error codes fit std::error_code values.");
+  return std::system_category().message(static_cast<int>(error));
 }
 
 s1::shaderapidx11::CShaderDeviceMgrDx11 g_ShaderDeviceMgrDx11;
@@ -2953,6 +3015,11 @@ void CShaderDeviceDx11::BeginFrame() {
       if (!m_is_fullscreen) {
         m_fullscreen_target_width = m_fullscreen_target_height = 0;
 
+        // Exclusive fullscreen needs the window restored.
+        if (m_is_window_minimized_on_focus_loss) {
+          RestoreWindowMinimizedOnFocusLoss();
+        }
+
         // Resizes the buffers when it enters exclusive fullscreen again.
         const bool is_applied{m_is_fullscreen_retry_allowed &&
                               ApplyFullscreenState()};
@@ -2973,24 +3040,30 @@ void CShaderDeviceDx11::BeginFrame() {
                                   m_swap_chain_format);
           }
 
-          // dimhotepus: Hide the window on focus loss, as the D3D9 runtime
-          // does.  DXGI leaves it on the desktop at the exclusive mode's size,
-          // showing the last frame, until the engine minimizes it in
-          // CGame::AppActivate.  That runs from the main loop, so after an
-          // Alt+Tab during a map load only when the load ends.  Not when still
-          // foreground (device removal).  Async: never waits for the window's
-          // thread (this is the render thread in queued mode).
+          // dimhotepus: Hide the window when another app took the focus, as
+          // the D3D9 runtime does.  DXGI leaves it on the desktop at the
+          // exclusive mode's size, showing the last frame, until the engine
+          // minimizes it in CGame::AppActivate.  That runs from the main loop,
+          // so after an Alt+Tab during a map load only when the load ends.
+          // Not for our own windows in front (an assert dialog owned by this
+          // one would be hidden with it), nor when still in front (device
+          // removal), nor for a hidden window (minimizing shows it).  Never
+          // waits for the window's thread (this is the render thread in queued
+          // mode), see ShowWindowNoWait.  Restored by
+          // RestoreWindowMinimizedOnFocusLoss when it is in front again.
           const HWND window{
               ::GetAncestor(static_cast<HWND>(m_hWnd), GA_ROOT)};
-          if (window && window != ::GetForegroundWindow() &&
-              !::IsIconic(window)) {
-            if (::ShowWindowAsync(window, SW_MINIMIZE)) {
-              SpewModeChange("window minimized (not foreground)");
+          if (window && ::IsWindowVisible(window) && !::IsIconic(window) &&
+              IsOtherProcessInForeground()) {
+            const DWORD error{
+                ShowWindowNoWait(window, WindowShow::kMinimized)};
+            if (error == ERROR_SUCCESS) {
+              m_is_window_minimized_on_focus_loss = true;
+              SpewModeChange("minimizing the window (other app in front)");
             } else {
-              const HRESULT error{HRESULT_FROM_WIN32(::GetLastError())};
               Warning("Unable to minimize the window after leaving exclusive "
                       "fullscreen w/e %s.\n",
-                      win::com::com_error_category().message(error).c_str());
+                      Win32ErrorText(error).c_str());
             }
           }
         }
@@ -3092,6 +3165,33 @@ void CShaderDeviceDx11::QueueVideoModeChange(const ShaderDeviceInfo_t &mode) {
     m_nWindowWidth = mode.m_DisplayMode.m_nWidth;
     m_nWindowHeight = mode.m_DisplayMode.m_nHeight;
   }
+}
+
+// dimhotepus: Alt+Tab away and back during a map load: the main thread reads
+// no window messages until the load ends, and by then Windows has dropped the
+// switch away and back.  The engine gets no WM_ACTIVATEAPP, so its
+// CGame::AppActivate never restores the window BeginFrame minimized: it stayed
+// minimized in front, and the client kept centering the mouse on it, which
+// Windows clamps to the top left corner of the desktop.  The D3D9 runtime
+// restores its window itself, so do the same.
+void CShaderDeviceDx11::RestoreWindowMinimizedOnFocusLoss() {
+  const HWND window{::GetAncestor(static_cast<HWND>(m_hWnd), GA_ROOT)};
+  if (window && ::GetForegroundWindow() == window) {
+    // Back in front: done either way, a refused restore is not retried (and
+    // warned) every frame.
+    m_is_window_minimized_on_focus_loss = false;
+    if (::IsIconic(window)) {
+      const DWORD error{ShowWindowNoWait(window, WindowShow::kRestored)};
+      if (error == ERROR_SUCCESS) {
+        SpewModeChange("restoring the window (back in front)");
+      } else {
+        Warning("Unable to restore the window after switching back w/e %s.\n",
+                Win32ErrorText(error).c_str());
+      }
+    }
+    // Else restored already (CGame::AppActivate, a click).
+  }
+  // Else still away, or the queued minimize has not run yet: keep waiting.
 }
 
 void CShaderDeviceDx11::SpewModeChange(const char *step) const {

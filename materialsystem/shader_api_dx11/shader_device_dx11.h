@@ -377,6 +377,9 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   // Exclusive fullscreen failed for good: the window covers its monitor, the
   // mode sized buffers are stretched to it.
   void CoverMonitorWithWindow();
+  // Restores the window BeginFrame minimized on focus loss once it is in front
+  // again.
+  void RestoreWindowMinimizedOnFocusLoss();
   void GetSwapChainSize(unsigned &width, unsigned &height) const;
 
   // Scene targets (engine back buffer).
@@ -459,6 +462,10 @@ class CShaderDeviceDx11 final : public CShaderDeviceBase {
   bool m_is_tearing_supported;
   // Swap chain is in exclusive fullscreen now.
   bool m_is_fullscreen;
+  // BeginFrame minimized the window when another app took the focus, and the
+  // window has not been in front since.  Only BeginFrame uses it: on the main
+  // thread during a map load, else on the render thread, never both at once.
+  bool m_is_window_minimized_on_focus_loss{false};
 
   // Device removal.
   HANDLE m_device_removed_event;
