@@ -368,18 +368,21 @@ void ScrollBarSlider::Paint()
 	{
 		if ( GetPaintBackgroundType() == 2 )
 		{
-			DrawBox( nRepeats, _nobPos[0], wide - nRepeats, _nobPos[1] - _nobPos[0], col, 1.0f );
+			// dimhotepus: Match Valve geometry at scale 1 (x 1, w wide - 2), like horizontal nob.
+			DrawBox( nRepeats, _nobPos[0], wide - nRepeats * 2, _nobPos[1] - _nobPos[0], col, 1.0f );
 		}
 		else
 		{
 			// Nob
-			surface()->DrawFilledRect(0, _nobPos[0], wide - nRepeats, _nobPos[1]);
+			// dimhotepus: Match Valve geometry at scale 1 (1 .. wide - 2), like horizontal nob.
+			surface()->DrawFilledRect(nRepeats, _nobPos[0], wide - nRepeats * 2, _nobPos[1]);
 		}
 
 		// border
 		if (_ScrollBarSliderBorder)
 		{
-			_ScrollBarSliderBorder->Paint2(0, _nobPos[0], wide - nRepeats, _nobPos[1], -1, 0, 0, nRepeats );
+			// dimhotepus: Valve border spans full width (0 .. wide).
+			_ScrollBarSliderBorder->Paint2(0, _nobPos[0], wide, _nobPos[1], -1, 0, 0, nRepeats );
 		}
 	}
 	else
