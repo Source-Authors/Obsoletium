@@ -125,7 +125,7 @@ public:
 	void Flush();
 
 	// Returns the D3D buffer
-	IDirect3DVertexBuffer9* GetDx9Buffer();
+	[[nodiscard]] IDirect3DVertexBuffer9* GetDx9Buffer();
 
 	// Used to measure how much static buffer memory is touched each frame 
 	void HandlePerFrameTextureStats( int nFrame );
@@ -136,10 +136,13 @@ public:
 
 protected:
 	// dimhotepus: Static buffers: copies [nOffset, nOffset + nBytes) of the shadow to the D3D buffer.
-	bool UploadShadow( int nOffset, int nBytes );
+	[[nodiscard]] bool UploadShadow( int nOffset, int nBytes );
 	// dimhotepus: Allocates the D3D buffer, for static ones keeps the append
 	// offset and uploads the whole shadow.
-	bool AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes );
+	[[nodiscard]] bool AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes );
+	// dimhotepus: Static buffers: creates the D3D buffer if needed and uploads the
+	// whole shadow (m_bShadowUploadPending).  Under m_ResetMutex.
+	void UploadPendingShadow();
 
 	s1::win::com::com_ptr<IDirect3DVertexBuffer9> m_pVertexBuffer;
 	VertexFormat_t m_VertexFormat;
@@ -164,6 +167,11 @@ protected:
 	bool m_bIsLocked;
 	bool m_bIsDynamic;
 	bool m_bFlush;				// Used only for dynamic buffers, indicates to discard the next time
+	// dimhotepus: Static buffers: the D3D buffer misses shadow contents (filled
+	// while the device was unusable, failed upload).  GetDx9Buffer (binding, on
+	// the device thread) or the GPU reset restore uploads the whole shadow.
+	// Under m_ResetMutex.
+	bool m_bShadowUploadPending;
 
 #ifdef VPROF_ENABLED
 	int m_nVProfFrame;
@@ -218,7 +226,7 @@ public:
 	void Flush();
 
 	// Returns the D3D buffer
-	IDirect3DIndexBuffer9* GetDx9Buffer();
+	[[nodiscard]] IDirect3DIndexBuffer9* GetDx9Buffer();
 
 	// Used to measure how much static buffer memory is touched each frame 
 	void HandlePerFrameTextureStats( int nFrame );
@@ -233,10 +241,13 @@ public:
 
 private:
 	// dimhotepus: Static buffers: copies [nOffset, nOffset + nBytes) of the shadow to the D3D buffer.
-	bool UploadShadow( int nOffset, int nBytes );
+	[[nodiscard]] bool UploadShadow( int nOffset, int nBytes );
 	// dimhotepus: Allocates the D3D buffer, for static ones keeps the append
 	// offset and uploads the whole shadow.
-	bool AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes );
+	[[nodiscard]] bool AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes );
+	// dimhotepus: Static buffers: creates the D3D buffer if needed and uploads the
+	// whole shadow (m_bShadowUploadPending).  Under m_ResetMutex.
+	void UploadPendingShadow();
 
 	s1::win::com::com_ptr<IDirect3DIndexBuffer9> m_pIndexBuffer;
 	MaterialIndexFormat_t m_IndexFormat;
@@ -261,6 +272,11 @@ private:
 	bool m_bIsLocked;
 	bool m_bIsDynamic;
 	bool m_bFlush;				// Used only for dynamic buffers, indicates to discard the next time
+	// dimhotepus: Static buffers: the D3D buffer misses shadow contents (filled
+	// while the device was unusable, failed upload).  GetDx9Buffer (binding, on
+	// the device thread) or the GPU reset restore uploads the whole shadow.
+	// Under m_ResetMutex.
+	bool m_bShadowUploadPending;
 
 #ifdef CHECK_INDICES
 	unsigned char *m_pShadowIndices;
@@ -480,6 +496,9 @@ public:
 protected:
 	// Sets the render state.
 	[[nodiscard]] bool SetRenderState( int nVertexOffsetInBytes, int nFirstVertexIdx, VertexFormat_t vertexFormat = VERTEX_FORMAT_INVALID );
+	// dimhotepus: Name of a buffer a draw of this mesh binds but it lacks, null
+	// when it has all of them.
+	[[nodiscard]] const char *FindMissingDrawBuffer() const;
 
 	// Is the vertex format valid?
 	bool IsValidVertexFormat( VertexFormat_t vertexFormat = VERTEX_FORMAT_INVALID );
@@ -1246,6 +1265,7 @@ CIndexBufferDx8::CIndexBufferDx8( ShaderBufferType_t bufferType,
 	// dimhotepus: Static buffer contents for GPU reset (TDR) recovery.
 	m_pShadow = nullptr;
 	m_nShadowLockOffset = 0;
+	m_bShadowUploadPending = false;
 	if ( !m_bIsDynamic && m_nBufferSize > 0 )
 	{
 		m_pShadow = ( byte * )MemAlloc_AllocAligned( m_nBufferSize, 16 );
@@ -1459,7 +1479,35 @@ IDirect3DIndexBuffer9* CIndexBufferDx8::GetDx9Buffer()
 	// dimhotepus: Another thread may allocate it in Lock right now.  Only the
 	// device thread frees it (GPU reset), so the pointer stays valid for it.
 	AUTO_LOCK( m_ResetMutex );
+
+	// dimhotepus: Static buffer filled while the device was unusable (or whose
+	// upload failed): upload it now, binding it on the device thread.  Not from
+	// another thread (queued material system delegates bound buffer draws to
+	// the main thread), nor during a lock in progress: the next bind does it.
+	if ( m_bShadowUploadPending && !m_bIsLocked && g_pShaderUtil->IsRenderThreadSafe() &&
+		 !g_pShaderDeviceDx8->IsDeviceUnusable() )
+	{
+		UploadPendingShadow();
+	}
 	return m_pIndexBuffer;
+}
+
+void CIndexBufferDx8::UploadPendingShadow()
+{
+	Assert( m_pShadow );
+
+	// One attempt: a failure (warned, asserts on creation) is not retried at
+	// every bind of every frame.  The GPU reset restore uploads it again.
+	m_bShadowUploadPending = false;
+
+	if ( m_pIndexBuffer )
+	{
+		static_cast<void>( UploadShadow( 0, m_nBufferSize ) );
+		return;
+	}
+
+	size_t nUploadedBytes = 0;
+	static_cast<void>( AllocateDeviceBuffer( Dx9Device(), nUploadedBytes ) );
 }
 
 
@@ -1528,6 +1576,7 @@ bool CIndexBufferDx8::AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nU
 		if ( UploadShadow( 0, m_nBufferSize ) )
 		{
 			nUploadedBytes += static_cast<size_t>( m_nBufferSize );
+			m_bShadowUploadPending = false;
 		}
 	}
 	return true;
@@ -1548,6 +1597,9 @@ void CIndexBufferDx8::ReleaseDeviceBuffer()
 	Free();
 	m_nFirstUnwrittenOffset = m_pShadow ? nFirstUnwrittenOffset : 0;
 	m_bFlush = false;
+	// dimhotepus: The contents went with the D3D buffer: the restore uploads the
+	// shadow, or, when it fails, the next bind tries once more (GetDx9Buffer).
+	m_bShadowUploadPending = m_pShadow != nullptr;
 }
 
 bool CIndexBufferDx8::RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes )
@@ -1573,7 +1625,18 @@ unsigned short CIndexBufferDx8::GetShadowIndex( int i ) const
 {
 	Assert( i >= 0 && i < m_nIndexCount );
 	Assert( m_IndexFormat == MATERIAL_INDEX_FORMAT_16BIT );
-	return *(unsigned short*)( &m_pShadowIndices[ i * IndexSize() ] );
+	// dimhotepus: Static buffers keep their indices in the shadow, which exists
+	// without a D3D buffer too (no validation copy then).
+	const unsigned char *const pIndices = m_pShadow ? m_pShadow : m_pShadowIndices;
+	Assert( pIndices );
+
+	unsigned short index = 0;
+	static_assert( sizeof( index ) == 2, "Validation reads 16 bit indices (format asserted above)." );
+	if ( pIndices )
+	{
+		memcpy( &index, pIndices + i * IndexSize(), sizeof( index ) );
+	}
+	return index;
 }
 #endif // CHECK_INDICES
 
@@ -1642,7 +1705,10 @@ bool CIndexBufferDx8::Lock( int nMaxIndexCount, bool bAppend, IndexDesc_t &desc 
 		goto indexBufferLockFailed;
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx8->IsDeactivated() || ( nMaxIndexCount == 0 ) )
+	// dimhotepus: Dynamic buffers only.  Static ones always fill their shadow,
+	// the D3D buffer gets it when the device is usable (see GetDx9Buffer):
+	// dropped, buffers locked while occluded / during a GPU reset stayed empty.
+	if ( ( m_bIsDynamic && g_pShaderDeviceDx8->IsDeactivated() ) || ( nMaxIndexCount == 0 ) )
 		goto indexBufferLockFailed;
 
 	// Did we ask for something too large?
@@ -1653,11 +1719,16 @@ bool CIndexBufferDx8::Lock( int nMaxIndexCount, bool bAppend, IndexDesc_t &desc 
 	}
 
 	// We might not have a buffer owing to alt-tab type stuff
-	if ( !m_pIndexBuffer )
+	// dimhotepus: Not for a static buffer on an unusable device: it fills the
+	// shadow, GetDx9Buffer creates the D3D buffer later.
+	if ( !m_pIndexBuffer && !( m_pShadow && g_pShaderDeviceDx8->IsDeviceUnusable() ) )
 	{
 		// dimhotepus: Static buffers get their shadow back (GPU reset, failed restore).
+		// A static one whose creation fails keeps writing the shadow: the next
+		// bind (GetDx9Buffer) or the GPU reset restore creates it, the data
+		// is not lost.
 		size_t nUploadedBytes = 0;
-		if ( !AllocateDeviceBuffer( Dx9Device(), nUploadedBytes ) )
+		if ( !AllocateDeviceBuffer( Dx9Device(), nUploadedBytes ) && !m_pShadow )
 			goto indexBufferLockFailed;
 	}
 
@@ -1770,13 +1841,26 @@ void CIndexBufferDx8::Unlock( int nWrittenIndexCount, IndexDesc_t &desc )
 	m_ResetMutex.Lock();
 
 #ifdef CHECK_INDICES
-	memcpy( (unsigned char*)m_pShadowIndices + m_nLockIndexOffset, m_pLockIndexBuffer, nWrittenIndexCount * IndexSize() );
+	// dimhotepus: No validation copy without a D3D buffer (static buffer locked
+	// while the device was unusable), allocation makes it from the shadow.
+	if ( m_pShadowIndices )
+	{
+		memcpy( m_pShadowIndices + m_nLockIndexOffset, m_pLockIndexBuffer, nWrittenIndexCount * IndexSize() );
+	}
 #endif // CHECK_INDICES
 
 	if ( m_pShadow )
 	{
 		// dimhotepus: Static buffer: upload what was written into the shadow.
-		UploadShadow( m_nShadowLockOffset, nWrittenIndexCount * IndexSize() );
+		// Not uploaded (device unusable, no D3D buffer yet, failed): the whole
+		// shadow goes up when bound next (GetDx9Buffer) or by the GPU reset.
+		const int nWrittenBytes = nWrittenIndexCount * IndexSize();
+		if ( nWrittenBytes > 0 &&
+			 ( g_pShaderDeviceDx8->IsDeviceUnusable() ||
+			   !UploadShadow( m_nShadowLockOffset, nWrittenBytes ) ) )
+		{
+			m_bShadowUploadPending = true;
+		}
 	}
 	else if ( m_pIndexBuffer )
 	{
@@ -1854,6 +1938,7 @@ CVertexBufferDx8::CVertexBufferDx8(	ShaderBufferType_t type,
 	// dimhotepus: Static buffer contents for GPU reset (TDR) recovery.
 	m_pShadow = nullptr;
 	m_nShadowLockOffset = 0;
+	m_bShadowUploadPending = false;
 	if ( !m_bIsDynamic && m_nBufferSize > 0 )
 	{
 		m_pShadow = ( byte * )MemAlloc_AllocAligned( m_nBufferSize, 16 );
@@ -2053,7 +2138,35 @@ IDirect3DVertexBuffer9* CVertexBufferDx8::GetDx9Buffer()
 	// dimhotepus: Another thread may allocate it in Lock right now.  Only the
 	// device thread frees it (GPU reset), so the pointer stays valid for it.
 	AUTO_LOCK( m_ResetMutex );
+
+	// dimhotepus: Static buffer filled while the device was unusable (or whose
+	// upload failed): upload it now, binding it on the device thread.  Not from
+	// another thread (queued material system delegates bound buffer draws to
+	// the main thread), nor during a lock in progress: the next bind does it.
+	if ( m_bShadowUploadPending && !m_bIsLocked && g_pShaderUtil->IsRenderThreadSafe() &&
+		 !g_pShaderDeviceDx8->IsDeviceUnusable() )
+	{
+		UploadPendingShadow();
+	}
 	return m_pVertexBuffer;
+}
+
+void CVertexBufferDx8::UploadPendingShadow()
+{
+	Assert( m_pShadow );
+
+	// One attempt: a failure (warned, asserts on creation) is not retried at
+	// every bind of every frame.  The GPU reset restore uploads it again.
+	m_bShadowUploadPending = false;
+
+	if ( m_pVertexBuffer )
+	{
+		static_cast<void>( UploadShadow( 0, m_nBufferSize ) );
+		return;
+	}
+
+	size_t nUploadedBytes = 0;
+	static_cast<void>( AllocateDeviceBuffer( Dx9Device(), nUploadedBytes ) );
 }
 
 
@@ -2115,6 +2228,7 @@ bool CVertexBufferDx8::AllocateDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &n
 		if ( UploadShadow( 0, m_nBufferSize ) )
 		{
 			nUploadedBytes += static_cast<size_t>( m_nBufferSize );
+			m_bShadowUploadPending = false;
 		}
 	}
 	return true;
@@ -2135,6 +2249,9 @@ void CVertexBufferDx8::ReleaseDeviceBuffer()
 	Free();
 	m_nFirstUnwrittenOffset = m_pShadow ? nFirstUnwrittenOffset : 0;
 	m_bFlush = false;
+	// dimhotepus: The contents went with the D3D buffer: the restore uploads the
+	// shadow, or, when it fails, the next bind tries once more (GetDx9Buffer).
+	m_bShadowUploadPending = m_pShadow != nullptr;
 }
 
 bool CVertexBufferDx8::RestoreDeviceBuffer( IDirect3DDevice9Ex *pD3D, size_t &nUploadedBytes )
@@ -2226,7 +2343,10 @@ bool CVertexBufferDx8::Lock( int nMaxVertexCount, bool bAppend, VertexDesc_t &de
 		goto vertexBufferLockFailed;
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx8->IsDeactivated() || ( nMaxVertexCount == 0 ) )
+	// dimhotepus: Dynamic buffers only.  Static ones always fill their shadow,
+	// the D3D buffer gets it when the device is usable (see GetDx9Buffer):
+	// dropped, buffers locked while occluded / during a GPU reset stayed empty.
+	if ( ( m_bIsDynamic && g_pShaderDeviceDx8->IsDeactivated() ) || ( nMaxVertexCount == 0 ) )
 		goto vertexBufferLockFailed;
 
 	// Did we ask for something too large?
@@ -2237,11 +2357,16 @@ bool CVertexBufferDx8::Lock( int nMaxVertexCount, bool bAppend, VertexDesc_t &de
 	}
 
 	// We might not have a buffer owing to alt-tab type stuff
-	if ( !m_pVertexBuffer )
+	// dimhotepus: Not for a static buffer on an unusable device: it fills the
+	// shadow, GetDx9Buffer creates the D3D buffer later.
+	if ( !m_pVertexBuffer && !( m_pShadow && g_pShaderDeviceDx8->IsDeviceUnusable() ) )
 	{
 		// dimhotepus: Static buffers get their shadow back (GPU reset, failed restore).
+		// A static one whose creation fails keeps writing the shadow: the next
+		// bind (GetDx9Buffer) or the GPU reset restore creates it, the data
+		// is not lost.
 		size_t nUploadedBytes = 0;
-		if ( !AllocateDeviceBuffer( Dx9Device(), nUploadedBytes ) )
+		if ( !AllocateDeviceBuffer( Dx9Device(), nUploadedBytes ) && !m_pShadow )
 			goto vertexBufferLockFailed;
 	}
 
@@ -2347,7 +2472,15 @@ void CVertexBufferDx8::Unlock( int nWrittenVertexCount, VertexDesc_t &desc )
 	if ( m_pShadow )
 	{
 		// dimhotepus: Static buffer: upload what was written into the shadow.
-		UploadShadow( m_nShadowLockOffset, nWrittenVertexCount * VertexSize() );
+		// Not uploaded (device unusable, no D3D buffer yet, failed): the whole
+		// shadow goes up when bound next (GetDx9Buffer) or by the GPU reset.
+		const int nWrittenBytes = nWrittenVertexCount * VertexSize();
+		if ( nWrittenBytes > 0 &&
+			 ( g_pShaderDeviceDx8->IsDeviceUnusable() ||
+			   !UploadShadow( m_nShadowLockOffset, nWrittenBytes ) ) )
+		{
+			m_bShadowUploadPending = true;
+		}
 	}
 	else if ( m_pVertexBuffer )
 	{
@@ -3025,7 +3158,13 @@ bool CMeshDX8::Lock( int nVertexCount, bool bAppend, VertexDesc_t &desc )
 	Assert( !m_IsVBLocked );
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx8->IsDeactivated() || (nVertexCount == 0))
+	// dimhotepus: Dynamic meshes only.  Static ones always lock their buffer's
+	// CPU shadow, the D3D buffer gets it once the device is usable (now, the
+	// first draw by late creation, or the GPU reset restore).  Meshes loaded
+	// while occluded (Alt+Tab) or during a GPU reset got no buffer at all:
+	// garbage CompressedUserData asserts on the shared dummy, invisible models,
+	// null vertex buffer dereference when used as a vertex override.
+	if ( ( nVertexCount == 0 ) || ( IsDynamic() && g_pShaderDeviceDx8->IsDeactivated() ) )
 	{
 		// Set up the vertex descriptor
 		CVertexBufferBase::ComputeVertexDescription( 0, 0, desc );
@@ -3107,7 +3246,8 @@ int CMeshDX8::Lock( bool bReadOnly, int nFirstIndex, int nIndexCount, IndexDesc_
 	Assert( !m_IsIBLocked );
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx8->IsDeactivated() || (nIndexCount == 0))
+	// dimhotepus: Dynamic meshes only, see the vertex Lock.
+	if ( ( nIndexCount == 0 ) || ( IsDynamic() && g_pShaderDeviceDx8->IsDeactivated() ) )
 	{
 		// Set up a bogus index descriptor
 		desc.m_pIndices = g_nScratchIndexBuffer;
@@ -3221,7 +3361,10 @@ void CMeshDX8::ModifyBeginEx( bool bReadOnly, int nFirstVertex, int nVertexCount
 	VPROF( "CMeshDX8::ModifyBegin" );
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx8->IsDeactivated())
+	// dimhotepus: Dynamic meshes only, static ones modify the shadow (see Lock).
+	// No vertex buffer (never filled, 0 vertex lock): nothing to modify, it was
+	// dereferenced.
+	if ( !m_pVertexBuffer || ( IsDynamic() && g_pShaderDeviceDx8->IsDeactivated() ) )
 	{
 		// Set up a bogus descriptor
 		g_MeshMgr.ComputeVertexDescription( 0, 0, desc );
@@ -3229,8 +3372,6 @@ void CMeshDX8::ModifyBeginEx( bool bReadOnly, int nFirstVertex, int nVertexCount
 		desc.m_nIndexSize = 0;
 		return;
 	}
-
-	Assert( m_pVertexBuffer );
 
 	// Lock it baby
 	unsigned char* pVertexMemory = m_pVertexBuffer->Modify( bReadOnly, nFirstVertex, nVertexCount );
@@ -3645,10 +3786,12 @@ void CMeshDX8::SetVertexStreamState( int nVertOffsetInBytes )
 
 void CMeshDX8::SetIndexStreamState( int firstVertexIdx )
 {
-	if ( ( g_pLastIndexBuffer != NULL ) || (g_pLastIndex != m_pIndexBuffer) || ( firstVertexIdx != g_LastVertexIdx ) )
+	// dimhotepus: Points / instanced quads may have no index buffer, they draw
+	// without indices (see FindMissingDrawBuffer).  Keep the bound one instead
+	// of dereferencing null.
+	if ( m_pIndexBuffer &&
+		 ( ( g_pLastIndexBuffer != NULL ) || (g_pLastIndex != m_pIndexBuffer) || ( firstVertexIdx != g_LastVertexIdx ) ) )
 	{
-		Assert( m_pIndexBuffer );
-
 		RECORD_COMMAND( DX8_SET_INDICES, 2 );
 		RECORD_INT( m_pIndexBuffer->UID() );
 		RECORD_INT( firstVertexIdx );
@@ -3663,6 +3806,31 @@ void CMeshDX8::SetIndexStreamState( int firstVertexIdx )
 	}
 }
 
+const char *CMeshDX8::FindMissingDrawBuffer() const
+{
+	// A buffer without its D3D buffer counts as missing too (creation failed,
+	// late creation included): D3D9 got a null stream / index buffer.
+	if ( !m_pVertexBuffer || !m_pVertexBuffer->GetInterface() )
+		return "vertex buffer";
+
+	// Points / instanced quads draw without indices.
+	if ( m_Type != MATERIAL_POINTS && m_Type != MATERIAL_INSTANCED_QUADS &&
+		 ( !m_pIndexBuffer || !m_pIndexBuffer->GetInterface() ) )
+		return "index buffer";
+
+	if ( m_pColorMesh )
+	{
+		const CVertexBuffer *const pColorBuffer = m_pColorMesh->GetVertexBuffer();
+		if ( !pColorBuffer || !pColorBuffer->GetInterface() )
+			return "color mesh vertex buffer";
+	}
+
+	if ( HasFlexMesh() && ( !m_pFlexVertexBuffer || !m_pFlexVertexBuffer->GetInterface() ) )
+		return "flex vertex buffer";
+
+	return nullptr;
+}
+
 bool CMeshDX8::SetRenderState( int nVertexOffsetInBytes, int nFirstVertexIdx, VertexFormat_t vertexFormat )
 {
 	// Can't set the state if we're deactivated
@@ -3672,14 +3840,29 @@ bool CMeshDX8::SetRenderState( int nVertexOffsetInBytes, int nFirstVertexIdx, Ve
 		return false;
 	}
 
-	g_LastVertexFormat = vertexFormat;
+	// dimhotepus: Skip a draw missing a buffer it binds (a static mesh never
+	// filled, like a 0 vertex lock, used as a vertex override / color mesh):
+	// the stream setters below dereferenced null.
+	const char *const pszMissing = FindMissingDrawBuffer();
+	if ( !pszMissing )
+	{
+		g_LastVertexFormat = vertexFormat;
 
-	SetVertexIDStreamState();
-	SetColorStreamState();
-	SetVertexStreamState( nVertexOffsetInBytes );
-	SetIndexStreamState( nFirstVertexIdx );
+		SetVertexIDStreamState();
+		SetColorStreamState();
+		SetVertexStreamState( nVertexOffsetInBytes );
+		SetIndexStreamState( nFirstVertexIdx );
 
-	return true;
+		return true;
+	}
+
+	static std::atomic_bool s_bWarned{ false };
+	if ( !s_bWarned.exchange( true, std::memory_order_relaxed ) )
+	{
+		Warning( "Skipping mesh draw without a %s (static mesh never filled, or creation failed?). Further skips are not reported.\n",
+			pszMissing );
+	}
+	return false;
 }
 
 
@@ -4245,6 +4428,10 @@ void CDynamicMeshDX8::DrawSinglePassImmediately()
 	if ((m_TotalVertices > 0) || (m_TotalIndices > 0))
 	{
 		Assert( !m_IsDrawing );
+
+		// dimhotepus: Before SetRenderState, like Draw: it skips buffers without
+		// their D3D buffer (FindMissingDrawBuffer), late creation makes them.
+		HandleLateCreation( Dx9Device() );
 
 		// Set the render state
 		if ( SetRenderState( 0, 0 ) )
@@ -6257,12 +6444,29 @@ bool CMeshMgr::SetRenderState( int nVertexOffsetInBytes, int nFirstVertexIdx, Ve
 	}
 #endif
 
-	SetVertexIDStreamState();
-	SetColorStreamState();
-	SetVertexStreamState( nVertexOffsetInBytes, nVertexStride );
-	SetIndexStreamState( nFirstVertexIdx );
+	// dimhotepus: Bound buffers without their D3D buffers (static ones whose
+	// creation failed, see CVertexBufferDx8::Lock): D3D9 got a null stream /
+	// index buffer.  Skipped like mesh draws (CMeshDX8::FindMissingDrawBuffer).
+	// GetDx9Buffer uploads a pending shadow first, which creates the buffer.
+	CIndexBufferDx8 *const pIndexBuffer = assert_cast< CIndexBufferDx8* >( m_pCurrentIndexBuffer );
+	if ( m_pCurrentVertexBuffer && m_pCurrentVertexBuffer->GetDx9Buffer() &&
+		 pIndexBuffer && pIndexBuffer->GetDx9Buffer() )
+	{
+		SetVertexIDStreamState();
+		SetColorStreamState();
+		SetVertexStreamState( nVertexOffsetInBytes, nVertexStride );
+		SetIndexStreamState( nFirstVertexIdx );
 
-	return true;
+		return true;
+	}
+
+	static std::atomic_bool s_bWarned{ false };
+	if ( !s_bWarned.exchange( true, std::memory_order_relaxed ) )
+	{
+		Warning( "Skipping bound buffer draw without a D3D %s buffer (creation failed?). Further skips are not reported.\n",
+			m_pCurrentVertexBuffer && m_pCurrentVertexBuffer->GetDx9Buffer() ? "index" : "vertex" );
+	}
+	return false;
 }
 
 // Indices per primitive of the only type the bound buffer draw supports.

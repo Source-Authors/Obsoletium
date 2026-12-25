@@ -1984,10 +1984,10 @@ void CShaderAPIDx8::GetDXLevelDefaults(uint &max_dxlevel,uint &recommended_dxlev
 //-----------------------------------------------------------------------------
 bool CShaderAPIDx8::CanDownloadTextures() const
 {
-	if ( IsDeactivated() )
-		return false;
-
-	return IsActive();
+	// dimhotepus: Also while occluded: textures loaded then were never
+	// downloaded (missing after an Alt+Tabbed load).  Real outages end in
+	// ReacquireResources, which downloads all textures again.
+	return !g_pShaderDeviceDx8->IsDeviceUnusable() && IsActive();
 }
 
 
@@ -3203,7 +3203,10 @@ void CShaderAPIDx8::ResetRenderState( bool bFullReset )
 	LOCK_SHADERAPI();
 	RECORD_DEBUG_STRING( "BEGIN ResetRenderState" );
 
-	if ( !CanDownloadTextures() )
+	// dimhotepus: Not CanDownloadTextures (true while occluded): the state
+	// setters skip while deactivated and CTransitionTable::Reset asserts it is
+	// not, so queue until rendering resumes.
+	if ( IsDeactivated() || !IsActive() )
 	{
 		QueueResetRenderState();
 		return;
@@ -11941,7 +11944,9 @@ ShaderAPIOcclusionQuery_t CShaderAPIDx8::CreateOcclusionQueryObject( void )
 
 	// While we're deactivated, m_OcclusionQueryObjects just holds NULL pointers.
 	// Create a dummy one here and let ReacquireResources create the actual D3D object.
-	if ( IsDeactivated() )
+	// dimhotepus: Not while only occluded: no ReacquireResources follows then,
+	// the query stayed invalid.
+	if ( g_pShaderDeviceDx8->IsDeviceUnusable() )
 		return INVALID_SHADERAPI_OCCLUSION_QUERY_HANDLE;
 
 	IDirect3DQuery9 *pQuery = NULL;

@@ -192,6 +192,10 @@ public:
 	bool InitDevice( void* hWnd, unsigned nAdapter, const ShaderDeviceInfo_t &info ) override;
 	void ShutdownDevice() override;
 	bool IsDeactivated() const override;
+	// dimhotepus: Deactivated except by occlusion: resources can be created,
+	// filled and uploaded.  D3D9Ex resources stay valid while the window is
+	// occluded, only rendering is skipped then (IsDeactivated).
+	[[nodiscard]] bool IsDeviceUnusable() const;
 
 	// Other public methods
 public:
@@ -442,15 +446,20 @@ FORCEINLINE bool CShaderDeviceDx8::IsActive() const
 	return Dx9Device() != nullptr;
 }
 
-// used to determine if we're deactivated
-FORCEINLINE bool CShaderDeviceDx8::IsDeactivated() const 
-{ 
+FORCEINLINE bool CShaderDeviceDx8::IsDeviceUnusable() const
+{
 	return m_DeviceState != DEVICE_STATE_OK ||
 		m_bQueuedDeviceLost ||
 		m_bQueuedDeviceHung ||
 		m_bQueuedDeviceOutOfGpuMemory ||
-		m_bRenderingOccluded ||
 		m_numReleaseResourcesRefCount;
+}
+
+// used to determine if we're deactivated
+FORCEINLINE bool CShaderDeviceDx8::IsDeactivated() const 
+{ 
+	// dimhotepus: Occlusion only skips rendering, see IsDeviceUnusable.
+	return IsDeviceUnusable() || m_bRenderingOccluded;
 }
 
 

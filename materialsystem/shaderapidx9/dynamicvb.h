@@ -277,7 +277,9 @@ inline CVertexBuffer::CVertexBuffer(IDirect3DDevice9Ex * pD3D, VertexFormat_t fm
 		memset( m_pShadow, 0, m_nBufferSize );
 		m_pSysmemBuffer = NULL;
 
-		if ( g_pShaderUtil->IsRenderThreadSafe() )
+		// dimhotepus: Not on an unusable device (GPU reset, lost): the first draw
+		// after recovery (late creation) or the reset restore creates it.
+		if ( g_pShaderUtil->IsRenderThreadSafe() && !g_pShaderDeviceDx8->IsDeviceUnusable() )
 		{
 			Create( pD3D );
 		}
@@ -722,7 +724,9 @@ inline void CVertexBuffer::Unlock( int numVerts )
 		if ( !m_bShadowLockReadOnly )
 		{
 			MarkShadowDirty( m_nShadowLockStart, m_nShadowLockEnd );
-			if ( m_pVB && g_pShaderUtil->IsRenderThreadSafe() )
+			// dimhotepus: Kept dirty on an unusable device, see HandleLateCreation.
+			if ( m_pVB && g_pShaderUtil->IsRenderThreadSafe() &&
+				 !g_pShaderDeviceDx8->IsDeviceUnusable() )
 			{
 				UploadShadowDirty();
 			}
@@ -769,11 +773,11 @@ inline void CVertexBuffer::HandleLateCreation( IDirect3DDevice9Ex *pD3D )
 	// was written into the shadow off the render thread.
 	if ( m_pShadow )
 	{
-		// dimhotepus: Draws are skipped while deactivated (SetRenderState), and a
-		// buffer created now on a lost / resetting device would be freed again
-		// before the next ResetEx attempt: the whole shadow would be uploaded
-		// every frame for nothing.  The first draw after recovery does it.
-		if ( g_pShaderDeviceDx8->IsDeactivated() )
+		// dimhotepus: A buffer created now on a lost / resetting device would be
+		// freed again before the next ResetEx attempt: the whole shadow would be
+		// uploaded every frame for nothing.  The first draw after recovery does
+		// it.  Occlusion is fine (D3D9Ex resources stay valid).
+		if ( g_pShaderDeviceDx8->IsDeviceUnusable() )
 		{
 			return;
 		}

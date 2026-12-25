@@ -435,7 +435,10 @@ public:
 
 protected:
 	// Sets the render state.
-	bool SetRenderState( int nVertexOffsetInBytes, int nFirstVertexIdx, VertexFormat_t vertexFormat = VERTEX_FORMAT_INVALID );
+	[[nodiscard]] bool SetRenderState( int nVertexOffsetInBytes, int nFirstVertexIdx, VertexFormat_t vertexFormat = VERTEX_FORMAT_INVALID );
+	// dimhotepus: Name of a buffer a draw of this mesh binds but it lacks, null
+	// when it has all of them.
+	[[nodiscard]] const char *FindMissingDrawBuffer() const;
 
 	// Is the vertex format valid?
 	bool IsValidVertexFormat( VertexFormat_t vertexFormat = VERTEX_FORMAT_INVALID );
@@ -1271,7 +1274,10 @@ bool CIndexBufferDx11::Lock( int nMaxIndexCount, bool bAppend, IndexDesc_t &desc
 		goto indexBufferLockFailed;
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx11->IsDeactivated() || ( nMaxIndexCount == 0 ) )
+	// dimhotepus: Dynamic buffers only.  Static ones lock their system memory
+	// copy (no D3D call), uploaded when the device is recreated: dropped,
+	// buffers filled while the device was removed stayed empty.
+	if ( ( m_bIsDynamic && g_pShaderDeviceDx11->IsDeactivated() ) || ( nMaxIndexCount == 0 ) )
 		goto indexBufferLockFailed;
 
 	// Did we ask for something too large?
@@ -1620,7 +1626,8 @@ bool CVertexBufferDx11::Lock( int nMaxVertexCount, bool bAppend, VertexDesc_t &d
 		goto vertexBufferLockFailed;
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx11->IsDeactivated() || ( nMaxVertexCount == 0 ) )
+	// dimhotepus: Dynamic buffers only, see CIndexBufferDx11::Lock.
+	if ( ( m_bIsDynamic && g_pShaderDeviceDx11->IsDeactivated() ) || ( nMaxVertexCount == 0 ) )
 		goto vertexBufferLockFailed;
 
 	// Did we ask for something too large?
@@ -2383,7 +2390,12 @@ bool CMeshDx11::Lock( int nVertexCount, bool bAppend, VertexDesc_t &desc )
 	Assert( !m_IsVBLocked );
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx11->IsDeactivated() || (nVertexCount == 0))
+	// dimhotepus: Dynamic meshes only.  Static ones lock their buffer's system
+	// memory copy, uploaded once the device is back (recreation restores it).
+	// Meshes loaded while the device was removed got no buffer at all: garbage
+	// CompressedUserData asserts on the shared dummy, invisible models, null
+	// vertex buffer dereference when used as a vertex override.
+	if ( ( nVertexCount == 0 ) || ( IsDynamic() && g_pShaderDeviceDx11->IsDeactivated() ) )
 	{
 		// Set up the vertex descriptor
 		CVertexBufferBase::ComputeVertexDescription( 0, 0, desc );
@@ -2458,7 +2470,8 @@ int CMeshDx11::Lock( bool bReadOnly, int nFirstIndex, int nIndexCount, IndexDesc
 	Assert( !m_IsIBLocked );
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx11->IsDeactivated() || (nIndexCount == 0))
+	// dimhotepus: Dynamic meshes only, see the vertex Lock.
+	if ( ( nIndexCount == 0 ) || ( IsDynamic() && g_pShaderDeviceDx11->IsDeactivated() ) )
 	{
 		// Set up a bogus index descriptor
 		desc.m_pIndices = g_nScratchIndexBuffer;
@@ -2568,7 +2581,10 @@ void CMeshDx11::ModifyBeginEx( bool bReadOnly, int nFirstVertex, int nVertexCoun
 	VPROF( "CMeshDx11::ModifyBegin" );
 
 	// Just give the app crap buffers to fill up while we're suppressed...
-	if ( g_pShaderDeviceDx11->IsDeactivated())
+	// dimhotepus: Dynamic meshes only, static ones modify the system memory copy
+	// (see Lock).  No vertex buffer (never filled, 0 vertex lock): nothing to
+	// modify, it was dereferenced.
+	if ( !m_pVertexBuffer || ( IsDynamic() && g_pShaderDeviceDx11->IsDeactivated() ) )
 	{
 		// Set up a bogus descriptor
 		g_MeshMgr.ComputeVertexDescription( 0, 0, desc );
@@ -2576,8 +2592,6 @@ void CMeshDx11::ModifyBeginEx( bool bReadOnly, int nFirstVertex, int nVertexCoun
 		desc.m_nIndexSize = 0;
 		return;
 	}
-
-	Assert( m_pVertexBuffer );
 
 	// Lock it baby
 	unsigned char* pVertexMemory = m_pVertexBuffer->Modify( bReadOnly, nFirstVertex, nVertexCount );
@@ -2967,11 +2981,12 @@ void CMeshDx11::SetVertexStreamState( int nVertOffsetInBytes )
 
 void CMeshDx11::SetIndexStreamState( int firstVertexIdx )
 {
-	if ( ( g_pLastIndexBuffer != NULL ) || (g_pLastIndex != m_pIndexBuffer) || ( firstVertexIdx != g_LastVertexIdx ) )
+	// dimhotepus: Points / instanced quads may have no index buffer, they draw
+	// without indices (see FindMissingDrawBuffer).  Keep the bound one instead
+	// of dereferencing null.
+	if ( m_pIndexBuffer &&
+		 ( ( g_pLastIndexBuffer != NULL ) || (g_pLastIndex != m_pIndexBuffer) || ( firstVertexIdx != g_LastVertexIdx ) ) )
 	{
-		Assert( m_pIndexBuffer );
-
-
 		ShaderAPI()->SetIndexBuffer( m_pIndexBuffer->GetInterface(), DXGI_FORMAT_R16_UINT );
 		m_pIndexBuffer->HandlePerFrameTextureStats( ShaderAPI()->GetCurrentFrameCounter() );
 		m_FirstIndex = firstVertexIdx;
@@ -2980,6 +2995,24 @@ void CMeshDx11::SetIndexStreamState( int firstVertexIdx )
 		g_pLastIndexBuffer = NULL;
 		g_LastVertexIdx = firstVertexIdx;
 	}
+}
+
+const char *CMeshDx11::FindMissingDrawBuffer() const
+{
+	if ( !m_pVertexBuffer )
+		return "vertex buffer";
+
+	// Points / instanced quads draw without indices.
+	if ( !m_pIndexBuffer && m_Type != MATERIAL_POINTS && m_Type != MATERIAL_INSTANCED_QUADS )
+		return "index buffer";
+
+	if ( m_pColorMesh && !m_pColorMesh->GetVertexBuffer() )
+		return "color mesh vertex buffer";
+
+	if ( HasFlexMesh() && !m_pFlexVertexBuffer )
+		return "flex vertex buffer";
+
+	return nullptr;
 }
 
 bool CMeshDx11::SetRenderState( int nVertexOffsetInBytes, int nFirstVertexIdx, VertexFormat_t vertexFormat )
@@ -2991,14 +3024,29 @@ bool CMeshDx11::SetRenderState( int nVertexOffsetInBytes, int nFirstVertexIdx, V
 		return false;
 	}
 
-	g_LastVertexFormat = vertexFormat;
+	// dimhotepus: Skip a draw missing a buffer it binds (a static mesh never
+	// filled, like a 0 vertex lock, used as a vertex override / color mesh):
+	// the stream setters below dereferenced null.
+	const char *const pszMissing = FindMissingDrawBuffer();
+	if ( !pszMissing )
+	{
+		g_LastVertexFormat = vertexFormat;
 
-	SetVertexIDStreamState();
-	SetColorStreamState();
-	SetVertexStreamState( nVertexOffsetInBytes );
-	SetIndexStreamState( nFirstVertexIdx );
+		SetVertexIDStreamState();
+		SetColorStreamState();
+		SetVertexStreamState( nVertexOffsetInBytes );
+		SetIndexStreamState( nFirstVertexIdx );
 
-	return true;
+		return true;
+	}
+
+	static std::atomic_bool s_bWarned{ false };
+	if ( !s_bWarned.exchange( true, std::memory_order_relaxed ) )
+	{
+		Warning( "Skipping mesh draw without a %s (static mesh never filled?). Further skips are not reported.\n",
+			pszMissing );
+	}
+	return false;
 }
 
 
