@@ -24,6 +24,7 @@
 #   make EXTRA_LDFLAGS=...         added to links
 #   make LIBSTDCXX=shared          libstdc++ and libgcc shared (default static)
 #   make SIGN_COMMAND="cmd args"   run as "cmd args <file>" on each final binary
+#   make NO_PROJECT_DEPS=1         do not build the projects this one depends on
 #
 # make -e stops with an error: it would let the environment replace the flags.
 #
@@ -72,7 +73,8 @@ endif
 # dimhotepus: Read below but not always set, so a variable of the same name in
 # the environment was taken (warning flags, link flags, extra copies).  The
 # command line and the included .mak files still set them.
-ENVIRONMENT_IGNORED := STEAM_BRANCH SOURCE_SDK PROFILE_LINKER_FLAG IMPORTLIBRARY
+ENVIRONMENT_IGNORED := STEAM_BRANCH SOURCE_SDK PROFILE_LINKER_FLAG IMPORTLIBRARY \
+    PROJECT_DEPENDENCIES NO_PROJECT_DEPS PROJECT_DEPENDENCY_CHAIN
 $(foreach name,$(ENVIRONMENT_IGNORED),$(if $(filter environment,$(origin $(name))),$(eval override $(name) :=)))
 
 #############################################################################
@@ -144,6 +146,21 @@ ifneq ($(origin SIGN_COMMAND),command line)
 	override SIGN_COMMAND :=
 endif
 SIGN_FILE = $(if $(SIGN_COMMAND),$(SIGN_COMMAND),true)
+
+# dimhotepus: The projects this one depends on (PROJECT_DEPENDENCIES: their
+# makefiles, relative to this one, from vpc) are built first when this
+# makefile runs on its own: one after another, each with all the jobs, then
+# this project.  A dependency's makefile builds its own dependencies the same
+# way, so they come first and no project is built by two makes at once.  The
+# master makefile orders the projects itself and passes NO_PROJECT_DEPS=1.
+# PROJECT_DEPENDENCY_CHAIN: the makefiles on the way here (real paths, also
+# through symbolic links), a cycle stops.
+THIS_PROJECT_MAKEFILE := $(realpath $(firstword $(MAKEFILE_LIST)))
+ifneq ($(filter $(THIS_PROJECT_MAKEFILE),$(PROJECT_DEPENDENCY_CHAIN)),)
+    $(error Project dependency cycle: $(PROJECT_DEPENDENCY_CHAIN) $(THIS_PROJECT_MAKEFILE))
+endif
+# Only NO_PROJECT_DEPS=1 skips them (=0 does not), as VALVE_NO_PROJECT_DEPS.
+BUILD_PROJECT_DEPENDENCIES := $(if $(filter 1,$(strip $(NO_PROJECT_DEPS))),,$(strip $(PROJECT_DEPENDENCIES)))
 
 # To build with clang: make CC=clang-19 CXX=clang++-19
 # dimhotepus: Always from CXX: a CLANG_BUILD in the environment changed the
@@ -463,7 +480,16 @@ COMPILE_PCH = \
 	$(PCH_CXX) $(PCH_FINAL_CXXFLAGS) -x c++-header -E -dM -o $@.defines $< && \
 	CCACHE_EXTRAFILES=$@.defines $(PCH_CXX) $(PCH_FINAL_CXXFLAGS) -x c++-header -o $@ -c $<
 
-ifneq "$(GAMEOUTPUTFILE)" ""
+ifneq "$(BUILD_PROJECT_DEPENDENCIES)" ""
+# The projects this one depends on, one after another, then this project:
+# this makefile again, without them (see PROJECT_DEPENDENCIES above).
+all:
+	$(QUIET_PREFIX) set -e; for dependency in $(BUILD_PROJECT_DEPENDENCIES); do \
+		$(MAKE) -C "$$(dirname "$$dependency")" -f "$$(basename "$$dependency")" all \
+			PROJECT_DEPENDENCY_CHAIN="$(strip $(PROJECT_DEPENDENCY_CHAIN) $(THIS_PROJECT_MAKEFILE))"; \
+	done
+	$(QUIET_PREFIX) $(MAKE) -f $(THIS_PROJECT_MAKEFILE) NO_PROJECT_DEPS=1 all
+else ifneq "$(GAMEOUTPUTFILE)" ""
 all: $(OTHER_DEPENDENCIES) $(OBJS) $(GAMEOUTPUTFILE)
 	@echo $(GAMEOUTPUTFILE) $(QUIET_ECHO_POSTFIX)
 else
