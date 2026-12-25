@@ -1422,8 +1422,8 @@ private:
 
 	// Returns copies of the front and back buffers
 	s1::win::com::com_ptr<IDirect3DSurface9> GetFrontBufferImage( ImageFormat& format );
-	s1::win::com::com_ptr<IDirect3DSurface9> GetBackBufferImage( Rect_t *pSrcRect, Rect_t *pDstRect, ImageFormat& format );
-	s1::win::com::com_ptr<IDirect3DSurface9> GetBackBufferImageHDR( Rect_t *pSrcRect, Rect_t *pDstRect, ImageFormat& format );
+	[[nodiscard]] s1::win::com::com_ptr<IDirect3DSurface9> GetBackBufferImage( Rect_t *pSrcRect, Rect_t *pDstRect, ImageFormat& format );
+	[[nodiscard]] s1::win::com::com_ptr<IDirect3DSurface9> GetBackBufferImageHDR( Rect_t *pSrcRect, Rect_t *pDstRect, ImageFormat& format );
 
 	// Copy bits from a host-memory surface
 	void CopyBitsFromHostSurface( IDirect3DSurface* pSurfaceBits, 
@@ -1552,7 +1552,9 @@ private:
 	s1::win::com::com_ptr<IDirect3DSurface9> m_pBackBufferSurface;
 	s1::win::com::com_ptr<IDirect3DSurface9> m_pZBufferSurface;
 
-	// Optimization for screenshots
+	// Optimization for screenshots.  dimhotepus: D3DPOOL_DEFAULT render target of
+	// the FP16 / FP32 back buffer's format, released with the internal render
+	// targets (device reset / shutdown).
 	s1::win::com::com_ptr<IDirect3DSurface9> m_pSmallBackBufferFP16TempSurface;
 
 	ShaderAPITextureHandle_t m_hFullScreenTexture;
@@ -2031,8 +2033,9 @@ void CShaderAPIDx8::AcquireInternalRenderTargets()
 		{
 			// dimhotepus: Never keep a half-built MSAA pair. Fall back to the non-MSAA swap chain:
 			// ResolveBackBuffer() becomes a no-op and IsAAEnabled() reports false.
-			m_pBackBufferSurface.Release();
-			m_pZBufferSurface.Release();
+			// Null-safe: _com_ptr_t::Release throws on a null pointer (the failed one).
+			s1::win::com::SafeRelease( m_pBackBufferSurface );
+			s1::win::com::SafeRelease( m_pZBufferSurface );
 
 			m_ResolveMultiSampleType = D3DMULTISAMPLE_NONE;
 			m_ResolveMultiSampleQuality = 0;
@@ -2160,6 +2163,14 @@ void CShaderAPIDx8::ReleaseInternalRenderTargets( )
 		m_pZBufferSurface.Release();
 #endif
 	}
+
+	// dimhotepus: D3DPOOL_DEFAULT render target made by GetBackBufferImageHDR
+	// (HDR ReadPixels).  It was never released: after a GPU reset ResetEx failed
+	// while it existed, and after a device re-create it belonged to the old device.
+	// Null-safe: _com_ptr_t::Release throws on a null pointer (when no HDR
+	// ReadPixels made it).
+	s1::win::com::SafeRelease( m_pSmallBackBufferFP16TempSurface );
+
 	GLMPRINTF(( "<-A- CShaderAPIDx8::ReleaseInternalRenderTargets... complete"));
 }
 
@@ -3480,10 +3491,7 @@ void CShaderAPIDx8::ResetRenderState( bool bFullReset )
 	m_pRenderMesh = 0;
 
 	// Reset cached vertex decl
-	if ( m_DynamicState.m_pVertexDecl )
-	{
-		m_DynamicState.m_pVertexDecl.Release();
-	}
+	s1::win::com::SafeRelease( m_DynamicState.m_pVertexDecl );
 	
 	AcquireInternalRenderTargets();
 	SetRenderTarget();
@@ -3809,10 +3817,7 @@ void CShaderAPIDx8::ForceHardwareSync_WithManagedTexture()
 			Dx9Device()->SetTexture( kSampler, nullptr );
 			SamplerState( kSampler ).m_BoundTexture = INVALID_SHADERAPI_TEXTURE_HANDLE;
 			// - SetFVF replaced the vertex declaration, the next SetVertexDecl sets it again,
-			if ( m_DynamicState.m_pVertexDecl )
-			{
-				m_DynamicState.m_pVertexDecl.Release();
-			}
+			s1::win::com::SafeRelease( m_DynamicState.m_pVertexDecl );
 			// - DrawIndexedPrimitiveUP unbinds stream 0 and the indices, make the
 			//   mesh code bind them again (also done at every frame start).
 			MeshMgr()->DiscardVertexBuffers();
@@ -11153,14 +11158,45 @@ s1::win::com::com_ptr<IDirect3DSurface> CShaderAPIDx8::GetBackBufferImageHDR( Re
 	if ( ( pDstRect->x + pDstRect->width <= SMALL_BACK_BUFFER_SURFACE_WIDTH ) && 
 		 ( pDstRect->y + pDstRect->height <= SMALL_BACK_BUFFER_SURFACE_HEIGHT ) )
 	{
-		if (!m_pSmallBackBufferFP16TempSurface)
+		// dimhotepus: Re-create it for another format.  It kept the first render
+		// target's (FP16 or FP32): GetRenderTargetData to a surface of the new
+		// format failed.
+		if ( m_pSmallBackBufferFP16TempSurface )
+		{
+			D3DSURFACE_DESC tempDesc;
+			if ( SUCCEEDED( m_pSmallBackBufferFP16TempSurface->GetDesc( &tempDesc ) ) && tempDesc.Format == desc.Format )
+			{
+				pTmpSurface = m_pSmallBackBufferFP16TempSurface;
+			}
+			else
+			{
+				s1::win::com::SafeRelease( m_pSmallBackBufferFP16TempSurface );
+			}
+		}
+
+		if ( !pTmpSurface )
 		{
 			hr = Dx9Device()->CreateRenderTarget( 
 				SMALL_BACK_BUFFER_SURFACE_WIDTH, SMALL_BACK_BUFFER_SURFACE_HEIGHT, 
 				desc.Format, D3DMULTISAMPLE_NONE, 0, TRUE, &m_pSmallBackBufferFP16TempSurface,
-				NULL );
+				nullptr );
+			// dimhotepus: Was ignored (StretchRect to nullptr failed silently).
+			if ( SUCCEEDED( hr ) )
+			{
+				pTmpSurface = m_pSmallBackBufferFP16TempSurface;
+			}
+			else
+			{
+				static std::atomic_bool s_bWarned{ false };
+				if ( !s_bWarned.exchange( true ) )
+				{
+					Warning( "%s: IDirect3DDevice9Ex::CreateRenderTarget(width = %d, height = %d, format = %d) failed w/e %s.\n",
+						__FUNCTION__, static_cast<int>( SMALL_BACK_BUFFER_SURFACE_WIDTH ), static_cast<int>( SMALL_BACK_BUFFER_SURFACE_HEIGHT ),
+						static_cast<int>( desc.Format ), s1::win::com::com_error_category().message( hr ).c_str() );
+				}
+				return {};
+			}
 		}
-		pTmpSurface = m_pSmallBackBufferFP16TempSurface;
 
 		desc.Width = SMALL_BACK_BUFFER_SURFACE_WIDTH;
 		desc.Height = SMALL_BACK_BUFFER_SURFACE_HEIGHT;
@@ -11371,6 +11407,10 @@ void CShaderAPIDx8::ReadPixels( Rect_t *pSrcRect, Rect_t *pDstRect, unsigned cha
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::ReadPixels( int x, int y, int width, int height, unsigned char *pData, ImageFormat dstFormat )
 {
+	// dimhotepus: As the other overload (compiled out unless USE_SHADER_DISALLOW;
+	// the queued context stops the render thread before calling ReadPixels).
+	LOCK_SHADERAPI();
+
 	Rect_t rect;
 	rect.x = x;
 	rect.y = y;
