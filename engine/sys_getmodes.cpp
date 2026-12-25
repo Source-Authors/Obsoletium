@@ -2062,7 +2062,9 @@ void CVideoMode_MaterialSystem::UpdateModeList()
 
         if ( info.m_Width < BASE_WIDTH || info.m_Height < BASE_HEIGHT )
         {
-            if ( !bAllowSmallModes )
+            // dimhotepus: 0 x 0 is a mode the shader API failed to get (the
+            // list changed since GetModeCount), not a small mode.
+            if ( !bAllowSmallModes || info.m_Width <= 0 || info.m_Height <= 0 )
                 continue;
         }
 

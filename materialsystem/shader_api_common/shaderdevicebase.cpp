@@ -813,17 +813,11 @@ int CShaderDeviceMgrBase::GetClosestActualDXLevel( int nDxLevel ) const
 	if ( nDxLevel <= 110)
 		return 110;
 	
-	if ( nDxLevel <= 111 )
+	if ( nDxLevel <= 111)
 		return 111;
 
-	if ( nDxLevel <= 112 )
-		return 112;
-
-	if ( nDxLevel <= 113 )
-		return 113;
-
 	// dimhotepus: DirectX 11.4 shader API (shaderapidx11).
-	if ( nDxLevel <= 114 )
+	if ( nDxLevel <= 114)
 		return 114;
 
 	return 120;
@@ -1238,7 +1232,7 @@ void SpewModeChangeStep( const char *api, const char *step, void *hwnd,
 	DEVMODEW current = {}, registry = {};
 	current.dmSize = registry.dmSize = sizeof( DEVMODEW );
 
-	const HMONITOR hMonitor = hWnd ? ::MonitorFromWindow( hWnd, MONITOR_DEFAULTTOPRIMARY ) : nullptr;
+	const HMONITOR hMonitor = ::MonitorFromWindow( hWnd, MONITOR_DEFAULTTOPRIMARY );
 	if ( hMonitor && ::GetMonitorInfoW( hMonitor, &monitor ) )
 	{
 		::EnumDisplaySettingsW( monitor.szDevice, ENUM_CURRENT_SETTINGS, &current );
@@ -1262,4 +1256,51 @@ void SpewModeChangeStep( const char *api, const char *step, void *hwnd,
 	Msg( "[modechange] %s %s: exclusive %d, back buffer %ux%u.\n", api, step,
 		 bExclusiveFullscreen ? 1 : 0, nBackBufferWidth, nBackBufferHeight );
 #endif
+}
+
+bool GetMonitorCurrentDisplayMode( [[maybe_unused]] void *hMonitor,
+								   [[maybe_unused]] ImageFormat format,
+								   ShaderDisplayMode_t *pInfo,
+								   [[maybe_unused]] bool *pbOfGivenMonitor )
+{
+	Assert( pInfo && pInfo->m_nVersion == SHADER_DISPLAY_MODE_VERSION );
+
+#if defined( _WIN32 ) && !defined( DX_TO_GL_ABSTRACTION )
+	// The given monitor first, then the primary one (contains the origin).
+	const HMONITOR hGiven = static_cast<HMONITOR>( hMonitor );
+	const HMONITOR hPrimary = ::MonitorFromPoint( POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY );
+	const HMONITOR hMonitors[] = { hGiven, hGiven != hPrimary ? hPrimary : nullptr };
+
+	for ( const HMONITOR hTry : hMonitors )
+	{
+		MONITORINFOEXW monitor = {};
+		monitor.cbSize = sizeof( monitor );
+		DEVMODEW mode = {};
+		mode.dmSize = sizeof( mode );
+
+		// Current, not registry, settings: in exclusive fullscreen the game's
+		// mode, as IDirect3D9Ex::GetAdapterDisplayModeEx reports.
+		if ( hTry && ::GetMonitorInfoW( hTry, &monitor ) &&
+			 ::EnumDisplaySettingsW( monitor.szDevice, ENUM_CURRENT_SETTINGS, &mode ) &&
+			 mode.dmPelsWidth && mode.dmPelsHeight )
+		{
+			pInfo->m_nWidth = static_cast<int>( mode.dmPelsWidth );
+			pInfo->m_nHeight = static_cast<int>( mode.dmPelsHeight );
+			pInfo->m_Format = format;
+
+			// 0 and 1 mean the hardware default rate.
+			const bool bKnownRate = mode.dmDisplayFrequency > 1;
+			pInfo->m_nRefreshRateNumerator = bKnownRate ? static_cast<int>( mode.dmDisplayFrequency ) : 0;
+			pInfo->m_nRefreshRateDenominator = bKnownRate ? 1 : 0;
+
+			if ( pbOfGivenMonitor )
+			{
+				*pbOfGivenMonitor = hTry == hGiven;
+			}
+			return true;
+		}
+	}
+#endif
+
+	return false;
 }

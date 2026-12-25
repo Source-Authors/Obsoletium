@@ -1573,7 +1573,10 @@ void CMaterialSystem::GenerateConfigFromConfigKeyValues( MaterialSystem_Config_t
 	{
 		g_pShaderDeviceMgr->GetModeInfo( &displayMode, 0, i );
 
-		if ( nCurrentScreenAspect == GetScreenAspectMode( displayMode.m_nWidth, displayMode.m_nHeight ) )
+		// dimhotepus: 0 x 0 is a mode the shader API failed to get (the list
+		// changed since GetModeCount): its aspect divides 0 by 0.
+		if ( displayMode.m_nWidth > 0 && displayMode.m_nHeight > 0 &&
+			 nCurrentScreenAspect == GetScreenAspectMode( displayMode.m_nWidth, displayMode.m_nHeight ) )
 		{
 			int nNumPixels = displayMode.m_nWidth * displayMode.m_nHeight;
 

@@ -230,7 +230,7 @@ private:
 
 
 //-----------------------------------------------------------------------------
-// dimhotepus: Video mode changes, the same for every shader API:
+// Video mode changes, the same for every shader API:
 //
 // One owner per part:
 //   * Display mode: the shader API only (exclusive fullscreen through D3D9Ex
@@ -259,5 +259,17 @@ bool IsModeChangeSpewEnabled();
 void SpewModeChangeStep( const char *api, const char *step, void *hwnd,
 						 bool bExclusiveFullscreen, unsigned nBackBufferWidth,
 						 unsigned nBackBufferHeight );
+
+// dimhotepus: Current display mode of the |hMonitor| (HMONITOR) from Windows
+// display settings, the primary monitor's when |hMonitor| is null or gone.
+// Size and integer refresh rate (0 / 0 when Windows reports the default rate),
+// |format| as the mode format.  For when the D3D / DXGI query fails (adapter
+// or output gone: unplug, dock, display change in progress).  False and
+// |pInfo| untouched when Windows has no mode either.  On success
+// |pbOfGivenMonitor|, when not null, tells whether the mode is |hMonitor|'s
+// (false: the primary monitor's in its place).
+[[nodiscard]] bool GetMonitorCurrentDisplayMode( void *hMonitor, ImageFormat format,
+												 ShaderDisplayMode_t *pInfo,
+												 bool *pbOfGivenMonitor = nullptr );
 
 #endif // SHADERDEVICEBASE_H

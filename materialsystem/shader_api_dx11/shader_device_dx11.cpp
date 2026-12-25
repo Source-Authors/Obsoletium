@@ -21,7 +21,10 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
-#include <system_error>
+#include <atomic>
+#include <cmath>
+#include <limits>
+#include <type_traits>
 #include <dxgi1_6.h>
 
 #ifndef NDEBUG
@@ -226,18 +229,6 @@ constexpr float kDefaultPeakNits{1000.0f};
       AssertMsg(false, "Unknown D3D feature level 0x%x.", feature_level);
       return "Unknown";
   }
-}
-
-// dimhotepus: A window of another process is in front (or none is): what
-// WM_ACTIVATEAPP reports.  Our own windows (assert dialogs, message boxes)
-// don't count.
-[[nodiscard]] bool IsOtherProcessInForeground() {
-  const HWND foreground{::GetForegroundWindow()};
-  DWORD process_id{0};
-  if (foreground) {
-    ::GetWindowThreadProcessId(foreground, &process_id);
-  }
-  return process_id != ::GetCurrentProcessId();
 }
 
 s1::shaderapidx11::CShaderDeviceMgrDx11 g_ShaderDeviceMgrDx11;
@@ -693,8 +684,9 @@ s1::win::com::com_ptr<IDXGIOutput6> CShaderDeviceMgrDx11::GetAdapterOutput(
   s1::win::com::com_ptr<IDXGIOutput> output;
   s1::win::com::com_ptr<IDXGIOutput6> first_output;
 
-  for (UINT i{0}; adapter->EnumOutputs(i, &output) != DXGI_ERROR_NOT_FOUND;
-       ++i) {
+  // dimhotepus: Stop on any failure, not only NOT_FOUND: other errors (e.g.
+  // NOT_CURRENTLY_AVAILABLE in session 0) left |output| null and looped on.
+  for (UINT i{0}; SUCCEEDED(adapter->EnumOutputs(i, &output)); ++i) {
     HRESULT hr{output->GetDesc(&desc)};
     if (FAILED(hr)) continue;
 
@@ -719,8 +711,22 @@ void CShaderDeviceMgrDx11::CacheModes(unsigned adapter_no) const {
   s1::win::com::com_ptr<IDXGIOutput6> output{GetAdapterOutput(adapter_no)};
   if (!output) return;
 
+  const HRESULT hr{ListDisplayModes(output.GetInterfacePtr(), m_cached_modes)};
+  if (SUCCEEDED(hr)) {
+    m_cached_modes_adapter = adapter_no;
+    return;
+  }
+
+  Warning("Unable to list display modes of adapter %u w/e %s.\n", adapter_no,
+          win::com::com_error_category().message(hr).c_str());
+}
+
+HRESULT CShaderDeviceMgrDx11::ListDisplayModes(
+    IDXGIOutput6 *output, std::vector<DXGI_MODE_DESC1> &modes) {
   constexpr DXGI_FORMAT format = kDxgiAdapterResourceFormat;
   constexpr UINT flags = kDxgiAdapterEnumFlags;
+
+  modes.clear();
 
   // The list can change between the calls (display configuration change):
   // retry while DXGI says the buffer is too small.
@@ -728,24 +734,16 @@ void CShaderDeviceMgrDx11::CacheModes(unsigned adapter_no) const {
   for (int attempt{0}; attempt < 3 && hr == DXGI_ERROR_MORE_DATA; ++attempt) {
     UINT modes_count{0};
     hr = output->GetDisplayModeList1(format, flags, &modes_count, nullptr);
-    if (FAILED(hr)) break;
-
-    m_cached_modes.resize(modes_count);
-    if (!modes_count) break;
-
-    hr = output->GetDisplayModeList1(format, flags, &modes_count,
-                                     m_cached_modes.data());
-    if (SUCCEEDED(hr)) m_cached_modes.resize(modes_count);
+    if (SUCCEEDED(hr) && modes_count) {
+      modes.resize(modes_count);
+      hr = output->GetDisplayModeList1(format, flags, &modes_count,
+                                       modes.data());
+    }
+    if (SUCCEEDED(hr)) modes.resize(modes_count);
   }
 
-  if (FAILED(hr)) {
-    Warning("Unable to list display modes of adapter %u w/e %s.\n", adapter_no,
-            win::com::com_error_category().message(hr).c_str());
-    m_cached_modes.clear();
-    return;
-  }
-
-  m_cached_modes_adapter = adapter_no;
+  if (FAILED(hr)) modes.clear();
+  return hr;
 }
 
 // Returns the number of modes.  Lists them anew: the output follows the game
@@ -782,60 +780,113 @@ void CShaderDeviceMgrDx11::GetModeInfo(ShaderDisplayMode_t *info,
   info->m_nRefreshRateDenominator = mode.RefreshRate.Denominator;
 }
 
-// Returns the current mode for an adapter.
+// dimhotepus: Rate of the |output| mode matching |info| (size and integer
+// rate from Windows display settings), when one does: the exact rational rate
+// and format.  Windows truncates rates (59.94 Hz is 59), so the closest rate
+// within 1 Hz.  Rotated outputs can list modes unrotated.
+void CShaderDeviceMgrDx11::MatchCurrentModeRate(IDXGIOutput6 *output,
+                                                DXGI_MODE_ROTATION rotation,
+                                                ShaderDisplayMode_t *info) {
+  // Rate parts ShaderDisplayMode_t can hold.
+  using Rate = decltype(ShaderDisplayMode_t::m_nRefreshRateNumerator);
+  static_assert(
+      std::is_same_v<Rate, decltype(ShaderDisplayMode_t::m_nRefreshRateDenominator)>,
+      "Refresh rate numerator and denominator have the same type.");
+  static_assert(std::is_signed_v<Rate> && sizeof(Rate) <= sizeof(UINT),
+                "Rate maximum converts to UINT without loss.");
+  constexpr auto kMaxRatePart{static_cast<UINT>(std::numeric_limits<Rate>::max())};
+  // Windows truncates rates (59.94 Hz is 59).
+  constexpr double kMaxRateDistance{1.0};
+
+  std::vector<DXGI_MODE_DESC1> modes;
+  if (SUCCEEDED(ListDisplayModes(output, modes))) {
+    const bool rotated{rotation == DXGI_MODE_ROTATION_ROTATE90 ||
+                       rotation == DXGI_MODE_ROTATION_ROTATE270};
+    const auto width = static_cast<UINT>(info->m_nWidth);
+    const auto height = static_cast<UINT>(info->m_nHeight);
+    const auto windows_rate = static_cast<double>(info->m_nRefreshRateNumerator);
+
+    const DXGI_MODE_DESC1 *best{nullptr};
+    double best_distance{kMaxRateDistance};
+
+    for (const DXGI_MODE_DESC1 &mode : modes) {
+      const DXGI_RATIONAL &rate{mode.RefreshRate};
+      // Same size and a rate ShaderDisplayMode_t can hold.
+      if (((mode.Width == width && mode.Height == height) ||
+           (rotated && mode.Width == height && mode.Height == width)) &&
+          rate.Denominator != 0 && rate.Numerator <= kMaxRatePart &&
+          rate.Denominator <= kMaxRatePart) {
+        const double distance{std::abs(
+            static_cast<double>(rate.Numerator) / rate.Denominator -
+            windows_rate)};
+        if (distance < best_distance) {
+          best_distance = distance;
+          best = &mode;
+        }
+      }
+    }
+
+    if (best) {
+      info->m_Format = ImageLoader::DxgiFormatToImageFormat(best->Format);
+      info->m_nRefreshRateNumerator =
+          static_cast<Rate>(best->RefreshRate.Numerator);
+      info->m_nRefreshRateDenominator =
+          static_cast<Rate>(best->RefreshRate.Denominator);
+    }
+  }
+}
+
+// Returns the current mode for an adapter: of its output the game window is
+// on (see GetAdapterOutput).
 void CShaderDeviceMgrDx11::GetCurrentModeInfo(ShaderDisplayMode_t *info,
                                               unsigned adapter_no) const {
-  // Default error state
+  Assert(info->m_nVersion == SHADER_DISPLAY_MODE_VERSION);
+
+  // Default error state, in the adapter format.
+  const ImageFormat adapter_format{
+      ImageLoader::DxgiFormatToImageFormat(kDxgiAdapterResourceFormat)};
   info->m_nWidth = info->m_nHeight = 0;
-  info->m_Format = IMAGE_FORMAT_UNKNOWN;
+  info->m_Format = adapter_format;
   info->m_nRefreshRateNumerator = info->m_nRefreshRateDenominator = 0;
 
-  Assert(info->m_nVersion == SHADER_DISPLAY_MODE_VERSION);
   LOCK_SHADERAPI();
 
   Assert(m_dxgi_factory && (adapter_no < GetAdapterCount()));
 
+  // dimhotepus: The current mode, as the D3D9 API reports.  Was the highest
+  // rate listed at the output desktop size (rates compared by numerator only,
+  // 59940/1000 beat 144/1), 0 x 0 when no listed mode had that size (desktop
+  // coordinates are DPI scaled for DPI unaware processes), and failures only
+  // asserted (uninitialized output desc, mode count of a failed list call).
+  // DXGI has no current mode query: size and integer rate from Windows display
+  // settings of the output's monitor, the primary one without an output
+  // (adapter without outputs, output gone), exact rate from the DXGI list.
   s1::win::com::com_ptr<IDXGIOutput6> output{GetAdapterOutput(adapter_no)};
-  if (!output) return;
+  DXGI_OUTPUT_DESC1 output_desc{};
+  const bool has_output_desc{output && SUCCEEDED(output->GetDesc1(&output_desc))};
 
-  DXGI_OUTPUT_DESC1 output_desc;
-  HRESULT hr{output->GetDesc1(&output_desc)};
-  Assert(!FAILED(hr));
+  // Warn once per run of failures, again after a success.
+  static std::atomic_bool warned{false};
 
-  const auto output_width =
-      static_cast<unsigned>(output_desc.DesktopCoordinates.right -
-                            output_desc.DesktopCoordinates.left);
-  const auto output_height =
-      static_cast<unsigned>(output_desc.DesktopCoordinates.bottom -
-                            output_desc.DesktopCoordinates.top);
+  bool of_output_monitor{false};
+  if (GetMonitorCurrentDisplayMode(
+          has_output_desc ? output_desc.Monitor : nullptr, adapter_format,
+          info, &of_output_monitor)) {
+    warned.store(false, std::memory_order_relaxed);
 
-  constexpr DXGI_FORMAT format = kDxgiAdapterResourceFormat;
-  constexpr UINT flags = kDxgiAdapterEnumFlags;
-  UINT modesCount = 0;
-
-  // get the number of available display mode for the given format and
-  // scanline order
-  hr = output->GetDisplayModeList(format, flags, &modesCount, 0);
-  Assert(!FAILED(hr));
-
-  auto *mode_descs = stackallocT(DXGI_MODE_DESC, modesCount);
-  hr = output->GetDisplayModeList(format, flags, &modesCount, mode_descs);
-  Assert(!FAILED(hr));
-
-  info->m_nRefreshRateNumerator = 0;
-
-  for (unsigned nMode{0}; nMode < modesCount; ++nMode) {
-    const auto &mode_desc = mode_descs[nMode];
-
-    if (mode_desc.Width == output_width && mode_desc.Height == output_height &&
-        mode_desc.RefreshRate.Numerator >=
-            static_cast<uint>(info->m_nRefreshRateNumerator)) {
-      info->m_nWidth = mode_desc.Width;
-      info->m_nHeight = mode_desc.Height;
-      info->m_Format = ImageLoader::DxgiFormatToImageFormat(mode_desc.Format);
-      info->m_nRefreshRateNumerator = mode_desc.RefreshRate.Numerator;
-      info->m_nRefreshRateDenominator = mode_desc.RefreshRate.Denominator;
+    // Match only the output's own monitor mode: the primary monitor's (the
+    // output's monitor went away since GetDesc1) is not in the output's list.
+    // Default rate (0 / 0): nothing to match.
+    if (of_output_monitor && info->m_nRefreshRateDenominator != 0) {
+      MatchCurrentModeRate(output.GetInterfacePtr(), output_desc.Rotation,
+                           info);
     }
+    return;
+  }
+
+  if (!warned.exchange(true, std::memory_order_relaxed)) {
+    Warning("Unable to get current display mode of adapter %u. No display mode.\n",
+            adapter_no);
   }
 }
 
@@ -2583,8 +2634,8 @@ win::com::com_ptr<IDXGIOutput6> CShaderDeviceDx11::FindWindowOutput() const {
   LONG best_area{-1};
 
   win::com::com_ptr<IDXGIOutput> output;
-  for (UINT i{0}; adapter->EnumOutputs(i, &output) != DXGI_ERROR_NOT_FOUND;
-       ++i) {
+  // dimhotepus: Stop on any failure, see GetAdapterOutput.
+  for (UINT i{0}; SUCCEEDED(adapter->EnumOutputs(i, &output)); ++i) {
     DXGI_OUTPUT_DESC desc;
     if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
 
@@ -2922,31 +2973,24 @@ void CShaderDeviceDx11::BeginFrame() {
                                   m_swap_chain_format);
           }
 
-          // dimhotepus: Hide the window when another app took the focus, as
-          // the D3D9 runtime does.  DXGI leaves it on the desktop at the
-          // exclusive mode's size, showing the last frame, until the engine
-          // minimizes it in CGame::AppActivate.  That runs from the main loop,
-          // so after an Alt+Tab during a map load only when the load ends.
-          // Not for our own windows in front (an assert dialog owned by this
-          // one would be hidden with it), nor when still in front (device
-          // removal), nor for a hidden window (minimizing shows it).  Async:
-          // never waits for the window's thread (this is the render thread in
-          // queued mode).
+          // dimhotepus: Hide the window on focus loss, as the D3D9 runtime
+          // does.  DXGI leaves it on the desktop at the exclusive mode's size,
+          // showing the last frame, until the engine minimizes it in
+          // CGame::AppActivate.  That runs from the main loop, so after an
+          // Alt+Tab during a map load only when the load ends.  Not when still
+          // foreground (device removal).  Async: never waits for the window's
+          // thread (this is the render thread in queued mode).
           const HWND window{
               ::GetAncestor(static_cast<HWND>(m_hWnd), GA_ROOT)};
-          if (window && ::IsWindowVisible(window) && !::IsIconic(window) &&
-              IsOtherProcessInForeground()) {
+          if (window && window != ::GetForegroundWindow() &&
+              !::IsIconic(window)) {
             if (::ShowWindowAsync(window, SW_MINIMIZE)) {
-              SpewModeChange("minimizing the window (other app in front)");
+              SpewModeChange("window minimized (not foreground)");
             } else {
-              const DWORD error{::GetLastError()};
-              static_assert(sizeof(error) <= sizeof(int),
-                            "Win32 error codes fit std::error_code values.");
+              const HRESULT error{HRESULT_FROM_WIN32(::GetLastError())};
               Warning("Unable to minimize the window after leaving exclusive "
                       "fullscreen w/e %s.\n",
-                      std::system_category()
-                          .message(static_cast<int>(error))
-                          .c_str());
+                      win::com::com_error_category().message(error).c_str());
             }
           }
         }

@@ -94,6 +94,15 @@ class CShaderDeviceMgrDx11 final : public CShaderDeviceMgrBase {
   // open (the list follows the window's monitor).  Without the cache every
   // GetModeInfo enumerated outputs and the whole mode list again.
   void CacheModes(unsigned adapter_no) const;
+  // dimhotepus: Display modes of |output| in the adapter format into |modes|
+  // (empty on failure), shared by CacheModes and GetCurrentModeInfo.
+  [[nodiscard]] static HRESULT ListDisplayModes(
+      IDXGIOutput6 *output, std::vector<DXGI_MODE_DESC1> &modes);
+  // dimhotepus: Exact rate and format of the |info| current mode (from Windows
+  // display settings) from the |output| mode list, see GetCurrentModeInfo.
+  static void MatchCurrentModeRate(IDXGIOutput6 *output,
+                                   DXGI_MODE_ROTATION rotation,
+                                   ShaderDisplayMode_t *info);
   mutable std::vector<DXGI_MODE_DESC1> m_cached_modes;
   mutable unsigned m_cached_modes_adapter{UINT_MAX};
 

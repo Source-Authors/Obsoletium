@@ -8,6 +8,7 @@
 #define DISABLE_PROTECTED_THINGS
 #include "locald3dtypes.h"
 #include <comdef.h>
+#include <atomic>
 
 #include "shaderdevicedx8.h"
 #include "shaderapi/ishaderutil.h"
@@ -1234,7 +1235,8 @@ void CShaderDeviceMgrDx8::GetModeInfo( ShaderDisplayMode_t* pInfo, unsigned nAda
 
 	LOCK_SHADERAPI();
 	Assert( m_pD3D && nAdapter < GetAdapterCount() );
-	Assert( nMode < GetModeCount( nAdapter ) );
+	// dimhotepus: No Assert( nMode < GetModeCount( nAdapter ) ): the list can
+	// change between GetModeCount and this call (display change), handled below.
 
 	D3DDISPLAYMODEEX mode = {};
 	mode.Size = sizeof(mode);
@@ -1244,21 +1246,38 @@ void CShaderDeviceMgrDx8::GetModeInfo( ShaderDisplayMode_t* pInfo, unsigned nAda
 	filter.Format = m_AdapterImageFormat;
 	filter.ScanLineOrdering = m_AdapterEnumScanlineOrdering;
 
+	// dimhotepus: Warn once per run of failures (a stale list fails for every
+	// index past its new end), again after a success.
+	static std::atomic_bool s_bWarned{ false };
+
 	const HRESULT hr = D3D()->EnumAdapterModesEx( nAdapter, &filter, nMode, &mode );
-	if ( FAILED(hr) )
+	if ( SUCCEEDED(hr) )
 	{
-		Error( "IDirect3D9Ex::EnumAdapterModesEx(adapter = %u, format = 0x%x, mode = %u) failed w/e %s.\n",
+		s_bWarned.store( false, std::memory_order_relaxed );
+
+		pInfo->m_nWidth      = mode.Width;
+		pInfo->m_nHeight     = mode.Height;
+		pInfo->m_Format      = ImageLoader::D3DFormatToImageFormat( mode.Format );
+		pInfo->m_nRefreshRateNumerator = mode.RefreshRate;
+		pInfo->m_nRefreshRateDenominator = 1;
+		return;
+	}
+
+	// dimhotepus: Not Error() (quit): a stale mode index or a gone adapter
+	// (unplug, dock) after a display change.  0 x 0 like the D3D11 API, callers
+	// skip it.
+	if ( !s_bWarned.exchange( true, std::memory_order_relaxed ) )
+	{
+		Warning( "IDirect3D9Ex::EnumAdapterModesEx(adapter = %u, format = 0x%x, mode = %u) failed w/e %s. Skip mode.\n",
 			nAdapter,
 			m_AdapterImageFormat,
 			nMode,
 			s1::win::com::com_error_category().message(hr).c_str() );
 	}
 
-	pInfo->m_nWidth      = mode.Width;
-	pInfo->m_nHeight     = mode.Height;
-	pInfo->m_Format      = ImageLoader::D3DFormatToImageFormat( mode.Format );
-	pInfo->m_nRefreshRateNumerator = mode.RefreshRate;
-	pInfo->m_nRefreshRateDenominator = 1;
+	pInfo->m_nWidth = pInfo->m_nHeight = 0;
+	pInfo->m_Format = IMAGE_FORMAT_UNKNOWN;
+	pInfo->m_nRefreshRateNumerator = pInfo->m_nRefreshRateDenominator = 0;
 }
 
 
@@ -1275,20 +1294,45 @@ void CShaderDeviceMgrDx8::GetCurrentModeInfo( ShaderDisplayMode_t* pInfo, unsign
 	D3DDISPLAYMODEEX mode = {};
 	mode.Size = sizeof(mode);
 
+	// dimhotepus: Warn once per run of failures, again after a success.
+	static std::atomic_bool s_bWarned{ false };
+
 	D3DDISPLAYROTATION rotation;
-	HRESULT hr = D3D()->GetAdapterDisplayModeEx(nAdapter, &mode, &rotation);
-	if ( FAILED(hr) )
+	const HRESULT hr = D3D()->GetAdapterDisplayModeEx(nAdapter, &mode, &rotation);
+	if ( SUCCEEDED(hr) )
 	{
-		Error( "IDirect3D9Ex::GetAdapterDisplayModeEx(adapter = %u) failed w/e %s.\n",
-			nAdapter,
-			s1::win::com::com_error_category().message(hr).c_str() );
+		s_bWarned.store( false, std::memory_order_relaxed );
+
+		pInfo->m_nWidth = mode.Width;
+		pInfo->m_nHeight = mode.Height;
+		pInfo->m_Format = ImageLoader::D3DFormatToImageFormat( mode.Format );
+		pInfo->m_nRefreshRateNumerator = mode.RefreshRate;
+		pInfo->m_nRefreshRateDenominator = 1;
+		return;
 	}
 
-	pInfo->m_nWidth = mode.Width;
-	pInfo->m_nHeight = mode.Height;
-	pInfo->m_Format = ImageLoader::D3DFormatToImageFormat( mode.Format );
-	pInfo->m_nRefreshRateNumerator = mode.RefreshRate;
-	pInfo->m_nRefreshRateDenominator = 1;
+	// dimhotepus: Not Error() (quit): fails for an adapter whose monitor went
+	// away (unplug, dock, display change in progress).  The engine clamps the
+	// game resolution to this mode, so use Windows' current mode of the
+	// adapter's monitor (the primary one when it has none), in the adapter
+	// format.  0 x 0 in the adapter format when Windows has no mode either:
+	// device code keeps its size then.
+	const ImageFormat adapterFormat = ImageLoader::D3DFormatToImageFormat( m_AdapterImageFormat );
+	const bool bFallback = GetMonitorCurrentDisplayMode( D3D()->GetAdapterMonitor( nAdapter ), adapterFormat, pInfo );
+	if ( !s_bWarned.exchange( true, std::memory_order_relaxed ) )
+	{
+		Warning( "IDirect3D9Ex::GetAdapterDisplayModeEx(adapter = %u) failed w/e %s. %s.\n",
+			nAdapter,
+			s1::win::com::com_error_category().message(hr).c_str(),
+			bFallback ? "Use Windows display settings" : "No display mode" );
+	}
+
+	if ( !bFallback )
+	{
+		pInfo->m_nWidth = pInfo->m_nHeight = 0;
+		pInfo->m_Format = adapterFormat;
+		pInfo->m_nRefreshRateNumerator = pInfo->m_nRefreshRateDenominator = 0;
+	}
 }
 
 
@@ -3056,9 +3100,14 @@ void CShaderDeviceDx8::HandlePresentModeChange()
 	g_pShaderDeviceMgr->GetCurrentModeInfo( &mode, m_nAdapter );
 
 	m_PresentParameters.BackBufferFormat = ImageLoader::ImageFormatToD3DFormat( mode.m_Format );
-	// Cap max to display dimensions in windowed or full screen modes.
-	m_PresentParameters.BackBufferWidth = min( m_PresentParameters.BackBufferWidth, static_cast<unsigned>(mode.m_nWidth) );
-	m_PresentParameters.BackBufferHeight = min( m_PresentParameters.BackBufferHeight, static_cast<unsigned>(mode.m_nHeight) );
+	// dimhotepus: Skip the cap without a mode (display queries failed): 0 x 0
+	// back buffer.
+	if ( mode.m_nWidth > 0 && mode.m_nHeight > 0 )
+	{
+		// Cap max to display dimensions in windowed or full screen modes.
+		m_PresentParameters.BackBufferWidth = min( m_PresentParameters.BackBufferWidth, static_cast<unsigned>(mode.m_nWidth) );
+		m_PresentParameters.BackBufferHeight = min( m_PresentParameters.BackBufferHeight, static_cast<unsigned>(mode.m_nHeight) );
+	}
 
 	if ( !m_PresentParameters.Windowed )
 	{
