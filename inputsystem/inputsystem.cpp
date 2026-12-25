@@ -575,13 +575,55 @@ static POINT GetWindowCursorPos( HWND window )
 	return cursorPos;
 }
 
+namespace
+{
+
+// dimhotepus: Modifier keys, with their left / right specific virtual keys.
+// A modifier could stay down here forever: Alt + Tab while a map loads queues
+// the Alt key down, the app deactivation (sent, handled first) releases all
+// keys, then the stale key down is handled and the key up went to the other
+// window.  The console key is ignored while Alt or Ctrl is down.
+struct ModifierKey_t
+{
+	ButtonCode_t m_Code;
+	int m_nVirtualKey;
+};
+
+constexpr ModifierKey_t kModifierKeys[]
+{
+	{ KEY_LALT, VK_LMENU },
+	{ KEY_RALT, VK_RMENU },
+	{ KEY_LCONTROL, VK_LCONTROL },
+	{ KEY_RCONTROL, VK_RCONTROL },
+	{ KEY_LSHIFT, VK_LSHIFT },
+	{ KEY_RSHIFT, VK_RSHIFT },
+	{ KEY_LWIN, VK_LWIN },
+	{ KEY_RWIN, VK_RWIN },
+};
+
+[[nodiscard]] constexpr bool AreModifierKeysKeyboardKeys()
+{
+	for ( const ModifierKey_t &key : kModifierKeys )
+	{
+		if ( key.m_Code < KEY_FIRST || key.m_Code > KEY_LAST )
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+static_assert( AreModifierKeysKeyboardKeys(), "Modifiers index the keyboard button state." );
+
+}  // namespace
+
 void CInputSystem::PollInputState_Windows()
 {
 	if ( m_bPumpEnabled )
 	{
 		// Poll mouse + keyboard
 		MSG msg;
-		while ( PeekMessage( &msg, NULL, 0, 0, PM_REMOVE ) )
+		while ( PeekMessage( &msg, nullptr, 0, 0, PM_REMOVE ) )
 		{
 			if ( msg.message == WM_QUIT )
 			{
@@ -591,6 +633,23 @@ void CInputSystem::PollInputState_Windows()
 
 			TranslateMessage( &msg );
 			DispatchMessage( &msg );
+		}
+	}
+
+	// dimhotepus: Release modifiers which are down here but not on the keyboard
+	// (see kModifierKeys), after the messages above.  Windows is asked only for
+	// the ones down here.  GetAsyncKeyState is the keyboard's state in the
+	// background too; it reads up only where the desktop doesn't allow it (secure
+	// desktop), when no key reaches us anyway.
+	{
+		const InputState_t &state = m_InputState[ m_bIsPolling ];
+		for ( const ModifierKey_t &key : kModifierKeys )
+		{
+			if ( state.m_ButtonState.IsBitSet( to_underlying( key.m_Code ) ) &&
+				 ( ::GetAsyncKeyState( key.m_nVirtualKey ) & 0x8000 ) == 0 )
+			{
+				PostButtonReleasedEvent( IE_ButtonReleased, m_nLastSampleTick, key.m_Code, key.m_Code );
+			}
 		}
 	}
 
