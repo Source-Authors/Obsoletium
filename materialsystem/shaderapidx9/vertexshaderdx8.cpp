@@ -65,6 +65,8 @@ typedef int SOCKET;
 
 #include "Color.h"
 
+#include <atomic>
+
 #ifdef REMOTE_DYNAMIC_SHADER_COMPILE
 
 # if defined (POSIX)
@@ -3043,6 +3045,116 @@ bool CShaderManager::LoadAndCreateShaders( ShaderLookup_t &lookup, bool bVertexS
 }
 
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Dynamic combo checks of SetVertexShader / SetPixelShader (and the
+// GL program cache).
+//-----------------------------------------------------------------------------
+
+// -1 (SetVertexShaderIndex default) and other negative indices select combo 0,
+// as vertex shaders always did (and DX11 does for both).
+[[nodiscard]] static constexpr int ClampDynamicComboIndex( int nIndex ) noexcept
+{
+	return nIndex >= 0 ? nIndex : 0;
+}
+
+[[nodiscard]] static constexpr bool IsDynamicComboIndexValid( int nIndex, int nCount ) noexcept
+{
+	return nIndex >= 0 && nIndex < nCount;
+}
+
+enum class ShaderComboStatus
+{
+	Valid,
+	FailedLoad,			// The shader (file or static combo) failed to load.
+	IndexOutOfRange,	// Past the combos: stdshader dll and .vcs don't match.
+	Missing,			// Skipped at compile time or failed to create.
+
+	Count
+};
+
+[[nodiscard]] static constexpr ShaderComboStatus GetShaderComboStatus( DWORD nFlags, bool bHasCombos, int nIndex, int nCount ) noexcept
+{
+	if ( ( nFlags & SHADER_FAILED_LOAD ) == 0 )
+	{
+		return bHasCombos && IsDynamicComboIndexValid( nIndex, nCount )
+			? ShaderComboStatus::Valid
+			: ShaderComboStatus::IndexOutOfRange;
+	}
+
+	return ShaderComboStatus::FailedLoad;
+}
+
+#ifdef DYNAMIC_SHADER_COMPILE
+// Compiles missing combos on demand, of a failed load too (as before).
+constexpr DWORD kShaderFailedLoadMask = 0;
+#else
+constexpr DWORD kShaderFailedLoadMask = SHADER_FAILED_LOAD;
+#endif
+
+static_assert( ClampDynamicComboIndex( -1 ) == 0 && ClampDynamicComboIndex( -7 ) == 0 );
+static_assert( ClampDynamicComboIndex( 0 ) == 0 && ClampDynamicComboIndex( 5 ) == 5 );
+static_assert( IsDynamicComboIndexValid( 0, 1 ) && IsDynamicComboIndexValid( 3, 4 ) );
+static_assert( !IsDynamicComboIndexValid( -1, 4 ) && !IsDynamicComboIndexValid( 4, 4 ) && !IsDynamicComboIndexValid( 0, 0 ) );
+static_assert( GetShaderComboStatus( 0, true, 3, 4 ) == ShaderComboStatus::Valid );
+static_assert( GetShaderComboStatus( 0, true, 4, 4 ) == ShaderComboStatus::IndexOutOfRange );
+static_assert( GetShaderComboStatus( 0, false, 0, 4 ) == ShaderComboStatus::IndexOutOfRange );
+static_assert( GetShaderComboStatus( SHADER_FAILED_LOAD, true, 3, 4 ) == ShaderComboStatus::FailedLoad );
+
+// Asserts every time, warns once per shader type and problem.
+static void ReportShaderComboProblem( std::atomic_bool (&bWarned)[static_cast<size_t>( ShaderComboStatus::Count )],
+	ShaderComboStatus status, const char *pType, const char *pResult, const char *pName, int nStaticIndex, int nIndex, int nCount )
+{
+	// dimhotepus: As size_t, a value outside the enum can't index bWarned.
+	if ( status != ShaderComboStatus::Valid &&
+		static_cast<size_t>( status ) < static_cast<size_t>( ShaderComboStatus::Count ) )
+	{
+		const bool bFirstReport = !bWarned[static_cast<size_t>( status )].exchange( true );
+
+#ifndef DBGFLAG_ASSERT
+		// dimhotepus: No asserts, only the first report is shown: don't format
+		// the message again on every draw.
+		if ( !bFirstReport )
+		{
+			return;
+		}
+#endif
+
+		char message[512];
+		switch ( status )
+		{
+		case ShaderComboStatus::FailedLoad:
+			V_sprintf_safe( message, "%s shader '%s' (static combo %d) failed to load, %s.\n",
+				pType, pName, nStaticIndex, pResult );
+			break;
+
+		case ShaderComboStatus::IndexOutOfRange:
+			V_sprintf_safe( message, "%s shader '%s' (static combo %d): dynamic combo %d is out of range [0, %d) "
+				"(stdshader dll and .vcs files don't match?), %s.\n",
+				pType, pName, nStaticIndex, nIndex, nCount, pResult );
+			break;
+
+		case ShaderComboStatus::Missing:
+		case ShaderComboStatus::Valid:
+		case ShaderComboStatus::Count:
+		default:
+			V_sprintf_safe( message, "%s shader '%s' (static combo %d): dynamic combo %d was skipped at compile time "
+				"or failed to create, %s.\n",
+				pType, pName, nStaticIndex, nIndex, pResult );
+			break;
+		}
+
+		AssertMsg( false, "%s", message );
+		if ( bFirstReport )
+		{
+			Warning( "%s", message );
+		}
+	}
+	else
+	{
+		AssertMsg( false, "%s: unexpected status %d.\n", __FUNCTION__, static_cast<int>( status ) );
+	}
+}
+
 #ifdef DX_TO_GL_ABSTRACTION
 // if shaders are changed in a way that requires the client-side cache to be invalidated,
 // increment this string - such changes include combo changes (skips, adding combos)
@@ -3198,14 +3310,19 @@ bool	CShaderManager::LoadShaderCache( char *cacheName )
 			if (m_VertexShaderDict[vertexShader].m_ShaderStaticCombos.m_pHardwareShaders && m_PixelShaderDict[pixelShader].m_ShaderStaticCombos.m_pHardwareShaders)
 			{
 				// and sanity check the indices..
-				if ( (nVertexShaderDynamicIndex>=0) && (nPixelShaderDynamicIndex>=0) )
+				// dimhotepus: Upper bound too: the indices come from the cache file
+				// (maybe another build of the shaders) and read past m_pHardwareShaders.
+				const ShaderStaticCombos_t &vshCombos = m_VertexShaderDict[vertexShader].m_ShaderStaticCombos;
+				const ShaderStaticCombos_t &pshCombos = m_PixelShaderDict[pixelShader].m_ShaderStaticCombos;
+				if ( IsDynamicComboIndexValid( nVertexShaderDynamicIndex, vshCombos.m_nCount ) &&
+					IsDynamicComboIndexValid( nPixelShaderDynamicIndex, pshCombos.m_nCount ) )
 				{
-					HardwareShader_t hardwareVertexShader = m_VertexShaderDict[vertexShader].m_ShaderStaticCombos.m_pHardwareShaders[nVertexShaderDynamicIndex];
-					HardwareShader_t hardwarePixelShader = m_PixelShaderDict[pixelShader].m_ShaderStaticCombos.m_pHardwareShaders[nPixelShaderDynamicIndex];
+					const HardwareShader_t hardwareVertexShader = vshCombos.m_pHardwareShaders[nVertexShaderDynamicIndex];
+					const HardwareShader_t hardwarePixelShader = pshCombos.m_pHardwareShaders[nPixelShaderDynamicIndex];
 
 					if ( ( hardwareVertexShader != INVALID_HARDWARE_SHADER ) && ( hardwarePixelShader != INVALID_HARDWARE_SHADER ) )
 					{
-						if ( S_OK != Dx9Device()->LinkShaderPair( (IDirect3DVertexShader9 *)hardwareVertexShader, (IDirect3DPixelShader9 *)hardwarePixelShader ) )
+						if ( S_OK != Dx9Device()->LinkShaderPair( static_cast<IDirect3DVertexShader9 *>( hardwareVertexShader ), static_cast<IDirect3DPixelShader9 *>( hardwarePixelShader ) ) )
 						{
 							Warning( "Could not link OpenGL shaders: %s (%d, %d) : %s (%d, %d)\n", pVertexShaderName, nVertexShaderStaticIndex, nVertexShaderDynamicIndex, pPixelShaderName, nPixelShaderStaticIndex, nPixelShaderDynamicIndex );
 						}
@@ -3217,7 +3334,10 @@ bool	CShaderManager::LoadShaderCache( char *cacheName )
 				}
 				else
 				{
-					Warning( "nVertexShaderDynamicIndex or nPixelShaderDynamicIndex was negative\n" );
+					Warning( "Program cache %s: dynamic combo out of range: %s (%d, %d of %d) : %s (%d, %d of %d)\n",
+						cacheName,
+						pVertexShaderName, nVertexShaderStaticIndex, nVertexShaderDynamicIndex, vshCombos.m_nCount,
+						pPixelShaderName, nPixelShaderStaticIndex, nPixelShaderDynamicIndex, pshCombos.m_nCount );
 				}
 			}
 			else
@@ -3407,72 +3527,67 @@ void CShaderManager::SetVertexShader( VertexShader_t shader )
 		return;
 	}
 
-	int vshIndex = m_nVertexShaderIndex;
-	Assert( vshIndex >= 0 );
-	if( vshIndex < 0 )
-	{
-		vshIndex = 0;
-	}
+	// dimhotepus: -1 (SetVertexShaderIndex default: the shader didn't set it)
+	// selects combo 0.
+	Assert( m_nVertexShaderIndex >= 0 );
+	const int vshIndex = ClampDynamicComboIndex( m_nVertexShaderIndex );
 
 	ShaderLookup_t &vshLookup = m_VertexShaderDict[shader];
 //	Warning( "vsh: %s static: %d dynamic: %d\n", m_ShaderSymbolTable.String( vshLookup.m_Name ),
 //		vshLookup.m_nStaticIndex, m_nVertexShaderIndex );
 
+	// dimhotepus: Bind no shader unless the combo exists.  A shader which failed
+	// to load kept the previous draw's shader bound, an index past the combos
+	// (stdshader dll not matching its .vcs) read past m_pHardwareShaders and bound
+	// garbage, and a combo skipped at compile time was a fatal Error().
+	ShaderStaticCombos_t &combos = vshLookup.m_ShaderStaticCombos;
+	ShaderComboStatus status = GetShaderComboStatus( vshLookup.m_Flags & kShaderFailedLoadMask, combos.m_pHardwareShaders != nullptr, vshIndex, combos.m_nCount );
+	HardwareShader_t dxshader = INVALID_HARDWARE_SHADER;
+
+	if ( status == ShaderComboStatus::Valid )
+	{
 #ifdef DYNAMIC_SHADER_COMPILE
-	HardwareShader_t &dxshader = m_VertexShaderDict[shader].m_ShaderStaticCombos.m_pHardwareShaders[vshIndex];
-	if ( dxshader == INVALID_HARDWARE_SHADER )
-	{
-		// compile it since we haven't already!
-		dxshader = CompileShader( m_ShaderSymbolTable.String( vshLookup.m_Name ), vshLookup.m_nStaticIndex, vshIndex, true );
-		Assert( dxshader != INVALID_HARDWARE_SHADER );
-	}
+		HardwareShader_t &compiledShader = combos.m_pHardwareShaders[vshIndex];
+		if ( compiledShader == INVALID_HARDWARE_SHADER )
+		{
+			// compile it since we haven't already!
+			compiledShader = CompileShader( m_ShaderSymbolTable.String( vshLookup.m_Name ), vshLookup.m_nStaticIndex, vshIndex, true );
+			Assert( compiledShader != INVALID_HARDWARE_SHADER );
+		}
+		dxshader = compiledShader;
 #else
-	if ( vshLookup.m_Flags & SHADER_FAILED_LOAD )
-	{
-		AssertMsg( false, "Can't load vertex shader '%s'.\n", m_ShaderSymbolTable.String( vshLookup.m_Name ) );
-		return;
-	}
 #ifndef NDEBUG
-	vshDebugIndex = (vshDebugIndex + 1) % MAX_SHADER_HISTORY;
-	V_strcpy_safe( vshDebugName[vshDebugIndex], m_ShaderSymbolTable.String( vshLookup.m_Name ) );
+		vshDebugIndex = (vshDebugIndex + 1) % MAX_SHADER_HISTORY;
+		V_strcpy_safe( vshDebugName[vshDebugIndex], m_ShaderSymbolTable.String( vshLookup.m_Name ) );
 #endif
-	// dimhotepus: Check vertex shader in range.
-	AssertMsg( vshIndex < vshLookup.m_ShaderStaticCombos.m_nCount,
-		"Vertex shader '%s' on index %d is out of pixel shaders range [0, %d).",
-		vshDebugName[pshDebugIndex],
-		vshIndex,
-		vshLookup.m_ShaderStaticCombos.m_nCount );
-	HardwareShader_t dxshader = vshLookup.m_ShaderStaticCombos.m_pHardwareShaders[vshIndex];
+		dxshader = combos.m_pHardwareShaders[vshIndex];
 #endif
 
-	if ( dxshader == INVALID_HARDWARE_SHADER && m_bCreateShadersOnDemand )
-	{
-#ifdef DYNAMIC_SHADER_COMPILE
-		ShaderStaticCombos_t::ShaderCreationData_t *pCreationData = &m_VertexShaderDict[shader].m_ShaderStaticCombos.m_pCreationData[vshIndex];
-#else
-		ShaderStaticCombos_t::ShaderCreationData_t *pCreationData = &vshLookup.m_ShaderStaticCombos.m_pCreationData[vshIndex];
-#endif
+		if ( dxshader == INVALID_HARDWARE_SHADER && m_bCreateShadersOnDemand && combos.m_pCreationData )
+		{
+			const ShaderStaticCombos_t::ShaderCreationData_t &creationData = combos.m_pCreationData[vshIndex];
 
-		dxshader = CreateD3DVertexShader( ( DWORD * )pCreationData->ByteCode.Base(), pCreationData->ByteCode.Count(), m_ShaderSymbolTable.String( vshLookup.m_Name ) );
+			dxshader = CreateD3DVertexShader( reinterpret_cast<const DWORD *>( creationData.ByteCode.Base() ), creationData.ByteCode.Count(), m_ShaderSymbolTable.String( vshLookup.m_Name ) );
 
-#ifdef DYNAMIC_SHADER_COMPILE 
-		// copy the compiled shader handle back to wherever it's supposed to be stored
-		m_VertexShaderDict[shader].m_ShaderStaticCombos.m_pHardwareShaders[vshIndex] = dxshader;
-#else
-		vshLookup.m_ShaderStaticCombos.m_pHardwareShaders[vshIndex] = dxshader;
-#endif
+			// copy the compiled shader handle back to wherever it's supposed to be stored
+			combos.m_pHardwareShaders[vshIndex] = dxshader;
+		}
+
+		status = dxshader != INVALID_HARDWARE_SHADER ? ShaderComboStatus::Valid : ShaderComboStatus::Missing;
 	}
 
-	AssertMsg( dxshader != INVALID_HARDWARE_SHADER, "Failed to set vertex shader '%s'.\n", m_ShaderSymbolTable.String( vshLookup.m_Name ) );
-
-#ifndef DYNAMIC_SHADER_COMPILE
-	if( !dxshader )
+	if ( status == ShaderComboStatus::Valid )
 	{
-		Error( "!!!!!Using invalid shader combo!!!!!  Consult a programmer and tell them to build debug materialsystem.dll and stdshader*.dll.  Run with \"mat_bufferprimitives 0\" and look for CMaterial in the call stack and see what m_pDebugName is.  You are likely using a shader combo that has been skipped.\n" );
+		SetVertexShaderState( dxshader );
 	}
-#endif
+	else
+	{
+		static std::atomic_bool s_bWarned[static_cast<size_t>( ShaderComboStatus::Count )]{};
+		ReportShaderComboProblem( s_bWarned, status, "Vertex", "drawing with no vertex shader", m_ShaderSymbolTable.String( vshLookup.m_Name ),
+			vshLookup.m_nStaticIndex, vshIndex, combos.m_nCount );
 
-	SetVertexShaderState( dxshader );
+		SetVertexShaderState( INVALID_HARDWARE_SHADER );
+	}
 }
 
 //-----------------------------------------------------------------------------
@@ -3505,60 +3620,68 @@ void CShaderManager::SetPixelShader( PixelShader_t shader )
 		return;
 	}
 
-	int pshIndex = m_nPixelShaderIndex;
-	Assert( pshIndex >= 0 );
+	// dimhotepus: A negative index selects combo 0 as for vertex shaders, it read
+	// before m_pHardwareShaders.
+	Assert( m_nPixelShaderIndex >= 0 );
+	const int pshIndex = ClampDynamicComboIndex( m_nPixelShaderIndex );
+
 	ShaderLookup_t &pshLookup = m_PixelShaderDict[shader];
 //	Warning( "psh: %s static: %d dynamic: %d\n", m_ShaderSymbolTable.String( pshLookup.m_Name ),
 //		pshLookup.m_nStaticIndex, m_nPixelShaderIndex );
 
+	// dimhotepus: Bind no shader unless the combo exists.  A shader which failed
+	// to load kept the previous draw's shader bound, and an index past the combos
+	// (stdshader dll not matching its .vcs) read past m_pHardwareShaders and bound
+	// garbage.
+	ShaderStaticCombos_t &combos = pshLookup.m_ShaderStaticCombos;
+	ShaderComboStatus status = GetShaderComboStatus( pshLookup.m_Flags & kShaderFailedLoadMask, combos.m_pHardwareShaders != nullptr, pshIndex, combos.m_nCount );
+	HardwareShader_t dxshader = INVALID_HARDWARE_SHADER;
+
+	if ( status == ShaderComboStatus::Valid )
+	{
 #ifdef DYNAMIC_SHADER_COMPILE
-	HardwareShader_t &dxshader = m_PixelShaderDict[shader].m_ShaderStaticCombos.m_pHardwareShaders[pshIndex];
-	if ( dxshader == INVALID_HARDWARE_SHADER )
-	{
-		// compile it since we haven't already!
-		dxshader = CompileShader( m_ShaderSymbolTable.String( pshLookup.m_Name ), pshLookup.m_nStaticIndex, pshIndex, false );
-//		Assert( dxshader != INVALID_HARDWARE_SHADER );
-	}
+		HardwareShader_t &compiledShader = combos.m_pHardwareShaders[pshIndex];
+		if ( compiledShader == INVALID_HARDWARE_SHADER )
+		{
+			// compile it since we haven't already!
+			compiledShader = CompileShader( m_ShaderSymbolTable.String( pshLookup.m_Name ), pshLookup.m_nStaticIndex, pshIndex, false );
+//			Assert( compiledShader != INVALID_HARDWARE_SHADER );
+		}
+		dxshader = compiledShader;
 #else
-	if ( pshLookup.m_Flags & SHADER_FAILED_LOAD )
-	{
-		AssertMsg( false, "Can't load pixel shader '%s'.\n", m_ShaderSymbolTable.String( pshLookup.m_Name ) );
-		return;
-	}
 #ifndef NDEBUG
-	pshDebugIndex = (pshDebugIndex + 1) % MAX_SHADER_HISTORY;
-	V_strcpy_safe( pshDebugName[pshDebugIndex], m_ShaderSymbolTable.String( pshLookup.m_Name ) );
+		pshDebugIndex = (pshDebugIndex + 1) % MAX_SHADER_HISTORY;
+		V_strcpy_safe( pshDebugName[pshDebugIndex], m_ShaderSymbolTable.String( pshLookup.m_Name ) );
 #endif
-	// dimhotepus: Check pixel shader in range.
-	AssertMsg( pshIndex < pshLookup.m_ShaderStaticCombos.m_nCount,
-		"Pixel shader '%s' on index %d is out of pixel shaders range [0, %d).",
-		pshDebugName[pshDebugIndex],
-		pshIndex,
-		pshLookup.m_ShaderStaticCombos.m_nCount );
-	HardwareShader_t dxshader = pshLookup.m_ShaderStaticCombos.m_pHardwareShaders[pshIndex];
+		dxshader = combos.m_pHardwareShaders[pshIndex];
 #endif
 
-	if ( dxshader == INVALID_HARDWARE_SHADER && m_bCreateShadersOnDemand )
-	{
-#ifdef DYNAMIC_SHADER_COMPILE
-		ShaderStaticCombos_t::ShaderCreationData_t *pCreationData = &m_PixelShaderDict[shader].m_ShaderStaticCombos.m_pCreationData[pshIndex];
-#else
-		ShaderStaticCombos_t::ShaderCreationData_t *pCreationData = &pshLookup.m_ShaderStaticCombos.m_pCreationData[pshIndex];
-#endif
+		if ( dxshader == INVALID_HARDWARE_SHADER && m_bCreateShadersOnDemand && combos.m_pCreationData )
+		{
+			ShaderStaticCombos_t::ShaderCreationData_t &creationData = combos.m_pCreationData[pshIndex];
 
-		const char *pShaderName = m_ShaderSymbolTable.String( pshLookup.m_Name );
-		dxshader = CreateD3DPixelShader( ( DWORD * )pCreationData->ByteCode.Base(), pCreationData->iCentroidMask, pCreationData->ByteCode.Count(), pShaderName );
+			const char *pShaderName = m_ShaderSymbolTable.String( pshLookup.m_Name );
+			dxshader = CreateD3DPixelShader( reinterpret_cast<DWORD *>( creationData.ByteCode.Base() ), creationData.iCentroidMask, creationData.ByteCode.Count(), pShaderName );
 
-#ifdef DYNAMIC_SHADER_COMPILE 
-		// copy the compiled shader handle back to wherever it's supposed to be stored
-		m_PixelShaderDict[shader].m_ShaderStaticCombos.m_pHardwareShaders[pshIndex] = dxshader;
-#else
-		pshLookup.m_ShaderStaticCombos.m_pHardwareShaders[pshIndex] = dxshader;
-#endif
+			// copy the compiled shader handle back to wherever it's supposed to be stored
+			combos.m_pHardwareShaders[pshIndex] = dxshader;
+		}
+
+		status = dxshader != INVALID_HARDWARE_SHADER ? ShaderComboStatus::Valid : ShaderComboStatus::Missing;
 	}
 
-	AssertMsg( dxshader != INVALID_HARDWARE_SHADER, "Failed to set pixel shader '%s'.\n", m_ShaderSymbolTable.String( pshLookup.m_Name ) );
-	SetPixelShaderState( dxshader );
+	if ( status == ShaderComboStatus::Valid )
+	{
+		SetPixelShaderState( dxshader );
+	}
+	else
+	{
+		static std::atomic_bool s_bWarned[static_cast<size_t>( ShaderComboStatus::Count )]{};
+		ReportShaderComboProblem( s_bWarned, status, "Pixel", "drawing with no pixel shader", m_ShaderSymbolTable.String( pshLookup.m_Name ),
+			pshLookup.m_nStaticIndex, pshIndex, combos.m_nCount );
+
+		SetPixelShaderState( INVALID_HARDWARE_SHADER );
+	}
 }
 
 //-----------------------------------------------------------------------------

@@ -4,6 +4,7 @@
 #include "com_ptr_release_dx11.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <limits>
 #include <string>
@@ -54,6 +55,64 @@ ConVar mat_dx11_ps_link_spew("mat_dx11_ps_link_spew", "0", FCVAR_NONE,
     }
   }
   return out;
+}
+
+// dimhotepus: Why a dynamic combo has no shader.
+enum class ShaderComboProblem { kFailedLoad, kIndexOutOfRange, kMissing, kCount };
+
+using ShaderComboWarned =
+    std::atomic_bool[static_cast<size_t>(ShaderComboProblem::kCount)];
+
+// dimhotepus: Asserts every time and warns once per shader type and problem:
+// in release a stdshader dll not matching its .vcs files (or a skipped combo)
+// only showed as missing draws.
+void ReportShaderComboProblem(ShaderComboWarned &warned,
+                              ShaderComboProblem problem, const char *type,
+                              const char *result, const char *name,
+                              int static_index, int dynamic_index,
+                              size_t count) {
+  // As size_t, a value outside the enum can't index warned.
+  if (static_cast<size_t>(problem) <
+      static_cast<size_t>(ShaderComboProblem::kCount)) {
+    const bool first_report{
+        !warned[static_cast<size_t>(problem)].exchange(true)};
+
+#ifndef DBGFLAG_ASSERT
+    // No asserts, only the first report is shown: don't format the message
+    // again on every draw.
+    if (!first_report) return;
+#endif
+
+    char message[512];
+    switch (problem) {
+      case ShaderComboProblem::kFailedLoad:
+        V_sprintf_safe(message,
+                       "%s shader '%s' (static combo %d) failed to load, %s.\n",
+                       type, name, static_index, result);
+        break;
+      case ShaderComboProblem::kIndexOutOfRange:
+        V_sprintf_safe(message,
+                       "%s shader '%s' (static combo %d): dynamic combo %d is "
+                       "out of range [0, %zu) (stdshader dll and .vcs files "
+                       "don't match?), %s.\n",
+                       type, name, static_index, dynamic_index, count, result);
+        break;
+      case ShaderComboProblem::kMissing:
+      case ShaderComboProblem::kCount:
+      default:
+        V_sprintf_safe(message,
+                       "%s shader '%s' (static combo %d): dynamic combo %d was "
+                       "skipped at compile time or failed to create, %s.\n",
+                       type, name, static_index, dynamic_index, result);
+        break;
+    }
+
+    AssertMsg(false, "%s", message);
+    if (first_report) Warning("%s", message);
+  } else {
+    AssertMsg(false, "%s: unexpected problem %d.\n", __FUNCTION__,
+              static_cast<int>(problem));
+  }
 }
 
 constexpr char kShaderDirectory[]{"shaders\\fxc\\"};
@@ -653,20 +712,28 @@ ID3D11VertexShader *CShaderManagerDx11::GetVertexShader(
   if (output_signature) *output_signature = kInvalidOutputSignature;
   if (shader == INVALID_SHADER) return nullptr;
 
+  // dimhotepus: Draws are skipped without a vertex shader, warn in release too.
+  static ShaderComboWarned s_warned{};
+
   const ShaderLookup_t &lookup{m_VertexShaders[static_cast<LookupIndex_t>(shader)]};
   if (dynamic_index < 0 ||
       dynamic_index >= static_cast<int>(lookup.m_Combos.size())) {
-    AssertMsg(false, "Vertex shader '%s' dynamic index %d out of range [0, %zu).",
-              m_SymbolTable.String(lookup.m_Name), dynamic_index,
-              lookup.m_Combos.size());
+    ReportShaderComboProblem(
+        s_warned,
+        lookup.m_bFailed ? ShaderComboProblem::kFailedLoad
+                         : ShaderComboProblem::kIndexOutOfRange,
+        "Vertex", "draw skipped", m_SymbolTable.String(lookup.m_Name),
+        lookup.m_nStaticIndex, dynamic_index, lookup.m_Combos.size());
     return nullptr;
   }
 
   const ShaderCombo_t &combo{lookup.m_Combos[dynamic_index]};
-  AssertMsg(!!combo.m_VertexShader,
-            "Vertex shader '%s' combo %d:%d was skipped at compile time.",
-            m_SymbolTable.String(lookup.m_Name), lookup.m_nStaticIndex,
-            dynamic_index);
+  if (!combo.m_VertexShader) {
+    ReportShaderComboProblem(s_warned, ShaderComboProblem::kMissing, "Vertex",
+                             "draw skipped", m_SymbolTable.String(lookup.m_Name),
+                             lookup.m_nStaticIndex, dynamic_index,
+                             lookup.m_Combos.size());
+  }
 
   if (signature) *signature = combo.m_Signature;
   if (output_signature) *output_signature = combo.m_OutputSignature;
@@ -677,20 +744,30 @@ ID3D11PixelShader *CShaderManagerDx11::GetPixelShader(
     PixelShader_t shader, int dynamic_index, OutputSignatureIndex_t vs_outputs) {
   if (shader == INVALID_SHADER) return nullptr;
 
+  // dimhotepus: Drawn without a pixel shader then, warn in release too.
+  static ShaderComboWarned s_warned{};
+
   ShaderLookup_t &lookup{m_PixelShaders[static_cast<LookupIndex_t>(shader)]};
   if (dynamic_index < 0 ||
       dynamic_index >= static_cast<int>(lookup.m_Combos.size())) {
-    AssertMsg(false, "Pixel shader '%s' dynamic index %d out of range [0, %zu).",
-              m_SymbolTable.String(lookup.m_Name), dynamic_index,
-              lookup.m_Combos.size());
+    ReportShaderComboProblem(
+        s_warned,
+        lookup.m_bFailed ? ShaderComboProblem::kFailedLoad
+                         : ShaderComboProblem::kIndexOutOfRange,
+        "Pixel", "drawing with no pixel shader",
+        m_SymbolTable.String(lookup.m_Name), lookup.m_nStaticIndex,
+        dynamic_index, lookup.m_Combos.size());
     return nullptr;
   }
 
   ShaderCombo_t &combo{lookup.m_Combos[dynamic_index]};
-  AssertMsg(!!combo.m_PixelShader,
-            "Pixel shader '%s' combo %d:%d was skipped at compile time.",
-            m_SymbolTable.String(lookup.m_Name), lookup.m_nStaticIndex,
-            dynamic_index);
+  if (!combo.m_PixelShader) {
+    ReportShaderComboProblem(s_warned, ShaderComboProblem::kMissing, "Pixel",
+                             "drawing with no pixel shader",
+                             m_SymbolTable.String(lookup.m_Name),
+                             lookup.m_nStaticIndex, dynamic_index,
+                             lookup.m_Combos.size());
+  }
 
   if (!combo.m_PixelShader || vs_outputs < 0 ||
       vs_outputs >= static_cast<OutputSignatureIndex_t>(m_OutputSignatures.size()))
