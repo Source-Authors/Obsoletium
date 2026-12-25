@@ -893,8 +893,10 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
 
   // Matrices.
   int GetMatrixStack(MaterialMatrixMode_t mode) const;
-  bool MatrixIsChanging(TransformType_t transform = TRANSFORM_IS_GENERAL);
+  [[nodiscard]] bool MatrixIsChanging(TransformType_t transform = TRANSFORM_IS_GENERAL);
   void UpdateMatrixTransform(TransformType_t transform = TRANSFORM_IS_GENERAL);
+  // dimhotepus: UpdateMatrixTransform without device calls.
+  void MarkMatrixTransformChanged(TransformType_t transform);
   const DirectX::XMMATRIX &GetProjectionMatrix();
   const DirectX::XMMATRIX &GetTransform(int i);
   void SetVertexShaderViewProj();

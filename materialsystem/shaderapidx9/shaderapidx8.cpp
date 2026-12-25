@@ -1299,10 +1299,12 @@ private:
 
 	// Flushes the matrix state, returns false if we don't need to
 	// do any more work
-	bool MatrixIsChanging( TransformType_t transform = TRANSFORM_IS_GENERAL );
+	[[nodiscard]] bool MatrixIsChanging( TransformType_t transform = TRANSFORM_IS_GENERAL );
 
 	// Updates the matrix transform state
 	void UpdateMatrixTransform( TransformType_t transform = TRANSFORM_IS_GENERAL );
+	// dimhotepus: UpdateMatrixTransform without device calls.
+	void MarkMatrixTransformChanged( TransformType_t transform );
 
 	// Sets the vertex shader modelView state..
 	// NOTE: GetProjectionMatrix should only be called from the Commit functions!
@@ -9323,7 +9325,7 @@ void CShaderAPIDx8::SetBumpEnvMatrix( TextureStage_t textureStage, float m00, fl
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::UpdateMatrixTransform( TransformType_t type )
 {
-	int textureMatrix = m_CurrStack - MATERIAL_TEXTURE0;
+	const int textureMatrix = m_CurrStack - MATERIAL_TEXTURE0;
 	if (( textureMatrix >= 0 ) && (textureMatrix < NUM_TEXTURE_TRANSFORMS))
 	{
 		// NOTE: Flush shouldn't happen here because we
@@ -9332,8 +9334,8 @@ void CShaderAPIDx8::UpdateMatrixTransform( TransformType_t type )
 		// FIXME: We only want to use D3DTTFF_COUNT3 for cubemaps
 		// D3DTFF_COUNT2 is used for non-cubemaps. Of course, if there's
 		// no performance penalty for COUNT3, we should just use that.
-		D3DTEXTURETRANSFORMFLAGS transformFlags;
-		transformFlags = (type == TRANSFORM_IS_IDENTITY) ? D3DTTFF_DISABLE : D3DTTFF_COUNT3;
+		const D3DTEXTURETRANSFORMFLAGS transformFlags =
+			(type == TRANSFORM_IS_IDENTITY) ? D3DTTFF_DISABLE : D3DTTFF_COUNT3;
 
 		if (TextureStage(textureMatrix).m_TextureTransformFlags != transformFlags )
 		{
@@ -9342,13 +9344,30 @@ void CShaderAPIDx8::UpdateMatrixTransform( TransformType_t type )
 		}
 	}
 
+	MarkMatrixTransformChanged( type );
+
+	// Set the state if it's a texture transform
+	if ( (m_CurrStack >= MATERIAL_TEXTURE0) && (m_CurrStack <= MATERIAL_TEXTURE7) )
+	{
+		SetTransform( m_MatrixMode, &GetTransform(m_CurrStack) );
+	}
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: The part of UpdateMatrixTransform without device calls: marks the
+// current matrix changed for the next commit and updates what depends on it.
+//-----------------------------------------------------------------------------
+void CShaderAPIDx8::MarkMatrixTransformChanged( TransformType_t type )
+{
 	m_DynamicState.m_TransformType[m_CurrStack] = size_cast<unsigned char>( type );
 	m_DynamicState.m_TransformChanged[m_CurrStack] = STATE_CHANGED;
 
 #ifndef NDEBUG
 	// Store off the board state
-	const DirectX::XMMATRIX *pSrc = &GetTransform(m_CurrStack);
-	DirectX::XMMATRIX *pDst = &m_DynamicState.m_Transform[m_CurrStack];
+	static_assert( std::is_trivially_copyable_v<DirectX::XMMATRIX>,
+		"memcpy below needs a trivially copyable matrix." );
+	const DirectX::XMMATRIX *const pSrc = &GetTransform(m_CurrStack);
+	DirectX::XMMATRIX *const pDst = &m_DynamicState.m_Transform[m_CurrStack];
 //	Assert( *pSrc != *pDst );
 	memcpy( pDst, pSrc, sizeof(DirectX::XMMATRIX) );
 #endif
@@ -9369,12 +9388,6 @@ void CShaderAPIDx8::UpdateMatrixTransform( TransformType_t type )
 		 ( ( m_CurrStack == MATERIAL_VIEW ) && ( !m_DynamicState.m_bUserClipTransformOverride ) ) )
 	{
 		MarkAllUserClipPlanesDirty();
-	}
-
-	// Set the state if it's a texture transform
-	if ( (m_CurrStack >= MATERIAL_TEXTURE0) && (m_CurrStack <= MATERIAL_TEXTURE7) )
-	{
-		SetTransform( m_MatrixMode, &GetTransform(m_CurrStack) );
 	}
 }
 
@@ -9459,10 +9472,21 @@ void CShaderAPIDx8::PushMatrix()
 
 void CShaderAPIDx8::PopMatrix()
 {
-	if (MatrixIsChanging())
+	// dimhotepus: Pop also while deactivated (MatrixIsChanging is false then,
+	// the device isn't touched).  PushMatrix always pushes: every Push / Pop
+	// pair while occluded / recovering from a GPU reset left a level (64 bytes,
+	// unbounded) and the stack out of step with the material system's.
+	const bool bChanging = MatrixIsChanging();	// Flushes first when changing.
+	m_pMatrixStack[m_CurrStack]->Pop();
+	if ( bChanging )
 	{
-		m_pMatrixStack[m_CurrStack]->Pop();
 		UpdateMatrixTransform();
+	}
+	else
+	{
+		// Deactivated: no device calls, but the top changed, so the first draw
+		// after reactivation must commit it.
+		MarkMatrixTransformChanged( TRANSFORM_IS_GENERAL );
 	}
 }
 

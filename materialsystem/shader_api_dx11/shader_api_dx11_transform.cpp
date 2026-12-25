@@ -1926,7 +1926,7 @@ void CShaderAPIDx11::SetBumpEnvMatrix( TextureStage_t textureStage, float m00, f
 //-----------------------------------------------------------------------------
 void CShaderAPIDx11::UpdateMatrixTransform( TransformType_t type )
 {
-	int textureMatrix = m_CurrStack - MATERIAL_TEXTURE0;
+	const int textureMatrix = m_CurrStack - MATERIAL_TEXTURE0;
 	if (( textureMatrix >= 0 ) && (textureMatrix < NUM_TEXTURE_TRANSFORMS))
 	{
 		// NOTE: Flush shouldn't happen here because we
@@ -1935,8 +1935,8 @@ void CShaderAPIDx11::UpdateMatrixTransform( TransformType_t type )
 		// FIXME: We only want to use D3DTTFF_COUNT3 for cubemaps
 		// D3DTFF_COUNT2 is used for non-cubemaps. Of course, if there's
 		// no performance penalty for COUNT3, we should just use that.
-		D3DTEXTURETRANSFORMFLAGS transformFlags;
-		transformFlags = (type == TRANSFORM_IS_IDENTITY) ? D3DTTFF_DISABLE : D3DTTFF_COUNT3;
+		const D3DTEXTURETRANSFORMFLAGS transformFlags =
+			(type == TRANSFORM_IS_IDENTITY) ? D3DTTFF_DISABLE : D3DTTFF_COUNT3;
 
 		if (TextureStage(textureMatrix).m_TextureTransformFlags != transformFlags )
 		{
@@ -1945,13 +1945,26 @@ void CShaderAPIDx11::UpdateMatrixTransform( TransformType_t type )
 		}
 	}
 
+	MarkMatrixTransformChanged( type );
+
+	// dimhotepus: No fixed function texture transforms in D3D11.
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: The part of UpdateMatrixTransform without device calls: marks the
+// current matrix changed for the next commit and updates what depends on it.
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::MarkMatrixTransformChanged( TransformType_t type )
+{
 	m_DynamicState.m_TransformType[m_CurrStack] = size_cast<unsigned char>( type );
 	m_DynamicState.m_TransformChanged[m_CurrStack] = STATE_CHANGED;
 
 #ifndef NDEBUG
 	// Store off the board state
-	const DirectX::XMMATRIX *pSrc = &GetTransform(m_CurrStack);
-	DirectX::XMMATRIX *pDst = &m_DynamicState.m_Transform[m_CurrStack];
+	static_assert( std::is_trivially_copyable_v<DirectX::XMMATRIX>,
+		"memcpy below needs a trivially copyable matrix." );
+	const DirectX::XMMATRIX *const pSrc = &GetTransform(m_CurrStack);
+	DirectX::XMMATRIX *const pDst = &m_DynamicState.m_Transform[m_CurrStack];
 //	Assert( *pSrc != *pDst );
 	memcpy( pDst, pSrc, sizeof(DirectX::XMMATRIX) );
 #endif
@@ -1973,8 +1986,6 @@ void CShaderAPIDx11::UpdateMatrixTransform( TransformType_t type )
 	{
 		MarkAllUserClipPlanesDirty();
 	}
-
-	// dimhotepus: No fixed function texture transforms in D3D11.
 }
 
 //--------------------------------------------------------------------------------
@@ -2048,10 +2059,21 @@ void CShaderAPIDx11::PushMatrix()
 
 void CShaderAPIDx11::PopMatrix()
 {
-	if (MatrixIsChanging())
+	// dimhotepus: Pop also while deactivated (MatrixIsChanging is false then,
+	// the device isn't touched).  PushMatrix always pushes: every Push / Pop
+	// pair while occluded / recovering from a GPU reset left a level (64 bytes,
+	// unbounded) and the stack out of step with the material system's.
+	const bool bChanging = MatrixIsChanging();	// Flushes first when changing.
+	m_pMatrixStack[m_CurrStack]->Pop();
+	if ( bChanging )
 	{
-		m_pMatrixStack[m_CurrStack]->Pop();
 		UpdateMatrixTransform();
+	}
+	else
+	{
+		// Deactivated: no device calls, but the top changed, so the first draw
+		// after reactivation must commit it.
+		MarkMatrixTransformChanged( TRANSFORM_IS_GENERAL );
 	}
 }
 
