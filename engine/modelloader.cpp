@@ -1358,7 +1358,8 @@ void Mod_LoadOcclusion( void )
 	{
 		const doccluderdata_t &occluder = b->occluders[i];
 
-		if ( occluder.area < 0 || occluder.area >= MAX_MAP_AREAS )
+		// RaphaelIT7: -1 is an occluder outside of every area which still is valid
+		if ( occluder.area < -1 || occluder.area >= MAX_MAP_AREAS )
 			Host_Error( "Map %s is corrupted and cannot be loaded: occluder %d area %d is out of range.", lh.GetMapName(), i, occluder.area );
 
 		if ( occluder.firstpoly < 0 || occluder.polycount < 0 ||
