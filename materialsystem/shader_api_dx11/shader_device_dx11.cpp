@@ -21,6 +21,7 @@
 #include <d3dcompiler.h>
 
 #include <algorithm>
+#include <system_error>
 #include <dxgi1_6.h>
 
 #ifndef NDEBUG
@@ -225,6 +226,18 @@ constexpr float kDefaultPeakNits{1000.0f};
       AssertMsg(false, "Unknown D3D feature level 0x%x.", feature_level);
       return "Unknown";
   }
+}
+
+// dimhotepus: A window of another process is in front (or none is): what
+// WM_ACTIVATEAPP reports.  Our own windows (assert dialogs, message boxes)
+// don't count.
+[[nodiscard]] bool IsOtherProcessInForeground() {
+  const HWND foreground{::GetForegroundWindow()};
+  DWORD process_id{0};
+  if (foreground) {
+    ::GetWindowThreadProcessId(foreground, &process_id);
+  }
+  return process_id != ::GetCurrentProcessId();
 }
 
 s1::shaderapidx11::CShaderDeviceMgrDx11 g_ShaderDeviceMgrDx11;
@@ -2907,6 +2920,34 @@ void CShaderDeviceDx11::BeginFrame() {
               desc.Width && desc.Height) {
             (void)ResizeSwapChain(desc.Width, desc.Height,
                                   m_swap_chain_format);
+          }
+
+          // dimhotepus: Hide the window when another app took the focus, as
+          // the D3D9 runtime does.  DXGI leaves it on the desktop at the
+          // exclusive mode's size, showing the last frame, until the engine
+          // minimizes it in CGame::AppActivate.  That runs from the main loop,
+          // so after an Alt+Tab during a map load only when the load ends.
+          // Not for our own windows in front (an assert dialog owned by this
+          // one would be hidden with it), nor when still in front (device
+          // removal), nor for a hidden window (minimizing shows it).  Async:
+          // never waits for the window's thread (this is the render thread in
+          // queued mode).
+          const HWND window{
+              ::GetAncestor(static_cast<HWND>(m_hWnd), GA_ROOT)};
+          if (window && ::IsWindowVisible(window) && !::IsIconic(window) &&
+              IsOtherProcessInForeground()) {
+            if (::ShowWindowAsync(window, SW_MINIMIZE)) {
+              SpewModeChange("minimizing the window (other app in front)");
+            } else {
+              const DWORD error{::GetLastError()};
+              static_assert(sizeof(error) <= sizeof(int),
+                            "Win32 error codes fit std::error_code values.");
+              Warning("Unable to minimize the window after leaving exclusive "
+                      "fullscreen w/e %s.\n",
+                      std::system_category()
+                          .message(static_cast<int>(error))
+                          .c_str());
+            }
           }
         }
       }
