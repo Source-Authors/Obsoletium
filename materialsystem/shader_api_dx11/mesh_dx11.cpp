@@ -47,6 +47,7 @@
 
 #include "tier1/strtools.h"
 #include "tier1/utlvector.h"
+#include "tier1/utlsymbol.h"
 #include "tier1/convar.h"
 
 #include <atomic>
@@ -2759,6 +2760,38 @@ static void OutputVertexFormat( VertexFormat_t format )
 }
 #endif
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Materials whose mesh vertex format mismatch was reported.
+// RenderPass skips such a draw every time: report it once per material, not
+// on every draw.  Only the render thread draws (LOCK_SHADERAPI).
+//-----------------------------------------------------------------------------
+[[nodiscard]] static CUtlSymbolTable &VertexFormatMismatchMaterials()
+{
+	static CUtlSymbolTable s_Materials( 0, 16, true );
+	return s_Materials;
+}
+
+[[nodiscard]] static const char *VertexFormatMismatchMaterialName( const IMaterialInternal *pMaterial )
+{
+	return pMaterial ? pMaterial->GetName() : "(no material)";
+}
+
+[[nodiscard]] static bool IsVertexFormatMismatchReported( const IMaterialInternal *pMaterial )
+{
+	return VertexFormatMismatchMaterials().Find( VertexFormatMismatchMaterialName( pMaterial ) ).IsValid();
+}
+
+static void ReportVertexFormatMismatch( const IMaterialInternal *pMaterial )
+{
+	if ( IsVertexFormatMismatchReported( pMaterial ) )
+		return;
+
+	const char *const pName = VertexFormatMismatchMaterialName( pMaterial );
+	VertexFormatMismatchMaterials().AddString( pName );
+	Warning( "Material %s does not support vertex format used by the mesh (maybe missing fields or mismatched vertex compression?), mesh will not be rendered. Grab a programmer! (Reported once per material.)\n",
+		pName );
+}
+
 bool CMeshDx11::IsValidVertexFormat( VertexFormat_t vertexFormat )
 {
 	// FIXME: Make this a debug-only check on say 6th July 2007 (after a week or so's testing)
@@ -2777,7 +2810,9 @@ bool CMeshDx11::IsValidVertexFormat( VertexFormat_t vertexFormat )
 			vertexFormat = pMaterial->GetVertexUsage() & ~( VERTEX_FORMAT_VERTEX_SHADER | VERTEX_FORMAT_USE_EXACT_FORMAT );
 
 			// Blat out unused fields
-			vertexFormat &= ~g_MeshMgr.UnusedVertexFields();
+			// dimhotepus: Widen before ~.  ~ of the 32-bit mask cleared bits
+			// 32-63, the sizes of texcoords 5-7, so a mesh missing them passed.
+			vertexFormat &= ~static_cast<VertexFormat_t>( g_MeshMgr.UnusedVertexFields() );
 			unsigned nUnusedTextureCoords = g_MeshMgr.UnusedTextureCoords();
 			for ( unsigned i = 0; i < VERTEX_MAX_TEXTURE_COORDINATES; ++i )
 			{
@@ -2831,7 +2866,8 @@ bool CMeshDx11::IsValidVertexFormat( VertexFormat_t vertexFormat )
 		bIsValid = bIsValid && ( nWeightCount >= ( g_pShaderAPI->GetCurrentNumBones() - 1 ) );
 
 #ifndef NDEBUG
-		if ( !bIsValid )
+		// dimhotepus: Dump the formats only with the first report (RenderPass).
+		if ( !bIsValid && !IsVertexFormatMismatchReported( pMaterial ) )
 		{
 			Warning( "Material Format:" );
 			if ( g_pShaderAPI->GetCurrentNumBones() > 0 )
@@ -3203,8 +3239,8 @@ void CMeshDx11::RenderPass()
 	// vertex format...
 	if ( !IsValidVertexFormat( g_LastVertexFormat ) )
 	{
-		Warning( "Material %s does not support vertex format used by the mesh (maybe missing fields or mismatched vertex compression?), mesh will not be rendered. Grab a programmer!\n",
-			ShaderAPI()->GetBoundMaterial()->GetName() );
+		// dimhotepus: Once per material; null-safe (the name was read unchecked).
+		ReportVertexFormatMismatch( ShaderAPI()->GetBoundMaterial() );
 		return;
 	}
 
