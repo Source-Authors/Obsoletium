@@ -14,6 +14,7 @@
 #include "dme_controls/AnimSetAttributeValue.h"
 #include "materialsystem/MaterialSystemUtil.h"
 #include "datamodel/dmehandle.h"
+#include "tier0/commonmacros.h"
 
 
 //-----------------------------------------------------------------------------
@@ -118,18 +119,26 @@ private:
 	{
 		SLIDER_MODE_FIRST_DRAG_MODE = 0x0,
 		SLIDER_MODE_FIRST_TEXT_MODE = 0x4,
-		SLIDER_MODE_LAST_DRAG_MODE = SLIDER_MODE_FIRST_DRAG_MODE + ANIM_CONTROL_COUNT - 1,
-		SLIDER_MODE_LAST_TEXT_MODE = SLIDER_MODE_FIRST_TEXT_MODE + ANIM_CONTROL_COUNT - 1,
+		// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+		SLIDER_MODE_LAST_DRAG_MODE = SLIDER_MODE_FIRST_DRAG_MODE + to_underlying( ANIM_CONTROL_COUNT ) - 1,
+		// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+		SLIDER_MODE_LAST_TEXT_MODE = SLIDER_MODE_FIRST_TEXT_MODE + to_underlying( ANIM_CONTROL_COUNT ) - 1,
 
 		SLIDER_MODE_NONE = -1,
 
-		SLIDER_MODE_DRAG_VALUE = SLIDER_MODE_FIRST_DRAG_MODE + ANIM_CONTROL_VALUE,
-		SLIDER_MODE_DRAG_BALANCE = SLIDER_MODE_FIRST_DRAG_MODE + ANIM_CONTROL_BALANCE,
-		SLIDER_MODE_DRAG_MULTILEVEL = SLIDER_MODE_FIRST_DRAG_MODE + ANIM_CONTROL_MULTILEVEL,
+		// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+		SLIDER_MODE_DRAG_VALUE = SLIDER_MODE_FIRST_DRAG_MODE + to_underlying( ANIM_CONTROL_VALUE ),
+		// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+		SLIDER_MODE_DRAG_BALANCE = SLIDER_MODE_FIRST_DRAG_MODE + to_underlying( ANIM_CONTROL_BALANCE ),
+		// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+		SLIDER_MODE_DRAG_MULTILEVEL = SLIDER_MODE_FIRST_DRAG_MODE + to_underlying( ANIM_CONTROL_MULTILEVEL ),
 
-		SLIDER_MODE_TEXT_VALUE = SLIDER_MODE_FIRST_TEXT_MODE + ANIM_CONTROL_VALUE,
-		SLIDER_MODE_TEXT_BALANCE = SLIDER_MODE_FIRST_TEXT_MODE + ANIM_CONTROL_BALANCE,
-		SLIDER_MODE_TEXT_MULTILEVEL = SLIDER_MODE_FIRST_TEXT_MODE + ANIM_CONTROL_MULTILEVEL,
+		// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+		SLIDER_MODE_TEXT_VALUE = SLIDER_MODE_FIRST_TEXT_MODE + to_underlying( ANIM_CONTROL_VALUE ),
+		// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+		SLIDER_MODE_TEXT_BALANCE = SLIDER_MODE_FIRST_TEXT_MODE + to_underlying( ANIM_CONTROL_BALANCE ),
+		// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+		SLIDER_MODE_TEXT_MULTILEVEL = SLIDER_MODE_FIRST_TEXT_MODE + to_underlying( ANIM_CONTROL_MULTILEVEL ),
 	};
 
 	struct Preview_t

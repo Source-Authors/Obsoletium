@@ -1846,10 +1846,12 @@ ClientShadowHandle_t CClientShadowMgr::CreateFlashlight( const FlashlightState_t
 	// We don't really need a model entity handle for a projective light source, so use an invalid one.
 	static ClientEntityHandle_t invalidHandle = INVALID_CLIENTENTITY_HANDLE;
 
-	int shadowFlags = SHADOW_FLAGS_FLASHLIGHT | SHADOW_FLAGS_LIGHT_WORLD;
+	// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+	int shadowFlags = to_underlying( SHADOW_FLAGS_FLASHLIGHT ) | to_underlying( SHADOW_FLAGS_LIGHT_WORLD );
 	if( lightState.m_bEnableShadows && r_flashlightdepthtexture.GetBool() )
 	{
-		shadowFlags |= SHADOW_FLAGS_USE_DEPTH_TEXTURE;
+		// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+		shadowFlags |= to_underlying( SHADOW_FLAGS_USE_DEPTH_TEXTURE );
 	}
 
 	ClientShadowHandle_t shadowHandle = CreateProjectedTexture( invalidHandle, shadowFlags );
@@ -1863,7 +1865,8 @@ ClientShadowHandle_t CClientShadowMgr::CreateShadow( ClientEntityHandle_t entity
 {
 	// We don't really need a model entity handle for a projective light source, so use an invalid one.
 	flags &= ~SHADOW_FLAGS_PROJECTED_TEXTURE_TYPE_MASK;
-	flags |= SHADOW_FLAGS_SHADOW | SHADOW_FLAGS_TEXTURE_DIRTY;
+	// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+	flags |= to_underlying( SHADOW_FLAGS_SHADOW ) | to_underlying( SHADOW_FLAGS_TEXTURE_DIRTY );
 	ClientShadowHandle_t shadowHandle = CreateProjectedTexture( entity, flags );
 
 	IClientRenderable *pRenderable = ClientEntityList().GetClientRenderableFromHandle( entity );

@@ -905,7 +905,7 @@ void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
 
 void CShaderAPIDx11::SetRenderState(D3DRENDERSTATETYPE state, DWORD val,
                                     bool bFlushBufferedPrimitivesIfChanged) {
-  if (state < 0 || state >= MAX_NUM_RENDERSTATES) return;
+  if (state < 0 || to_underlying( state ) >= to_underlying( MAX_NUM_RENDERSTATES )) return;
 
   if (m_DynamicState.m_RenderState[state] != val) {
     if (bFlushBufferedPrimitivesIfChanged && !IsDeactivated()) {

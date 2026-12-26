@@ -78,7 +78,8 @@ bool CIPRateLimit::CheckIPInternal( netadr_t adr )
 	ip_t clientIP;
 	memcpy( &clientIP, adr.ip, sizeof(ip_t) );
 
-	if( m_IPTree.Count() > MAX_TREE_SIZE && curTime > ( m_flFlushTime + FLUSH_TIMEOUT/4 ) ) // if we have stored too many items
+	// dimhotepus: Fix deprecated in C++20 float + enum.
+	if( m_IPTree.Count() > MAX_TREE_SIZE && curTime > ( m_flFlushTime + to_underlying( FLUSH_TIMEOUT )/4 ) ) // if we have stored too many items
 	{
 		m_flFlushTime = curTime;
 		ip_t tmp = m_IPTree.LastInorder(); // we step BACKWARD's through the tree
@@ -88,7 +89,8 @@ bool CIPRateLimit::CheckIPInternal( netadr_t adr )
 			if ( !m_IPTree.IsValidIndex( tmp ) )
 				break;
 
-			if ( (curTime - m_IPTree[ tmp ].lastTime) > FLUSH_TIMEOUT  &&
+			// dimhotepus: Fix deprecated in C++20 float > enum.
+			if ( (curTime - m_IPTree[ tmp ].lastTime) > to_underlying( FLUSH_TIMEOUT )  &&
 			      m_IPTree[ tmp ].ip != clientIP ) 
 			{
 				ip_t removeIPT = tmp;

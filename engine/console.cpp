@@ -827,7 +827,8 @@ void CConPanel::Con_NPrintf( int idx, const char *msg )
 #endif
 
 	// Reset values
-	da_notify[idx].expire = realtime + DBG_NOTIFY_TIMEOUT;
+	// dimhotepus: Fix deprecated in C++20 float + enum.
+	da_notify[idx].expire = realtime + to_underlying( DBG_NOTIFY_TIMEOUT );
 	VectorCopy( da_default_color, da_notify[idx].color );
 	da_notify[idx].fixed_width_font = false;
 	m_bDrawDebugAreas = true;

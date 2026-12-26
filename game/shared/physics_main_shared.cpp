@@ -1225,7 +1225,8 @@ bool CBaseEntity::PhysicsCheckWater( void )
 
 	// The deeper we are, the stronger the current.
 	Vector newBaseVelocity;
-	VectorMA (GetBaseVelocity(), 50.0f*GetWaterLevel(), v, newBaseVelocity);
+	// dimhotepus: Fix deprecated in C++20 float * enum.
+	VectorMA (GetBaseVelocity(), 50.0f*to_underlying(GetWaterLevel()), v, newBaseVelocity);
 	SetBaseVelocity( newBaseVelocity );
 	
 	return GetWaterLevel() > WaterLevel::WL_Feet;

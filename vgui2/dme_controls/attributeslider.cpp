@@ -400,7 +400,8 @@ void CAttributeSlider::OnMousePressed( MouseCode code )
 	m_InitialTextEntryValue = m_Control;
 
 	// Enter drag mode
-	m_SliderMode = (SliderMode_t)( SLIDER_MODE_FIRST_DRAG_MODE + type );
+	// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+	m_SliderMode = static_cast<SliderMode_t>( SLIDER_MODE_FIRST_DRAG_MODE + to_underlying( type ) );
 	m_nDragStartPosition[ 0 ] = x;
 	m_nDragStartPosition[ 1 ] = y;
 	m_nAccum[ 0 ] = m_nAccum[ 1 ] = 0;
@@ -535,7 +536,8 @@ void CAttributeSlider::EnterTextEntryMode( AnimationControlType_t type, bool bRe
 	if ( m_bTransform )
 		return;
 
-	m_SliderMode = (SliderMode_t)( SLIDER_MODE_FIRST_TEXT_MODE + type );
+	// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+	m_SliderMode = static_cast<SliderMode_t>( SLIDER_MODE_FIRST_TEXT_MODE + to_underlying( type ) );
 
 	// For double-clicking, ignore the value set by the first single mouse click
 	if ( !bRelatchValues )

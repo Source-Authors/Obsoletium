@@ -15,6 +15,7 @@
 #include "materialsystem/imaterial.h"
 #include <cfloat>
 #include <cstring>
+#include "tier0/commonmacros.h"
 #include "tier0/dbg.h"
 #include "tier2/meshutils.h"
 #include "mathlib/mathlib.h"
@@ -72,7 +73,8 @@ enum WriteCombineOrdering_t
 	MB_FIELD_COLOR,
 	MB_FIELD_SPECULAR,
 	MB_FIELD_TEXCOORD_FIRST,
-	MB_FIELD_TEXCOORD_LAST = MB_FIELD_TEXCOORD_FIRST + VERTEX_MAX_TEXTURE_COORDINATES - 1,
+	// dimhotepus: Fix deprecated in C++20 arithmetic on different enum types.
+	MB_FIELD_TEXCOORD_LAST = MB_FIELD_TEXCOORD_FIRST + to_underlying( VERTEX_MAX_TEXTURE_COORDINATES ) - 1,
 	MB_FIELD_TANGENT_S,
 	MB_FIELD_TANGENT_T,
 	MB_FIELD_USERDATA,

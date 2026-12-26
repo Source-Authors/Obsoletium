@@ -3554,7 +3554,8 @@ bool CGameMovement::CheckWater( void )
 			// BUGBUG -- this depends on the value of an unspecified enumerated type
 			// The deeper we are, the stronger the current.
 			Vector temp;
-			VectorMA( player->GetBaseVelocity(), 50.0f*player->GetWaterLevel(), v, temp );
+			// dimhotepus: Fix deprecated in C++20 float * enum.
+			VectorMA( player->GetBaseVelocity(), 50.0f*to_underlying(player->GetWaterLevel()), v, temp );
 			player->SetBaseVelocity( temp );
 		}
 	}

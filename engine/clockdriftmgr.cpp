@@ -165,7 +165,8 @@ float CClockDriftMgr::GetCurrentClockDifference() const
 	for ( int i=0; i < NUM_CLOCKDRIFT_SAMPLES; i++ )
 		total += m_ClockOffsets[i];
 
-	return total / NUM_CLOCKDRIFT_SAMPLES;
+	// dimhotepus: Fix deprecated in C++20 float / enum.
+	return total / to_underlying( NUM_CLOCKDRIFT_SAMPLES );
 }
 
 

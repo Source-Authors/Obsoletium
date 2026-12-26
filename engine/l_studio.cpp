@@ -1253,7 +1253,8 @@ LightingState_t *CModelRender::TimeAverageLightingState( ModelInstanceHandle_t h
 		return pLightingState;
 
 	ModelInstance_t &inst = m_ModelInstances[handle];
-	if ( inst.m_flLightingTime == CURRENT_LIGHTING_UNINITIALIZED )
+	// dimhotepus: Fix deprecated in C++20 float == enum.
+	if ( inst.m_flLightingTime == to_underlying( CURRENT_LIGHTING_UNINITIALIZED ) )
 	{
 		SnapCurrentLightingState( inst, pLightingState );
 		return pLightingState;

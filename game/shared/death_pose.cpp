@@ -32,7 +32,8 @@ void GetRagdollCurSequenceWithDeathPose( C_BaseAnimating *entity, matrix3x4_t *c
 
 		entity->SetSequence( activity );
 
-		entity->SetCycle( (float)frame / MAX_DEATHPOSE_FRAMES );
+		// dimhotepus: Fix deprecated in C++20 float / enum.
+		entity->SetCycle( static_cast<float>( frame ) / to_underlying( MAX_DEATHPOSE_FRAMES ) );
 
 		entity->SetAbsOrigin( vAdjustedOrigin );
 

@@ -1781,7 +1781,8 @@ void CNPC_Strider::RunTask( const Task_t *pTask )
    		break;
 
 	case TASK_PLAY_SEQUENCE:
-		if( m_bFastCrouch && pTask->flTaskData == ACT_CROUCH )
+		// dimhotepus: Fix deprecated in C++20 float == enum.
+		if( m_bFastCrouch && pTask->flTaskData == to_underlying( ACT_CROUCH ) )
 		{
 			SetPlaybackRate( 10.0f );
 			if( IsSequenceFinished() )

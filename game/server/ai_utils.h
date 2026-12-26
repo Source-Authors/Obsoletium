@@ -70,7 +70,8 @@ public:
 
 	bool IsMarkSet()
 	{
-		return ( m_flMarkTolerance != NO_MARK );
+		// dimhotepus: Fix deprecated in C++20 enum != float.
+		return ( m_flMarkTolerance != to_underlying( NO_MARK ) );
 	}
 
 	bool TargetMoved( CBaseEntity *pEntity )

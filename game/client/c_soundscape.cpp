@@ -917,7 +917,8 @@ void C_SoundscapeSystem::ProcessPlayRandom( KeyValues *pPlayRandom, const subsou
 		{
 			interval_t atten = ReadInterval( pKey->GetString() );
 			sound.soundlevel.start = ATTN_TO_SNDLVL( atten.start );
-			sound.soundlevel.range = ATTN_TO_SNDLVL( atten.start + atten.range ) - sound.soundlevel.start;
+			// dimhotepus: Fix deprecated in C++20 enum - float.
+			sound.soundlevel.range = to_underlying( ATTN_TO_SNDLVL( atten.start + atten.range ) ) - sound.soundlevel.start;
 		}
 		else if ( V_strieq( pKey->GetName(), "soundlevel" ) )
 		{

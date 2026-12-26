@@ -386,7 +386,8 @@ void CFlextalkActor::ProcessSceneEvents( void )
 		} 
 		else if (m_flextime < gpGlobals->curtime)
 		{
-			m_flextime = gpGlobals->curtime + random->RandomFloat( 0.3f, 0.5f ) * (30.0f / GetNumFlexControllers());
+			// dimhotepus: Fix deprecated in C++20 float / enum.
+			m_flextime = gpGlobals->curtime + random->RandomFloat( 0.3f, 0.5f ) * ( 30.0f / to_underlying( GetNumFlexControllers() ) );
 			m_flexnum = (LocalFlexController_t)random->RandomInt( 0, GetNumFlexControllers() - 1 );
 
 			if (m_flextarget[m_flexnum] == 1)

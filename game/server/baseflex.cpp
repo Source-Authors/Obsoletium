@@ -2498,7 +2498,8 @@ void CFlexCycler::Think( void )
 			for ( LocalFlexController_t i = LocalFlexController_t(0); i < GetNumFlexControllers(); i++ )
 			{
 				// Throw a differently offset sine wave on all of the flex controllers
-				float fFlexTime = i * (1.0f / (float)GetNumFlexControllers()) + gpGlobals->curtime;
+				// dimhotepus: Fix deprecated in C++20 enum * float.
+				float fFlexTime = to_underlying( i ) * ( 1.0f / to_underlying( GetNumFlexControllers() ) ) + gpGlobals->curtime;
 				m_flextarget[i] = sinf( fFlexTime ) * 0.5f + 0.5f;
 				SetFlexWeight( i, m_flextarget[i] );
 			}
@@ -2563,7 +2564,8 @@ void CFlexCycler::Think( void )
 		else if (m_flextime < gpGlobals->curtime)
 		{
 			// m_flextime = gpGlobals->curtime + 1.0; // RandomFloat( 0.1, 0.5 );
-			m_flextime = gpGlobals->curtime + random->RandomFloat( 0.3f, 0.5f ) * (30.0f / GetNumFlexControllers());
+			// dimhotepus: Fix deprecated in C++20 float / enum.
+			m_flextime = gpGlobals->curtime + random->RandomFloat( 0.3f, 0.5f ) * ( 30.0f / to_underlying( GetNumFlexControllers() ) );
 			m_flexnum = (LocalFlexController_t)random->RandomInt( 0, GetNumFlexControllers() - 1 );
 
 			// m_flexnum = (pflex->num + 1) % r_psubmodel->numflexes;
