@@ -135,7 +135,7 @@ SpewRetval_t DefaultSpew( SpewType_t spew_type, const char *raw )
 			// exit() runs atexit handlers and static destructors. If one of them (or
 			// another thread) reports an error meanwhile we would call exit() again,
 			// which is undefined behavior: terminate immediately instead.
-			static std::atomic_flag is_exiting{ ATOMIC_FLAG_INIT };
+			static std::atomic_flag is_exiting = ATOMIC_FLAG_INIT;
 			if ( is_exiting.test_and_set() )
 			{
 				std::_Exit( ENOTRECOVERABLE );
