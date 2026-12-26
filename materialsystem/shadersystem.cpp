@@ -809,8 +809,8 @@ void CShaderSystem::CreateDebugMaterials()
 
 	KeyValues *pVMTKeyValues[MATERIAL_DEBUG_COUNT];
 
-	int i;
-	for ( i = 0; i < MATERIAL_DEBUG_COUNT; ++i )
+	// dimhotepus: Scope i to the loop, the loop below declares its own.
+	for ( int i = 0; i < MATERIAL_DEBUG_COUNT; ++i )
 	{
 		pVMTKeyValues[i] = new KeyValues( s_pDebugShaderName[i] );
 	}

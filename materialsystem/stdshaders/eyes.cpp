@@ -109,9 +109,10 @@ BEGIN_VS_SHADER( Eyes_dx8,
 		}
 		else if ( params[CLOAKPASSENABLED]->GetIntValue() )
 		{
-			CloakBlendedPassVars_t info;
-			SetupVarsCloakBlendedPass( info );
-			InitParamsCloakBlendedPass( this, params, pMaterialName, info );
+			// dimhotepus: info -> cloakInfo.
+			CloakBlendedPassVars_t cloakInfo;
+			SetupVarsCloakBlendedPass( cloakInfo );
+			InitParamsCloakBlendedPass( this, params, pMaterialName, cloakInfo );
 		}
 	}
 
@@ -132,9 +133,10 @@ BEGIN_VS_SHADER( Eyes_dx8,
 		// Cloak Pass
 		if ( params[CLOAKPASSENABLED]->GetIntValue() )
 		{
-			CloakBlendedPassVars_t info;
-			SetupVarsCloakBlendedPass( info );
-			InitCloakBlendedPass( this, params, info );
+			// dimhotepus: info -> cloakInfo.
+			CloakBlendedPassVars_t cloakInfo;
+			SetupVarsCloakBlendedPass( cloakInfo );
+			InitCloakBlendedPass( this, params, cloakInfo );
 		}
 	}
 

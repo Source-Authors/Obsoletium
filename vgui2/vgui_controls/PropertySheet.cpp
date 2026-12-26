@@ -1050,8 +1050,8 @@ void PropertySheet::PerformLayout()
 			// dimhotepus: TF2 backport. Scale UI.
 			int tabHeight = IsSmallTabs() ? (m_iTabHeightSmall-QuickPropScale( 1 )) : (m_iTabHeight-QuickPropScale( 1 ));
 
-			int width, tall;
-			m_PageTabs[i]->GetSize(width, tall);
+			// dimhotepus: Only the width is used, the height shadowed tall above.
+			int width = m_PageTabs[i]->GetWide();
 
 			if ( m_bTabFitText )
 			{

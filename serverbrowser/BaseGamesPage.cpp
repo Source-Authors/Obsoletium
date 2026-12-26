@@ -464,9 +464,7 @@ void CBaseGamesPage::PrepareQuickListMap( const char *pMapName, int iListID )
 
 	V_strlower( szMapName );
 
-	char path[ 512 ];
-	V_sprintf_safe( path, "maps/%s.bsp", szMapName );
-	
+	// dimhotepus: Drop the unused path here, the quick list branch builds its own.
 	int iIndex = m_quicklistserverlist.Find( szMapName );
 
 	if ( m_quicklistserverlist.IsValidIndex( iIndex ) == false )

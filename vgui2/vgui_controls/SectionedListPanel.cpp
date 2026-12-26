@@ -584,7 +584,6 @@ public:
 				// dimhotepus: TF2 backport. Scale UI.
 				int imageContentWide = 0, imageContentTall = 0;
 				int imageWide = 0, imageTall = 0;
-				int wide;
 				if ( image )
 				{
 					image->GetContentSize( imageContentWide, imageContentTall );
@@ -596,16 +595,10 @@ public:
 					}
 				}
 
-				if (maxWidth >= 0)
-				{
-					wide = maxWidth;
-				}
-				else
-				{
-					wide = imageWide;
-				}
+				// dimhotepus: wide -> columnWide.
+				const int columnWide = maxWidth >= 0 ? maxWidth : imageWide;
 
-				xpos += wide;//max(maxWidth,wide);
+				xpos += columnWide;//max(maxWidth,columnWide);
 				surface()->DrawOutlinedRect( xpos, 0, xpos, GetTall() );
 			}
 		}

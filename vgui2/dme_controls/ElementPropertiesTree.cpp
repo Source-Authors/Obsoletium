@@ -2750,9 +2750,10 @@ void CElementPropertiesTreeInternal::OnExportElement( const char *pFullPath, Key
 	else
 	{
 		// HACK - this is just a temporary hack - we should really force serialization to traverse past fileid changes in this case
-		KeyValues *item = selection[ 0 ];
-		CDmElement *pOwner = GetElementKeyValue< CDmElement >( item, "ownerelement" );
-		DmFileId_t fileid = pOwner->GetFileId();
+		// dimhotepus: item -> pFirstItem, pOwner -> pFirstOwner.
+		KeyValues *pFirstItem = selection[ 0 ];
+		CDmElement *pFirstOwner = GetElementKeyValue< CDmElement >( pFirstItem, "ownerelement" );
+		const DmFileId_t fileid = pFirstOwner->GetFileId();
 
 		pRoot = CreateElement< CDmElement >( pFullPath, fileid );
 		CDmrElementArray<> children( pRoot, "children", true );
@@ -3143,15 +3144,16 @@ void CElementPropertiesTreeInternal::GenerateContextMenu( intp itemIndex, [[mayb
 			CDmElement *pOwnerElement = GetElementKeyValue< CDmElement >( kv, "ownerelement" );
 			const char *pAttributeName2 = kv->GetString( "attributeName" );
 
-			const CDmrElementArray<> array( pOwnerElement, pAttributeName2 );
-			if ( !array.IsValid() )
+			// dimhotepus: array -> elementArray.
+			const CDmrElementArray<> elementArray( pOwnerElement, pAttributeName2 );
+			if ( !elementArray.IsValid() )
 				continue; // value attribute, value array item, or value array
 
 			// element array attribute
-			intp nCount = array.Count();
+			intp nCount = elementArray.Count();
 			for ( intp j = 0; j < nCount; ++j )
 			{
-				CDmElement *pElement3 = array[ j ];
+				CDmElement *pElement3 = elementArray[ j ];
 				if ( !pElement3 )
 					continue;
 

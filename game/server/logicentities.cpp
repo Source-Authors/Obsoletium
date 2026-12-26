@@ -1219,10 +1219,8 @@ void CMultiSource::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 	if ( IsTriggered( pActivator ) )
 	{
 		DevMsg( 2, "Multisource %s enabled (%d inputs)\n", GetDebugName(), m_iTotal );
-		USE_TYPE useType = USE_TOGGLE;
-		if ( m_globalstate != NULL_STRING )
-			useType = USE_ON;
-
+		// dimhotepus: Drop the use type computed here: nothing read it (outputs
+		// fire without one), and it shadowed the useType parameter (C4457).
 		m_OnTrigger.FireOutput(pActivator, this);
 	}
 }

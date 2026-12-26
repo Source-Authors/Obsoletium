@@ -2400,11 +2400,12 @@ void CSceneEntity::PrefetchAnimBlocks( CChoreoScene *scene )
 								// Now look up the animblock
 								// dimhotepus: seqdesc -> seqdesc2. 
 								mstudioseqdesc_t &seqdesc2 = pStudioHdr->pSeqdesc( seq );
-								for ( int i = 0 ; i < seqdesc2.groupsize[ 0 ] ; ++i )
+								// dimhotepus: i -> x, j -> y, i is the event index.
+								for ( int x = 0 ; x < seqdesc2.groupsize[ 0 ] ; ++x )
 								{
-									for ( int j = 0; j < seqdesc2.groupsize[ 1 ]; ++j )
+									for ( int y = 0; y < seqdesc2.groupsize[ 1 ]; ++y )
 									{
-										int animation = seqdesc2.anim( i, j );
+										int animation = seqdesc2.anim( x, y );
 										int baseanimation = pStudioHdr->iRelativeAnim( seq, animation );
 										mstudioanimdesc_t &animdesc = pStudioHdr->pAnimdesc( baseanimation );
 
@@ -2423,14 +2424,14 @@ void CSceneEntity::PrefetchAnimBlocks( CChoreoScene *scene )
 											++resident;
 											if ( spew > 1 )
 											{
-												Msg( "%s:%s[%i:%i] was resident\n", pStudioHdr->pszName(), animdesc.pszName(), i, j );
+												Msg( "%s:%s[%i:%i] was resident\n", pStudioHdr->pszName(), animdesc.pszName(), x, y );
 											}
 										}
 										else
 										{
 											if ( spew != 0 )
 											{
-												Msg( "%s:%s[%i:%i] async load\n", pStudioHdr->pszName(), animdesc.pszName(), i, j );
+												Msg( "%s:%s[%i:%i] async load\n", pStudioHdr->pszName(), animdesc.pszName(), x, y );
 											}
 										}
 									}

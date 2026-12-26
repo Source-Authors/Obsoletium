@@ -447,10 +447,11 @@ float CalculatePhysicsImpactDamage( int index, gamevcollisionevent_t *pEvent, co
 			CBasePlayer *pPlayer2 = UTIL_GetLocalPlayer();
 			if ( pPlayer2 )
 			{
-				float mass = pPlayer2->GetHeldObjectMass( pEvent->pObjects[index] );
-				if ( mass > 0 )
+				// dimhotepus: mass -> heldMass.
+				const float heldMass = pPlayer2->GetHeldObjectMass( pEvent->pObjects[index] );
+				if ( heldMass > 0 )
 				{
-					invMass = 1.0f / mass;
+					invMass = 1.0f / heldMass;
 				}
 			}
 		}

@@ -1155,7 +1155,8 @@ void CNPC_BaseZombie::DieChopped( const CTakeDamageInfo &info )
 
 		for ( int i = 0 ; i < 4 ; i++ )
 		{
-			Vector vecSpot = WorldSpaceCenter();
+			// dimhotepus: Reuse vecSpot above, as the first loop does.
+			vecSpot = WorldSpaceCenter();
 
 			vecSpot.x += random->RandomFloat( -12, 12 ); 
 			vecSpot.y += random->RandomFloat( -12, 12 ); 
@@ -2422,13 +2423,14 @@ void CNPC_BaseZombie::ReleaseHeadcrab( const Vector &vecOrigin, const Vector &ve
 
 				for ( int i = 0 ; i < 3 ; i++ )
 				{
-					Vector vecSpot = pGib->WorldSpaceCenter();
+					// dimhotepus: vecSpot -> vecDrip, vecSpot above is the crab spawn point.
+					Vector vecDrip = pGib->WorldSpaceCenter();
 					
-					vecSpot.x += random->RandomFloat( -8, 8 ); 
-					vecSpot.y += random->RandomFloat( -8, 8 ); 
-					vecSpot.z += random->RandomFloat( -8, 8 ); 
+					vecDrip.x += random->RandomFloat( -8, 8 ); 
+					vecDrip.y += random->RandomFloat( -8, 8 ); 
+					vecDrip.z += random->RandomFloat( -8, 8 ); 
 
-					UTIL_BloodDrips( vecSpot, vec3_origin, BLOOD_COLOR_YELLOW, 50 );
+					UTIL_BloodDrips( vecDrip, vec3_origin, BLOOD_COLOR_YELLOW, 50 );
 				}
 			}
 		}

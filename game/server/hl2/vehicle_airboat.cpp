@@ -1671,9 +1671,10 @@ void CPropAirboat::FireGun( )
 	CAPCMissile *pEnt = FindAPCMissileInCone( vecEyePosition, vecEyeDirection, 2.5f );
 	if ( pEnt && (pEnt->GetHealth() > 0) )
 	{
-		CTakeDamageInfo info( this, this, 1, DMG_AIRBOAT );
-		CalculateBulletDamageForce( &info, ammoType, vecRay, pEnt->WorldSpaceCenter() );
-		pEnt->TakeDamage( info );
+		// dimhotepus: info -> damageInfo.
+		CTakeDamageInfo damageInfo( this, this, 1, DMG_AIRBOAT );
+		CalculateBulletDamageForce( &damageInfo, ammoType, vecRay, pEnt->WorldSpaceCenter() );
+		pEnt->TakeDamage( damageInfo );
 
 		Vector vecVelocity = pEnt->GetAbsVelocity();
 
