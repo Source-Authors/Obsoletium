@@ -117,7 +117,7 @@ class AI_Response;
 class CAI_ExpresserSink
 {
 public:
-	virtual void OnSpokeConcept( [[maybe_unused]] AIConcept_t concept, [[maybe_unused]] AI_Response *response )	{};
+	virtual void OnSpokeConcept( [[maybe_unused]] AIConcept_t speechConcept, [[maybe_unused]] AI_Response *response )	{};
 	virtual void OnStartSpeaking()						{}
 	virtual bool UseSemaphore()							{ return true; }
 };
@@ -156,11 +156,11 @@ public:
 
 	// --------------------------------
 	
-	bool Speak( AIConcept_t concept, const char *modifiers = NULL, char *pszOutResponseChosen = NULL, size_t bufsize = 0, IRecipientFilter *filter = NULL );
+	bool Speak( AIConcept_t speechConcept, const char *modifiers = NULL, char *pszOutResponseChosen = NULL, size_t bufsize = 0, IRecipientFilter *filter = NULL );
 
 	// These two methods allow looking up a response and dispatching it to be two different steps
-	bool SpeakFindResponse( AI_Response &response, AIConcept_t concept, const char *modifiers = NULL );
-	bool SpeakDispatchResponse( AIConcept_t concept, AI_Response &response, IRecipientFilter *filter = NULL );
+	bool SpeakFindResponse( AI_Response &response, AIConcept_t speechConcept, const char *modifiers = NULL );
+	bool SpeakDispatchResponse( AIConcept_t speechConcept, AI_Response &response, IRecipientFilter *filter = NULL );
 	float GetResponseDuration( AI_Response &response );
 
 	virtual int SpeakRawSentence( const char *pszSentence, float delay, float volume = VOL_NORM, soundlevel_t soundlevel = SNDLVL_TALKING, CBaseEntity *pListener = NULL );
@@ -178,11 +178,11 @@ public:
 
 	// --------------------------------
 	
-	bool CanSpeakConcept( AIConcept_t concept );
-	bool SpokeConcept( AIConcept_t concept );
-	float GetTimeSpokeConcept( AIConcept_t concept ); // returns -1 if never
-	void SetSpokeConcept( AIConcept_t concept, AI_Response *response, bool bCallback = true );
-	void ClearSpokeConcept( AIConcept_t concept );
+	bool CanSpeakConcept( AIConcept_t speechConcept );
+	bool SpokeConcept( AIConcept_t speechConcept );
+	float GetTimeSpokeConcept( AIConcept_t speechConcept ); // returns -1 if never
+	void SetSpokeConcept( AIConcept_t speechConcept, AI_Response *response, bool bCallback = true );
+	void ClearSpokeConcept( AIConcept_t speechConcept );
 	
 	// --------------------------------
 	
@@ -280,11 +280,11 @@ class CAI_ExpresserHost : public BASE_NPC, protected CAI_ExpresserSink
 public:
 	virtual void	NoteSpeaking( float duration, float delay );
 
-	virtual bool 	Speak( AIConcept_t concept, const char *modifiers = NULL, char *pszOutResponseChosen = NULL, size_t bufsize = 0, IRecipientFilter *filter = NULL );
+	virtual bool 	Speak( AIConcept_t speechConcept, const char *modifiers = NULL, char *pszOutResponseChosen = NULL, size_t bufsize = 0, IRecipientFilter *filter = NULL );
 
 	// These two methods allow looking up a response and dispatching it to be two different steps
-	bool			SpeakFindResponse( AI_Response& response, AIConcept_t concept, const char *modifiers = NULL );
-	bool 			SpeakDispatchResponse( AIConcept_t concept, AI_Response& response );
+	bool			SpeakFindResponse( AI_Response& response, AIConcept_t speechConcept, const char *modifiers = NULL );
+	bool 			SpeakDispatchResponse( AIConcept_t speechConcept, AI_Response& response );
 	virtual void	PostSpeakDispatchResponse( AIConcept_t, AI_Response& ) { return; }
 	float 			GetResponseDuration( AI_Response& response );
 
@@ -294,9 +294,9 @@ public:
 	bool CanSpeak()					{ return this->GetExpresser()->CanSpeak(); }
 	bool CanSpeakAfterMyself()		{ return this->GetExpresser()->CanSpeakAfterMyself(); }
 
-	void SetSpokeConcept( AIConcept_t concept, AI_Response *response, bool bCallback = true ) 		{ this->GetExpresser()->SetSpokeConcept( concept, response, bCallback ); }
-	float GetTimeSpokeConcept( AIConcept_t concept )												{ return this->GetExpresser()->GetTimeSpokeConcept( concept ); }
-	bool SpokeConcept( AIConcept_t concept )														{ return this->GetExpresser()->SpokeConcept( concept ); }
+	void SetSpokeConcept( AIConcept_t speechConcept, AI_Response *response, bool bCallback = true ) 		{ this->GetExpresser()->SetSpokeConcept( speechConcept, response, bCallback ); }
+	float GetTimeSpokeConcept( AIConcept_t speechConcept )												{ return this->GetExpresser()->GetTimeSpokeConcept( speechConcept ); }
+	bool SpokeConcept( AIConcept_t speechConcept )														{ return this->GetExpresser()->SpokeConcept( speechConcept ); }
 
 protected:
 	int 			PlaySentence( const char *pszSentence, float delay, float volume = VOL_NORM, soundlevel_t soundlevel = SNDLVL_TALKING, CBaseEntity *pListener = NULL );
@@ -318,10 +318,10 @@ inline void CAI_ExpresserHost<BASE_NPC>::NoteSpeaking( float duration, float del
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 template <class BASE_NPC>
-inline bool CAI_ExpresserHost<BASE_NPC>::Speak( AIConcept_t concept, const char *modifiers /*= NULL*/, char *pszOutResponseChosen /*=NULL*/, size_t bufsize /* = 0 */, IRecipientFilter *filter /* = NULL */ ) 
+inline bool CAI_ExpresserHost<BASE_NPC>::Speak( AIConcept_t speechConcept, const char *modifiers /*= NULL*/, char *pszOutResponseChosen /*=NULL*/, size_t bufsize /* = 0 */, IRecipientFilter *filter /* = NULL */ ) 
 {
 	AssertOnce( this->GetExpresser()->GetOuter() == this );
-	return this->GetExpresser()->Speak( concept, modifiers, pszOutResponseChosen, bufsize, filter ); 
+	return this->GetExpresser()->Speak( speechConcept, modifiers, pszOutResponseChosen, bufsize, filter ); 
 }
 
 //-----------------------------------------------------------------------------
@@ -360,19 +360,19 @@ inline IResponseSystem *CAI_ExpresserHost<BASE_NPC>::GetResponseSystem()
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 template <class BASE_NPC>
-inline bool CAI_ExpresserHost<BASE_NPC>::SpeakFindResponse( AI_Response& response, AIConcept_t concept, const char *modifiers /*= NULL*/ )
+inline bool CAI_ExpresserHost<BASE_NPC>::SpeakFindResponse( AI_Response& response, AIConcept_t speechConcept, const char *modifiers /*= NULL*/ )
 {
-	return this->GetExpresser()->SpeakFindResponse( response, concept, modifiers );
+	return this->GetExpresser()->SpeakFindResponse( response, speechConcept, modifiers );
 }
 
 //-----------------------------------------------------------------------------
 //-----------------------------------------------------------------------------
 template <class BASE_NPC>
-inline bool CAI_ExpresserHost<BASE_NPC>::SpeakDispatchResponse( AIConcept_t concept, AI_Response& response )
+inline bool CAI_ExpresserHost<BASE_NPC>::SpeakDispatchResponse( AIConcept_t speechConcept, AI_Response& response )
 {
-	if ( this->GetExpresser()->SpeakDispatchResponse( concept, response ) )
+	if ( this->GetExpresser()->SpeakDispatchResponse( speechConcept, response ) )
 	{
-		PostSpeakDispatchResponse( concept, response );
+		PostSpeakDispatchResponse( speechConcept, response );
 		return true;
 	}
 

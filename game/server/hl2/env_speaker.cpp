@@ -65,8 +65,8 @@ void CSpeaker::Spawn( void )
 		return;
 	}
 
-//	const char *concept = STRING( m_iszConcept );
-//	if ( Q_isempty( concept ) )
+//	const char *speechConcept = STRING( m_iszConcept );
+//	if ( Q_isempty( speechConcept ) )
 //	{
 //		Warning( "'speaker' entity using rule set %s with empty concept string\n", soundfile );
 //	}
