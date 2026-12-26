@@ -2469,7 +2469,9 @@ void COcclusionSystem::RecomputeOccluderEdgeList()
 
 		// Skip the occluder if it's in a disconnected area
 		// RaphaelIT7: or if it's in no area at all (-1)
-		if ( pOccluders[i].area < 0 || (cl.m_chAreaBits[pOccluders[i].area >> 3] & (1 << ( pOccluders[i].area & 0x7 )) ) == 0 )
+		// Skip the occluder if it's in a disconnected area, or in none (-1).
+		const int nArea = pOccluders[i].area;
+		if ( nArea < 0 || ( cl.m_chAreaBits[nArea >> 3] & ( 1 << ( nArea & 0x7 ) ) ) == 0 )
 			continue;
 
 		int nSurfID = pOccluders[i].firstpoly;
