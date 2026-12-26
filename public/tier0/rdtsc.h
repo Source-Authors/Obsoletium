@@ -11,7 +11,6 @@
 #include "arch.h"      // PLATFORM_INTEL, PLATFORM_ARM_64
 #include "compiler.h"  // FORCEINLINE
 
-#include <chrono>      // steady_clock (generic fallback)
 #include <cstdint>
 #if defined( _WIN32 )
 #include <intrin.h>     // __rdtsc, __rdtscp, _mm_lfence
@@ -104,6 +103,9 @@
 }
 
 #else
+
+// dimhotepus: Include only if needed.
+#include <chrono>      // steady_clock (generic fallback)
 
 // Generic fallback (32-bit ARM, others): monotonic clock ticks.
 [[nodiscard]] inline uint64_t Plat_Rdtsc()
