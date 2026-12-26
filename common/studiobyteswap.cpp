@@ -13,6 +13,8 @@
 #include "studiobyteswap.h"
 #include "vphysics_interface.h"
 
+#include <type_traits>
+
 #undef ALIGN4
 #define ALIGN4( a ) a = AlignValue( a, 4 )
 
@@ -156,6 +158,22 @@ T SrcNative( T *idx )
 	return ret;
 }
 
+// dimhotepus: Takes the field's value, not its address. The .vtx structs
+// are #pragma pack(1) and some have odd sizes (StripHeader_t is 27), so
+// &field can be a misaligned T* (C4366). Reading through it is UB, and
+// clang loads it as aligned (lw on riscv64). A by-value read is safe.
+// Own name, not a SrcNative overload: a pointer field passed here fails to
+// compile instead of silently picking SrcNative( T * ) and dereferencing.
+template< class T, std::enable_if_t<std::is_arithmetic_v<T> || std::is_enum_v<T>, int> = 0 >
+[[nodiscard]] T SrcNativeValue( T value )
+{
+	if ( !g_bNativeSrc )
+	{
+		g_Swap.SwapBuffer( &value );
+	}
+	return value;
+}
+
 template< class T >
 T DestNative( T *idx )
 {
@@ -178,17 +196,19 @@ T DestNative( T *idx )
 //----------------------------------------------------------------------
 //	Declares src/dest byte pointers and sets them to some index offset in the buffers.
 //----------------------------------------------------------------------
+// dimhotepus: Index and count fields go by value, not &field: .vtx fields
+// can be misaligned. See SrcNativeValue.
 #define DECLARE_INDEX_POINTERS( ptr, base, index ) \
-	byte *ptr##Src = (byte*)base##Src + SrcNative( &base##Src->index );	\
-	byte *ptr##Dest = (byte*)base##Dest + SrcNative( &base##Src->index );
+	byte *ptr##Src = (byte*)base##Src + SrcNativeValue( base##Src->index );	\
+	byte *ptr##Dest = (byte*)base##Dest + SrcNativeValue( base##Src->index );
 
 //----------------------------------------------------------------------
 //	Declares src/dest byte pointers and sets them to some index offset in the buffers.
 //	If src pointer is misaligned, the fixup method is called.
 //----------------------------------------------------------------------
 #define DECLARE_INDEX_POINTERS_FIXUP( ptr, base, index ) \
-	byte *ptr##Src = (byte*)base##Src + SrcNative( &base##Src->index );	\
-	byte *ptr##Dest = (byte*)base##Dest + SrcNative( &base##Src->index ); \
+	byte *ptr##Src = (byte*)base##Src + SrcNativeValue( base##Src->index );	\
+	byte *ptr##Dest = (byte*)base##Dest + SrcNativeValue( base##Src->index ); \
 	FIXUP_OFFSETS( ptr, base, index )
 
 //----------------------------------------------------------------------
@@ -203,23 +223,23 @@ T DestNative( T *idx )
 //	Same as DECLARE_INDEX_POINTERS, but reuses existing byte pointers.
 //----------------------------------------------------------------------
 #define SET_INDEX_POINTERS( ptr, base, index ) \
-	ptr##Src = (byte*)base##Src + SrcNative( &base##Src->index );	\
-	ptr##Dest = (byte*)base##Dest + SrcNative( &base##Src->index );
+	ptr##Src = (byte*)base##Src + SrcNativeValue( base##Src->index );	\
+	ptr##Dest = (byte*)base##Dest + SrcNativeValue( base##Src->index );
 
 //----------------------------------------------------------------------
 //	Same as DECLARE_INDEX_POINTERS, but reuses existing byte pointers.
 //	If src pointer is misaligned, the fixup method is called.
 //----------------------------------------------------------------------
 #define SET_INDEX_POINTERS_FIXUP( ptr, base, index ) \
-	ptr##Src = (byte*)base##Src + SrcNative( &base##Src->index );	\
-	ptr##Dest = (byte*)base##Dest + SrcNative( &base##Src->index ); \
+	ptr##Src = (byte*)base##Src + SrcNativeValue( base##Src->index );	\
+	ptr##Dest = (byte*)base##Dest + SrcNativeValue( base##Src->index ); \
 	FIXUP_OFFSETS( ptr, base, index )
 
 //----------------------------------------------------------------------
 //	for() loop header, updates all three object pointers (src,dest,native)
 //----------------------------------------------------------------------
 #define ITERATE_BLOCK( objPtr, count ) \
-	for ( int objPtr##_idx = 0; objPtr##_idx < SrcNative( &count ); ++objPtr##_idx, ++objPtr, ++objPtr##Src, ++objPtr##Dest )
+	for ( int objPtr##_idx = 0; objPtr##_idx < SrcNativeValue( count ); ++objPtr##_idx, ++objPtr, ++objPtr##Src, ++objPtr##Dest )
 
 //----------------------------------------------------------------------
 //	Checks for misaligned source pointer, then calculates the necessary fixup,
@@ -661,6 +681,8 @@ intp ByteswapVTX( void *pDestBase, const void *pSrcBase, const intp fileSize )
 	byte *pDataSrc = (byte*)pSrcBase;
 	byte *pDataDest = (byte*)pDestBase;
 
+	// dimhotepus: Read header fields with SrcNativeValue, never
+	// SrcNative( &field ): OptimizedModel structs are packed.
 	DECLARE_OBJECT_POINTERS( pVtxHeader, pData, OptimizedModel::FileHeader_t )
 	WriteObjects( pVtxHeaderDest, pVtxHeaderSrc );
 
@@ -692,7 +714,7 @@ intp ByteswapVTX( void *pDestBase, const void *pSrcBase, const intp fileSize )
 				/** MESHES **/
 				
 				unsigned int prevOffset = meshOffset;
-				meshOffset = SrcNative( &pModelLODHeader->meshOffset );
+				meshOffset = SrcNativeValue( pModelLODHeader->meshOffset );
 				if ( prevOffset - sizeof(OptimizedModel::ModelLODHeader_t) == meshOffset )
 				{
 					// This LOD shares data with the previous LOD - don't reswap.
@@ -716,12 +738,12 @@ intp ByteswapVTX( void *pDestBase, const void *pSrcBase, const intp fileSize )
 						/** STRIP VERTS **/
 
 						SET_INDEX_POINTERS( pData, pStripGroupHeader, vertOffset )
-						WriteObjects<OptimizedModel::Vertex_t>( pDataDest, pDataSrc, SrcNative( &pStripGroupHeader->numVerts ) );
+						WriteObjects<OptimizedModel::Vertex_t>( pDataDest, pDataSrc, SrcNativeValue( pStripGroupHeader->numVerts ) );
 
 						/** VERT INDICES **/
 
 						SET_INDEX_POINTERS( pData, pStripGroupHeader, indexOffset )
-						WriteBuffer<short>( pDataDest, pDataSrc, SrcNative( &pStripGroupHeader->numIndices ) );
+						WriteBuffer<short>( pDataDest, pDataSrc, SrcNativeValue( pStripGroupHeader->numIndices ) );
 
 						/** STRIPS **/
 
@@ -734,7 +756,7 @@ intp ByteswapVTX( void *pDestBase, const void *pSrcBase, const intp fileSize )
 							/** BONE STATE CHANGES **/
 
 							SET_INDEX_POINTERS( pData, pStripHeader, boneStateChangeOffset )
-							WriteObjects<OptimizedModel::BoneStateChangeHeader_t>( pDataDest, pDataSrc, SrcNative( &pStripHeader->numBoneStateChanges ) );
+							WriteObjects<OptimizedModel::BoneStateChangeHeader_t>( pDataDest, pDataSrc, SrcNativeValue( pStripHeader->numBoneStateChanges ) );
 						}					
 					}
 				}
@@ -753,7 +775,7 @@ intp ByteswapVTX( void *pDestBase, const void *pSrcBase, const intp fileSize )
 		/** MATERIAL REPLACEMENTS **/
 
 		SET_INDEX_POINTERS( pData, pMatRepListHeader, replacementOffset )
-		WriteObjects<OptimizedModel::MaterialReplacementHeader_t>( &pDataDest, &pDataSrc, SrcNative( &pMatRepListHeader->numReplacements ) );
+		WriteObjects<OptimizedModel::MaterialReplacementHeader_t>( &pDataDest, &pDataSrc, SrcNativeValue( pMatRepListHeader->numReplacements ) );
 	}
 
 	intp newFileSize = fileSize;
