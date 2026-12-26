@@ -81,13 +81,15 @@ void PropertyPage::OnKeyCodeTyped(KeyCode code)
         // left and right only get propogated to parents if our tab has focus
 	case KEY_RIGHT:
 		{
-            if (_pageTab != 0 && _pageTab->HasFocus())
+			// dimhotepus: Fix comparison under C++20.
+            if ( _pageTab.Get() != nullptr && _pageTab->HasFocus() )
                 BaseClass::OnKeyCodeTyped(code);
 			break;
 		}
 	case KEY_LEFT:
 		{
-            if (_pageTab != 0 && _pageTab->HasFocus())
+			// dimhotepus: Fix comparison under C++20.
+			if ( _pageTab.Get() != nullptr && _pageTab->HasFocus() )
                 BaseClass::OnKeyCodeTyped(code);
 			break;
 		}

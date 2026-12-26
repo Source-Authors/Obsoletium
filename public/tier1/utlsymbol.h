@@ -47,14 +47,16 @@ public:
 	[[nodiscard]] bool operator==( const char *pStr ) const;
 	// dimhotepus: Compare with nullptr.
 	[[nodiscard]] constexpr bool operator==( std::nullptr_t ) const { return m_Id == UTL_INVAL_SYMBOL; }
-	// dimhotepus: Exact match for "sym != UTL_INVAL_SYMBOL". In C++20 the
+	// dimhotepus: Exact match for "sym == UTL_INVAL_SYMBOL". In C++20 the
 	// rewritten operator==( CUtlSymbol ) (via implicit ctor) and the built-in
 	// comparison (via conversion operator) were ambiguous (UtlStringMap.h).
 	// Constrained to exactly UtlSymId_t so "sym == 0" keeps resolving as before.
+	// No operator!=: C++20 rewrites != and the reversed order ("id == sym")
+	// from this operator== only when no matching operator!= is declared
+	// (P2468R2), else "UTL_INVAL_SYMBOL == sym" is ambiguous again.  C++17
+	// compares "sym != id" and "id == sym" as built-in (conversion operator).
 	template <typename T, std::enable_if_t<std::is_same_v<T, UtlSymId_t>, int> = 0>
 	[[nodiscard]] constexpr bool operator==( T id ) const { return m_Id == id; }
-	template <typename T, std::enable_if_t<std::is_same_v<T, UtlSymId_t>, int> = 0>
-	[[nodiscard]] constexpr bool operator!=( T id ) const { return m_Id != id; }
 	
 	// Is valid?
 	[[nodiscard]] constexpr bool IsValid() const { return m_Id != UTL_INVAL_SYMBOL; }
@@ -85,6 +87,17 @@ protected:
 
 	friend class CCleanupUtlSymbolTable;
 };
+
+// dimhotepus: Comparisons with a symbol id resolve in both operand orders, in
+// C++17 and C++20 (see CUtlSymbol::operator==( T id )).
+static_assert( CUtlSymbol{ UtlSymId_t{ 1 } } == UtlSymId_t{ 1 } &&
+	UtlSymId_t{ 1 } == CUtlSymbol{ UtlSymId_t{ 1 } },
+	"Symbol equals its id in both orders." );
+static_assert( CUtlSymbol{ UtlSymId_t{ 1 } } != UTL_INVAL_SYMBOL &&
+	UTL_INVAL_SYMBOL != CUtlSymbol{ UtlSymId_t{ 1 } },
+	"Valid symbol differs from the invalid id in both orders." );
+static_assert( CUtlSymbol{} == UTL_INVAL_SYMBOL && UTL_INVAL_SYMBOL == CUtlSymbol{},
+	"Default symbol is the invalid id in both orders." );
 
 
 //-----------------------------------------------------------------------------

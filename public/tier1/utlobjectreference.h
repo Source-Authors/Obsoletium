@@ -10,6 +10,8 @@
 #include "utlintrusivelist.h"
 #include "mathlib/mathlib.h"
 
+#include <type_traits>
+
 
 // Purpose: class for keeping track of all the references that exist to an object.  When the object
 // being referenced is freed, all of the references pointing at it will become null.
@@ -94,10 +96,68 @@ public:
 	}
 
 
-	FORCEINLINE bool operator==( const CUtlReference& o ) const
+	// dimhotepus: == and != with a reference or a pointer, so neither side
+	// goes through a conversion.  C++20 also tries a == b as b == a and
+	// a != b as !(a == b); then "ref != NULL" tied between converting NULL
+	// to a temporary CUtlReference (which links into the object) and the
+	// reference to a pointer (C2666).  A != next to each == keeps C++20
+	// from rewriting them: C++17 and C++20 pick the same operator.
+	// The templates take T *, const T * or a pointer to a derived class as
+	// it is (a const T * parameter would convert T * and tie again); the
+	// const T * overloads take NULL, 0 and nullptr, which templates cannot.
+	[[nodiscard]] FORCEINLINE bool operator==( const CUtlReference& o ) const
 	{
 		return ( o.m_pObject == m_pObject );
-	}	
+	}
+
+	[[nodiscard]] FORCEINLINE bool operator!=( const CUtlReference& o ) const
+	{
+		return ( o.m_pObject != m_pObject );
+	}
+
+	template <typename U, std::enable_if_t<std::is_convertible_v<U *, const T *>, int> = 0>
+	[[nodiscard]] FORCEINLINE bool operator==( U *pObj ) const
+	{
+		return ( m_pObject == pObj );
+	}
+
+	template <typename U, std::enable_if_t<std::is_convertible_v<U *, const T *>, int> = 0>
+	[[nodiscard]] FORCEINLINE bool operator!=( U *pObj ) const
+	{
+		return ( m_pObject != pObj );
+	}
+
+	[[nodiscard]] FORCEINLINE bool operator==( const T *pObj ) const
+	{
+		return ( m_pObject == pObj );
+	}
+
+	[[nodiscard]] FORCEINLINE bool operator!=( const T *pObj ) const
+	{
+		return ( m_pObject != pObj );
+	}
+
+	template <typename U, std::enable_if_t<std::is_convertible_v<U *, const T *>, int> = 0>
+	[[nodiscard]] friend FORCEINLINE bool operator==( U *pObj, const CUtlReference& ref )
+	{
+		return ( pObj == ref.m_pObject );
+	}
+
+	template <typename U, std::enable_if_t<std::is_convertible_v<U *, const T *>, int> = 0>
+	[[nodiscard]] friend FORCEINLINE bool operator!=( U *pObj, const CUtlReference& ref )
+	{
+		return ( pObj != ref.m_pObject );
+	}
+
+	[[nodiscard]] friend FORCEINLINE bool operator==( const T *pObj, const CUtlReference& ref )
+	{
+		return ( pObj == ref.m_pObject );
+	}
+
+	[[nodiscard]] friend FORCEINLINE bool operator!=( const T *pObj, const CUtlReference& ref )
+	{
+		return ( pObj != ref.m_pObject );
+	}
 
 public:
 	CUtlReference *m_pNext;
