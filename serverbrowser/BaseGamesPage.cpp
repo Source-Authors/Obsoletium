@@ -928,10 +928,15 @@ void CBaseGamesPage::ServerResponded( int iServer, gameserveritem_t *pServerItem
 
 		if ( now ) 
 		{
-			char buf[64];
-			strftime(buf, sizeof(buf), "%a %d %b %I:%M%p", now);
-			Q_strlower(buf + strlen(buf) - 4);
-			kv->SetString("LastPlayed", buf);
+			// dimhotepus: buf -> szLastPlayed. Lower only the AM/PM suffix that
+			// strftime wrote (it returns 0 when the text does not fit).
+			char szLastPlayed[64];
+			const size_t nLastPlayedLen = strftime(szLastPlayed, sizeof(szLastPlayed), "%a %d %b %I:%M%p", now);
+			if ( nLastPlayedLen >= 4 )
+			{
+				Q_strlower(szLastPlayed + nLastPlayedLen - 4);
+			}
+			kv->SetString("LastPlayed", nLastPlayedLen ? szLastPlayed : "");
 		}
 	}
 
