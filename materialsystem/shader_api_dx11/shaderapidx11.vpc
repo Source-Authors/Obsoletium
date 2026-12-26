@@ -20,6 +20,9 @@ $Configuration
 		$AdditionalIncludeDirectories	"$BASE;..\;..\shader_api_common"
 		$PreprocessorDefinitions		"$BASE;SHADERAPIDX11;SHADER_DLL_EXPORT;PROTECTED_THINGS_ENABLE;strncpy=use_Q_strncpy_instead;_snprintf=use_Q_snprintf_instead"
 		$PreprocessorDefinitions		"$BASE;USE_ACTUAL_DX" [$WINDOWS]
+
+		// dimhotepus: <vector> includes <chrono> which relies on exceptions to be enabled.
+		$EnableC++Exceptions			"Yes (/EHsc)"	[$WINDOWS]
 	}
 
 	$Linker

@@ -23,6 +23,9 @@ $Configuration
 		$AdditionalIncludeDirectories		"$BASE;$SRCDIR/out/build"
 		$AdditionalIncludeDirectories		"$BASE;$SDL3SRCDIR;$SDL3SRCDIR/include"	[!$SDL]
 		$PreprocessorDefinitions			"$BASE;LAUNCHERONLY"
+
+		// dimhotepus: <chrono> relies on exceptions to be enabled.
+		$EnableC++Exceptions				"Yes (/EHsc)"	[$WINDOWS]
 	}
 
 	$Linker

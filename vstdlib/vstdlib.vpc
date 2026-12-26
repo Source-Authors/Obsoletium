@@ -16,7 +16,10 @@ $Configuration
 	$Compiler
 	{
 		$PreprocessorDefinitions	"$BASE;VSTDLIB_DLL_EXPORT"
-		$GCC_ExtraCompilerFlags     "-U_FORTIFY_SOURCE" [$LINUXALL]
+		$GCC_ExtraCompilerFlags		"-U_FORTIFY_SOURCE" [$LINUXALL]
+
+		// dimhotepus: <chrono> relies on exceptions to be enabled.
+		$EnableC++Exceptions		"Yes (/EHsc)"	[$WINDOWS]
 	}
 
 	$Linker

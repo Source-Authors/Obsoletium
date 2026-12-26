@@ -26,7 +26,6 @@
 #endif
 
 #include <algorithm>    // std::nth_element
-#include <chrono>       // std::chrono::steady_clock
 #include <cmath>        // std::isfinite
 #include <cstddef>      // offsetof, std::size_t
 #include <cstring>      // std::memset, std::memcpy

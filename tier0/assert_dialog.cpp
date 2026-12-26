@@ -18,6 +18,7 @@
 #endif
 
 #include <atomic>
+#include <string>
 #include <new>
 
 #include "tier0/valve_on.h"
