@@ -190,6 +190,8 @@ MatSysWindow::MatSysWindow (mxWindow *parent, int x, int y, int w, int h, const 
 //	config.m_VideoMode.m_Width = config.m_VideoMode.m_Height = 0;
 	config.SetFlag( MATSYS_VIDCFG_FLAGS_WINDOWED, true );
 	config.SetFlag( MATSYS_VIDCFG_FLAGS_RESIZING, true );
+	// RaphaelIT7: HLMV needs D3DSWAPEFFECT_COPY instead of D3DSWAPEFFECT_FLIPEX which we had migrated to
+	config.SetFlag( MATSYS_VIDCFG_FLAGS_USING_MULTIPLE_WINDOWS, true );
 
 	if (!g_pMaterialSystem->SetMode( ( void * )m_hWnd, config ) )
 	{
@@ -604,7 +606,7 @@ void DrawHelpers()
 		for (int i = 0; i < 360; i += 5)
 		{
 			// dimhotepus: Use correct rad to degrees conversion.
-			float a = RAD2DEG( i * 1.0f );
+			float a = DEG2RAD( i * 1.0f );
 
 			if (g_viewerSettings.rotating)
 				meshBuilder.Color3ub( 255, 255, 0 );
