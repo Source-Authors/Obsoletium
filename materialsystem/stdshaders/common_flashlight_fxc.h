@@ -311,7 +311,10 @@ float DoShadowPoisson16Sample( SHADOW_DEPTH_SAMPLER_PARAM( DepthSampler ), sampl
 		rotOffset.y = dot (RMatBottom.xy, vPoissonOffset[7].xy) + RMatBottom.z;
 		vLightDepths.w += SHADOW_DEPTH_COMPARE( DepthSampler, rotOffset, objDepth );
 
-		fResult = dot( vLightDepths, float4( 0.25, 0.25, 0.25, 0.25) );
+		// dimhotepus: 8 taps, two per component: average with 1/8 as the ATI paths
+		// below do. Was 1/4, giving 0..2: soft shadow edges half as wide, and eyes /
+		// teeth, which do not saturate the shadow term, twice as bright when lit.
+		fResult = dot( vLightDepths, float4( 0.125, 0.125, 0.125, 0.125 ) );
 	}
 	else if ( bFetch4 )
 	{

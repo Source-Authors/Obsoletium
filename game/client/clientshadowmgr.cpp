@@ -3928,6 +3928,35 @@ void CClientShadowMgr::SetViewFlashlightState( int nActiveFlashlightCount, Clien
 
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Slope scaled depth bias that covers the shadow filter of the
+// flashlight. The filter has a fixed size in texture space, so it reaches more
+// texels as the depth texture grows (r_flashlightdepthres 4096: about 23),
+// while the bias covers a fixed number of texels of slope (default 16).
+// Outer taps then shadow the surface they sample: speckles at grazing angles.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static float ComputeShadowSlopeScaleDepthBias( const FlashlightState_t &flashlightState, int nDepthTextureWidth )
+{
+	// Farthest DoShadowPoisson16Sample tap, |vPoissonOffset[5]| in
+	// common_flashlight_fxc.h, in units of the filter radius.
+	constexpr float kMaxPoissonTapDistance = 0.975f;
+	// DoShadowPoisson16Sample doubles the filter radius.
+	constexpr float kFilterRadiusScale = 2.0f;
+	// ShadowFilterFromState (BaseVSShader.h) sizes the filter for 1024 texels.
+	constexpr float kFilterReferenceResolution = 1024.0f;
+	// Hardware PCF reads the 2x2 texels around a tap, plus one texel margin.
+	constexpr float kTexelMargin = 0.5f + 1.0f;
+
+	static_assert( kMaxPoissonTapDistance > 0.0f && kMaxPoissonTapDistance <= 1.0f,
+		"Poisson taps lie in the unit disc." );
+
+	const float flFilterReachTexels = kFilterRadiusScale * kMaxPoissonTapDistance *
+		( flashlightState.m_flShadowFilterSize / kFilterReferenceResolution ) *
+		static_cast<float>( nDepthTextureWidth ) + kTexelMargin;
+
+	return std::max( flashlightState.m_flShadowSlopeScaleDepthBias, flFilterReachTexels );
+}
+
+//-----------------------------------------------------------------------------
 // Re-render shadow depth textures that lie in the leaf list
 //-----------------------------------------------------------------------------
 void CClientShadowMgr::ComputeShadowDepthTextures( const CViewSetup &viewSetup )
@@ -3989,7 +4018,8 @@ void CClientShadowMgr::ComputeShadowDepthTextures( const CViewSetup &viewSetup )
 
 		// Set depth bias factors specific to this flashlight
 		CMatRenderContextPtr pRenderContextMat( materials );
-		pRenderContextMat->SetShadowDepthBiasFactors( flashlightState.m_flShadowSlopeScaleDepthBias, flashlightState.m_flShadowDepthBias );
+		// dimhotepus: Raised to cover the shadow filter at high depth resolutions.
+		pRenderContextMat->SetShadowDepthBiasFactors( ComputeShadowSlopeScaleDepthBias( flashlightState, shadowView.width ), flashlightState.m_flShadowDepthBias );
 
 		// Render to the shadow depth texture with appropriate view
 		view->UpdateShadowDepthTexture( m_DummyColorTexture, shadowDepthTexture, shadowView );
