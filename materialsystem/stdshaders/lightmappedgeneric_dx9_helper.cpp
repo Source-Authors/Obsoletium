@@ -359,9 +359,14 @@ static_assert( ClampEnvmapContrast( std::numeric_limits<float>::quiet_NaN() ) ==
 // dimhotepus: The texcoord transforms $bumpmap and $bumpmap2 are drawn with.
 // $bumpmap followed $basetexturetransform, $bumpmap2 followed $bumptransform
 // and $bumptransform2 did nothing. Now each one follows its own transform when
-// the material sets it, else the base texture texcoords as $basetexture and
-// $basetexture2 do. $bumpmask always used both transforms, identity when
-// unset, and keeps that.
+// that moves the texcoords, else the base texture texcoords as $basetexture and
+// $basetexture2 do. Not IsDefined(): before the first draw the material system
+// sets every matrix param the material leaves undefined to identity, and a
+// proxy can move a transform the material never sets.
+// With $detail in the base pass both bump maps are on the base texture
+// texcoords ($detail has the slot), and the flashlight keeps them there also
+// where it leaves $detail out. $bumpmask always used both transforms,
+// identity when unset, and keeps that.
 //-----------------------------------------------------------------------------
 struct BumpTransformVars_t
 {
@@ -369,16 +374,27 @@ struct BumpTransformVars_t
 	int m_nBump2TransformVar;
 };
 
+[[nodiscard]] static int BumpOrBaseTextureTransformVar( IMaterialVar **params,
+	int nBumpTransformVar, int nBaseTextureTransformVar )
+{
+	return params[nBumpTransformVar]->MatrixIsIdentity() ?
+		nBaseTextureTransformVar : nBumpTransformVar;
+}
+
+// bDetail: the base pass draws $detail (after ResolveLightmappedGenericFeatures).
 [[nodiscard]] static BumpTransformVars_t GetBumpTransformVars( IMaterialVar **params,
-	const LightmappedGeneric_DX9_Vars_t &info, bool bBumpMask )
+	const LightmappedGeneric_DX9_Vars_t &info, bool bBumpMask, bool bDetail )
 {
 	if ( !bBumpMask )
 	{
-		const int nBumpTransformVar = params[info.m_nBumpTransform]->IsDefined() ?
-			info.m_nBumpTransform : info.m_nBaseTextureTransform;
-		const int nBump2TransformVar = params[info.m_nBumpTransform2]->IsDefined() ?
-			info.m_nBumpTransform2 : info.m_nBaseTextureTransform;
-		return { nBumpTransformVar, nBump2TransformVar };
+		if ( !bDetail )
+		{
+			return {
+				BumpOrBaseTextureTransformVar( params, info.m_nBumpTransform, info.m_nBaseTextureTransform ),
+				BumpOrBaseTextureTransformVar( params, info.m_nBumpTransform2, info.m_nBaseTextureTransform ) };
+		}
+
+		return { info.m_nBaseTextureTransform, info.m_nBaseTextureTransform };
 	}
 
 	return { info.m_nBumpTransform, info.m_nBumpTransform2 };
@@ -649,11 +665,11 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 		if ( hasFlashlight && !IsX360() )				
 		{
 			// dimhotepus: The bump maps go where the base pass puts them, and it
-			// has $bumpmask only after ResolveLightmappedGenericFeatures.
+			// has $bumpmask and $detail only after ResolveLightmappedGenericFeatures.
 			LightmappedGenericFeatures_t resolvedFeatures = features;
 			(void)ResolveLightmappedGenericFeatures( resolvedFeatures );
-			const BumpTransformVars_t bumpTransforms =
-				GetBumpTransformVars( params, info, resolvedFeatures.m_bBumpMask );
+			const BumpTransformVars_t bumpTransforms = GetBumpTransformVars( params, info,
+				resolvedFeatures.m_bBumpMask, resolvedFeatures.m_bDetail );
 			// dimhotepus: $detail too: the flashlight drew it when set, also where the
 			// base pass drops it (modes 2..9, $seamless_scale), and its pixel shader
 			// drew all modes above 1 additive. It has only mod2x and additive, so it
@@ -1033,7 +1049,8 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 				// dimhotepus: Same value as hasEnvmapMask above, which this shadowed (C4456).
 				if (!bSeamlessMapping )
 					pContextData->m_SemiStaticCmdsOut.SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, info.m_nBaseTextureTransform );
-				const BumpTransformVars_t bumpTransforms = GetBumpTransformVars( params, info, hasBumpMask );
+				const BumpTransformVars_t bumpTransforms =
+					GetBumpTransformVars( params, info, hasBumpMask, hasDetailTexture );
 				// If we have a detail texture, then the bump texcoords are the same as the base texcoords.
 				if( hasBump && !hasDetailTexture )
 				{
