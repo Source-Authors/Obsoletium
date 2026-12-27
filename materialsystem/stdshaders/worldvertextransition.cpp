@@ -12,8 +12,6 @@
 #include "worldvertextransition_dx8_helper.h"
 #include "lightmappedgeneric_dx9_helper.h"
 
-static LightmappedGeneric_DX9_Vars_t s_info;
-
 
 DEFINE_FALLBACK_SHADER( WorldVertexTransition, WorldVertexTransition_DX9 )
 
@@ -73,7 +71,7 @@ BEGIN_VS_SHADER( WorldVertexTransition_DX9, "Help for WorldVertexTransition" )
 		info.m_nBaseTexture2TransformVar = BASETEXTURETRANSFORM; // FIXME!!!!
 	}
 
-	void SetupVars( LightmappedGeneric_DX9_Vars_t& info )
+	static void SetupVars( LightmappedGeneric_DX9_Vars_t& info )
 	{
 		info.m_nBaseTexture = BASETEXTURE;
 		info.m_nBaseTextureFrame = FRAME;
@@ -121,6 +119,21 @@ BEGIN_VS_SHADER( WorldVertexTransition_DX9, "Help for WorldVertexTransition" )
 		info.m_nAlphaTestReference = -1;
 	}
 
+	// dimhotepus: Built once, on first use (thread-safe static init), then only
+	// read. SHADER_INIT_PARAMS / SHADER_INIT rewrote one shared s_info that
+	// SHADER_DRAW of other materials read, a data race when IMaterial::SetShader
+	// inits a material while the render thread draws.
+	[[nodiscard]] static const LightmappedGeneric_DX9_Vars_t &GetVars()
+	{
+		static const LightmappedGeneric_DX9_Vars_t s_info = []
+		{
+			LightmappedGeneric_DX9_Vars_t info;
+			SetupVars( info );
+			return info;
+		}();
+		return s_info;
+	}
+
 	SHADER_FALLBACK
 	{
 		if( g_pHardwareConfig->GetDXSupportLevel() < 90 )
@@ -131,14 +144,12 @@ BEGIN_VS_SHADER( WorldVertexTransition_DX9, "Help for WorldVertexTransition" )
 
 	SHADER_INIT_PARAMS()
 	{
-		SetupVars( s_info );
-		InitParamsLightmappedGeneric_DX9( this, params, pMaterialName, s_info );
+		InitParamsLightmappedGeneric_DX9( this, params, pMaterialName, GetVars() );
 	}
 
 	SHADER_INIT
 	{
-		SetupVars( s_info );
-		InitLightmappedGeneric_DX9( this, params, s_info, pMaterialName );
+		InitLightmappedGeneric_DX9( this, params, GetVars(), pMaterialName );
 	}
 
 	SHADER_DRAW
@@ -151,7 +162,7 @@ BEGIN_VS_SHADER( WorldVertexTransition_DX9, "Help for WorldVertexTransition" )
 			return;
 		}
 
-		DrawLightmappedGeneric_DX9( this, params, pShaderAPI, pShaderShadow, s_info, pContextDataPtr );
+		DrawLightmappedGeneric_DX9( this, params, pShaderAPI, pShaderShadow, GetVars(), pContextDataPtr );
 	}
 END_SHADER
 

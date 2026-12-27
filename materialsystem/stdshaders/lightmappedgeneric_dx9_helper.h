@@ -89,12 +89,13 @@ struct LightmappedGeneric_DX9_Vars_t
 
 };
 
-void InitParamsLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, LightmappedGeneric_DX9_Vars_t &info );
+// dimhotepus: info is const, the shaders build it once and share it.
+void InitParamsLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, const LightmappedGeneric_DX9_Vars_t &info );
 // dimhotepus: pMaterialName names the material in feature warnings.
-void InitLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, LightmappedGeneric_DX9_Vars_t &info, const char *pMaterialName );
+void InitLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const LightmappedGeneric_DX9_Vars_t &info, const char *pMaterialName );
 void DrawLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, 
 								 IShaderDynamicAPI *pShaderAPI, IShaderShadow* pShaderShadow, 
-								 LightmappedGeneric_DX9_Vars_t &info, CBasePerMaterialContextData **pContextDataPtr	 );
+								 const LightmappedGeneric_DX9_Vars_t &info, CBasePerMaterialContextData **pContextDataPtr	 );
 
 
 #endif // LIGHTMAPPEDGENERIC_DX9_HELPER_H

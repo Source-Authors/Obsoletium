@@ -384,7 +384,7 @@ struct BumpTransformVars_t
 	return { info.m_nBumpTransform, info.m_nBumpTransform2 };
 }
 
-void InitParamsLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, LightmappedGeneric_DX9_Vars_t &info )
+void InitParamsLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, const LightmappedGeneric_DX9_Vars_t &info )
 {
 	if ( g_pHardwareConfig->SupportsBorderColor() )
 	{
@@ -515,7 +515,7 @@ void InitParamsLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** pa
 	InitFloatParam( info.m_nOutlineAlpha, params, 1.0 );
 }
 
-void InitLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, LightmappedGeneric_DX9_Vars_t &info, const char *pMaterialName )
+void InitLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const LightmappedGeneric_DX9_Vars_t &info, const char *pMaterialName )
 {
 	if ( g_pConfig->UseBumpmapping() && params[info.m_nBumpmap]->IsDefined() )
 	{
@@ -615,7 +615,7 @@ void InitLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, 
 
 void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** params, bool hasFlashlight, 
 								 IShaderDynamicAPI *pShaderAPI, IShaderShadow* pShaderShadow, 
-								 LightmappedGeneric_DX9_Vars_t &info,
+								 const LightmappedGeneric_DX9_Vars_t &info,
 								 CBasePerMaterialContextData **pContextDataPtr
 								 )
 {
@@ -1461,7 +1461,7 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 
 void DrawLightmappedGeneric_DX9(CBaseVSShader *pShader, IMaterialVar** params,
 										 IShaderDynamicAPI *pShaderAPI, IShaderShadow* pShaderShadow, 
-										 LightmappedGeneric_DX9_Vars_t &info,
+										 const LightmappedGeneric_DX9_Vars_t &info,
 										 CBasePerMaterialContextData **pContextDataPtr )
 {
 	bool hasFlashlight = pShader->UsingFlashlight( params );
