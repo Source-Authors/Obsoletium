@@ -1831,8 +1831,12 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 	int nDetailBlendMode = 0;
 	if ( bDetail )
 	{
-		nDetailBlendMode = GetIntParam( vars.m_nDetailTextureCombineMode, params );
-		nDetailBlendMode = nDetailBlendMode > 1 ? 1 : nDetailBlendMode;
+		// dimhotepus: The pixel shader has mod2x (0) and additive (1), other modes
+		// were drawn additive. LightmappedGeneric passes the mode its base pass
+		// draws and no $detail for the others.
+		nDetailBlendMode = vars.m_nDetailBlendMode >= 0 ?
+			vars.m_nDetailBlendMode : GetIntParam( vars.m_nDetailTextureCombineMode, params );
+		nDetailBlendMode = nDetailBlendMode > 1 ? 1 : ( nDetailBlendMode < 0 ? 0 : nDetailBlendMode );
 	}
 
 	if( pShaderShadow )
@@ -2045,8 +2049,7 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 			}
 			else
 			{
-				// dimhotepus: Keeps the albedo: grey for mod2x, black for the additive
-				// mode the flashlight draws the others with.
+				// dimhotepus: Keeps the albedo: grey for mod2x, black for additive.
 				pShaderAPI->BindStandardTexture( SHADER_SAMPLER8, nDetailBlendMode == 0 ? TEXTURE_GREY : TEXTURE_BLACK );
 			}
 		}

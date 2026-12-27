@@ -94,6 +94,7 @@ struct LightmappedGenericFeatures_t
 };
 
 // dimhotepus: $detailblendmode values, TCOMBINE_* in common_ps_fxc.h.
+constexpr int kDetailBlendModeMod2x = 0;
 constexpr int kDetailBlendModeAdditive = 1;
 constexpr int kDetailBlendModeSSBumpBump = 10;
 
@@ -632,6 +633,13 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			(void)ResolveLightmappedGenericFeatures( resolvedFeatures );
 			const BumpTransformVars_t bumpTransforms =
 				GetBumpTransformVars( params, info, resolvedFeatures.m_bBumpMask );
+			// dimhotepus: $detail too: the flashlight drew it when set, also where the
+			// base pass drops it (modes 2..9, $seamless_scale), and its pixel shader
+			// drew all modes above 1 additive. It has only mod2x and additive, so it
+			// leaves out the ssbump modes 10 and 11 instead of adding their colours.
+			const bool bFlashlightDetail = resolvedFeatures.m_bDetail &&
+				( resolvedFeatures.m_nDetailBlendMode == kDetailBlendModeMod2x ||
+				  resolvedFeatures.m_nDetailBlendMode == kDetailBlendModeAdditive );
 
 			// !!speed!! do this in the caller so we don't build struct every time
 			CBaseVSShader::DrawFlashlight_dx90_Vars_t vars;
@@ -650,9 +658,10 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			vars.m_nBump2Transform = bumpTransforms.m_nBump2TransformVar;
 			vars.m_nAlphaTestReference = info.m_nAlphaTestReference;
 			vars.m_bSSBump = hasSSBump;
-			vars.m_nDetailVar = info.m_nDetail;
+			vars.m_nDetailVar = bFlashlightDetail ? info.m_nDetail : -1;
 			vars.m_nDetailScale = info.m_nDetailScale;
 			vars.m_nDetailTextureCombineMode = info.m_nDetailTextureCombineMode;
+			vars.m_nDetailBlendMode = bFlashlightDetail ? resolvedFeatures.m_nDetailBlendMode : -1;
 			vars.m_nDetailTextureBlendFactor = info.m_nDetailTextureBlendFactor;
 			vars.m_nDetailTint = info.m_nDetailTint;
 

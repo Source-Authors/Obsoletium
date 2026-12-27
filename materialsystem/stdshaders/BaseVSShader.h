@@ -320,6 +320,9 @@ public:
 		int m_nDetailVar;
 		int m_nDetailScale;
 		int m_nDetailTextureCombineMode;
+		// dimhotepus: The $detailblendmode to draw, 0 or 1. -1 (default) reads
+		// m_nDetailTextureCombineMode.
+		int m_nDetailBlendMode;
 		int m_nDetailTextureBlendFactor;
 		int m_nDetailTint;
 		int m_nTeethForwardVar;
