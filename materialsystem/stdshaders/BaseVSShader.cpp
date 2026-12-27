@@ -2004,7 +2004,10 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 			pShaderAPI->SetPixelShaderConstant( PSREG_FLASHLIGHT_SCREEN_SCALE, vScreenScale, 1 );
 		}
 
-		if( params[BASETEXTURE]->IsTexture() && mat_fullbright.GetInt() != 2 )
+		// dimhotepus: mat_fullbright 2 as in the LightmappedGeneric base pass: also
+		// $basetexture2 and $detail, not with MATERIAL_VAR_NO_DEBUG_OVERRIDE.
+		const bool bLightingOnly = mat_fullbright.GetInt() == 2 && !IS_FLAG_SET( MATERIAL_VAR_NO_DEBUG_OVERRIDE );
+		if( params[BASETEXTURE]->IsTexture() && !bLightingOnly )
 		{
 			BindTexture( SHADER_SAMPLER1, BASETEXTURE, FRAME );
 		}
@@ -2015,7 +2018,14 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 		if( vars.m_bWorldVertexTransition )
 		{
 			Assert( vars.m_nBaseTexture2Var >= 0 && vars.m_nBaseTexture2FrameVar >= 0 );
-			BindTexture( SHADER_SAMPLER4, vars.m_nBaseTexture2Var, vars.m_nBaseTexture2FrameVar );
+			if ( !bLightingOnly )
+			{
+				BindTexture( SHADER_SAMPLER4, vars.m_nBaseTexture2Var, vars.m_nBaseTexture2FrameVar );
+			}
+			else
+			{
+				pShaderAPI->BindStandardTexture( SHADER_SAMPLER4, TEXTURE_GREY );
+			}
 		}
 		pShaderAPI->BindStandardTexture( SHADER_SAMPLER2, TEXTURE_NORMALIZATION_CUBEMAP );
 		if( vars.m_bBump )
@@ -2029,7 +2039,16 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 
 		if( bDetail )
 		{
-			BindTexture( SHADER_SAMPLER8, vars.m_nDetailVar );
+			if ( !bLightingOnly )
+			{
+				BindTexture( SHADER_SAMPLER8, vars.m_nDetailVar );
+			}
+			else
+			{
+				// dimhotepus: Keeps the albedo: grey for mod2x, black for the additive
+				// mode the flashlight draws the others with.
+				pShaderAPI->BindStandardTexture( SHADER_SAMPLER8, nDetailBlendMode == 0 ? TEXTURE_GREY : TEXTURE_BLACK );
+			}
 		}
 
 		if( vars.m_bWorldVertexTransition )
@@ -2063,7 +2082,7 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 			{
 				float vDetailConstants[4] = {1,1,1,1};
 
-				if ( vars.m_nDetailTint != -1 )
+				if ( !bLightingOnly && vars.m_nDetailTint != -1 )
 				{
 					params[vars.m_nDetailTint]->GetVecValue( vDetailConstants, 3 );
 				}

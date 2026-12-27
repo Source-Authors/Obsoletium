@@ -93,6 +93,17 @@ struct LightmappedGenericFeatures_t
 	bool m_bSoftEdges;
 };
 
+// dimhotepus: $detailblendmode values, TCOMBINE_* in common_ps_fxc.h.
+constexpr int kDetailBlendModeAdditive = 1;
+constexpr int kDetailBlendModeSSBumpBump = 10;
+
+// dimhotepus: Two float4 registers of a texcoord transform that keeps the
+// texcoords, what the vertex shader fast path (FASTPATH 1) does.
+constexpr float kIdentityTexCoordTransform[] = { 1.0f, 0.0f, 0.0f, 0.0f,
+												 0.0f, 1.0f, 0.0f, 0.0f };
+static_assert( std::size( kIdentityTexCoordTransform ) == 2 * 4,
+	"A texcoord transform is two float4 registers." );
+
 // Features ResolveLightmappedGenericFeatures drops, one bit each.
 enum LightmappedGenericDrop_t : unsigned
 {
@@ -976,10 +987,6 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			// cards or morphing left there. Set it on every draw.
 			if ( !bHasBlendMaskTransform )
 			{
-				constexpr float kIdentityTexCoordTransform[] = { 1.0f, 0.0f, 0.0f, 0.0f,
-																 0.0f, 1.0f, 0.0f, 0.0f };
-				static_assert( std::size( kIdentityTexCoordTransform ) == 2 * 4,
-					"cBlendMaskTexCoordTransform is two float4 registers." );
 				pContextData->m_SemiStaticCmdsOut.SetVertexShaderConstant(
 					VERTEX_SHADER_SHADER_SPECIFIC_CONST_10, kIdentityTexCoordTransform, 2 );
 			}
@@ -1012,9 +1019,23 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 				}
 			}
 			pContextData->m_SemiStaticCmdsOut.SetEnvMapTintPixelShaderDynamicState( 0, info.m_nEnvmapTint );
+
+			// handle mat_fullbright 2
+			const bool bLightingOnly = mat_fullbright.GetInt() == 2 && !IS_FLAG_SET( MATERIAL_VAR_NO_DEBUG_OVERRIDE );
+			// dimhotepus: mat_fullbright 2 swaps $detail for a texture that leaves the
+			// albedo as is, except the ssbump of mode 10, which shapes the lighting.
+			const bool bNeutralDetail = bLightingOnly && hasDetailTexture &&
+				features.m_nDetailBlendMode != kDetailBlendModeSSBumpBump;
+
 			// set up shader modulation color
 			float color[4] = { 1.0, 1.0, 1.0, 1.0 };
-			pShader->ComputeModulationColor( color );
+			// dimhotepus: mat_fullbright 2 draws grey without $color and $alpha. It set
+			// the vertex shader modulation to 0, which this shader reads only as
+			// alpha, so alpha tested and translucent brushes disappeared.
+			if ( !bLightingOnly )
+			{
+				pShader->ComputeModulationColor( color );
+			}
 			float flLScale = pShaderAPI->GetLightMapScaleFactor();
 			color[0] *= flLScale;
 			color[1] *= flLScale;
@@ -1022,14 +1043,14 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 
 			pContextData->m_SemiStaticCmdsOut.SetVertexShaderConstant( VERTEX_SHADER_MODULATION_COLOR, color );
 
-			color[3] *= ( IS_PARAM_DEFINED( info.m_nAlpha2 ) && params[ info.m_nAlpha2 ]->GetFloatValue() > 0.0f ) ? params[ info.m_nAlpha2 ]->GetFloatValue() : 1.0f;
+			color[3] *= ( !bLightingOnly && IS_PARAM_DEFINED( info.m_nAlpha2 ) && params[ info.m_nAlpha2 ]->GetFloatValue() > 0.0f ) ? params[ info.m_nAlpha2 ]->GetFloatValue() : 1.0f;
 			pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant( 12, color );
 			
 			if ( hasDetailTexture )
 			{
 				float detailTintAndBlend[4] = {1, 1, 1, 1};
 				
-				if ( info.m_nDetailTint != -1 )
+				if ( !bNeutralDetail && info.m_nDetailTint != -1 )
 				{
 					params[info.m_nDetailTint]->GetVecValue( detailTintAndBlend, 3 );
 				}
@@ -1120,8 +1141,6 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			{
 				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER0, info.m_nBaseTexture, info.m_nBaseTextureFrame );
 			}
-			// handle mat_fullbright 2
-			bool bLightingOnly = mat_fullbright.GetInt() == 2 && !IS_FLAG_SET( MATERIAL_VAR_NO_DEBUG_OVERRIDE );
 			if( bLightingOnly )
 			{
 				// BASE TEXTURE
@@ -1141,15 +1160,13 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 				}
 
 				// DETAIL TEXTURE
-				if( hasDetailTexture )
+				// dimhotepus: Grey keeps the albedo for $detailblendmode 0 and 11, black
+				// for additive 1. Grey added half of it.
+				if( bNeutralDetail )
 				{
-					pContextData->m_SemiStaticCmdsOut.BindStandardTexture( SHADER_SAMPLER12, TEXTURE_GREY );
+					pContextData->m_SemiStaticCmdsOut.BindStandardTexture( SHADER_SAMPLER12,
+						features.m_nDetailBlendMode == kDetailBlendModeAdditive ? TEXTURE_BLACK : TEXTURE_GREY );
 				}
-
-				// disable color modulation
-				// dimhotepus: color -> noModulationColor.
-				const float noModulationColor[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-				pContextData->m_SemiStaticCmdsOut.SetVertexShaderConstant( VERTEX_SHADER_MODULATION_COLOR, noModulationColor );
 
 				// turn off environment mapping
 				envmapTintVal[0] = 0.0f;
@@ -1164,11 +1181,12 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 				pContextData->m_SemiStaticCmdsOut.SetVertexShaderTextureScaledTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, info.m_nBaseTextureTransform, info.m_nDetailScale );
 			}
 			
-			if( hasBaseTexture2 )
+			// dimhotepus: Not over the mat_fullbright 2 textures above.
+			if( hasBaseTexture2 && !bLightingOnly )
 			{
 				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER7, info.m_nBaseTexture2, info.m_nBaseTexture2Frame );
 			}
-			if( hasDetailTexture )
+			if( hasDetailTexture && !bNeutralDetail )
 			{
 				pContextData->m_SemiStaticCmdsOut.BindTexture( pShader, SHADER_SAMPLER12, info.m_nDetail, info.m_nDetailFrame );
 			}
@@ -1246,7 +1264,24 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			if ( pContextData->m_bPixelShaderForceFastPathBecauseOutline )
 				nFixedLightingMode = 0;
 			else
+			{
+				// dimhotepus: The lighting preview takes the vertex shader slow path,
+				// which reads the texcoord transforms. The semi-static commands set
+				// them only for the slow path, on the fast path they are identity.
+				// With $seamless_scale CONST_0 has the scale.
+				if ( bVertexShaderFastPath )
+				{
+					const bool bSeamless = ( info.m_nSeamlessMappingScale != -1 ) &&
+						( params[info.m_nSeamlessMappingScale]->GetFloatValue() != 0.0f );
+					if ( !bSeamless )
+					{
+						DynamicCmdsOut.SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, kIdentityTexCoordTransform, 2 );
+					}
+					DynamicCmdsOut.SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, kIdentityTexCoordTransform, 2 );
+					DynamicCmdsOut.SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_4, kIdentityTexCoordTransform, 2 );
+				}
 				bVertexShaderFastPath = false;
+			}
 		}
 
 		MaterialFogMode_t fogType = pShaderAPI->GetSceneFogMode();
