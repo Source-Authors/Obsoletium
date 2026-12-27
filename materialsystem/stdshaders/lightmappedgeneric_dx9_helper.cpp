@@ -645,11 +645,13 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			pContextData->m_SemiStaticCmdsOut.Reset();
 			pContextData->m_bMaterialVarsChanged = false;
 
-			bool bHasBlendMaskTransform= (
-				(info.m_nBlendMaskTransform != -1) &&
-				(info.m_nMaskedBlending != -1) &&
-				(params[info.m_nMaskedBlending]->GetIntValue() ) &&
-				( ! (params[info.m_nBumpTransform]->MatrixIsIdentity() ) ) );
+			// dimhotepus: $blendmasktransform applies whenever it is set and there
+			// is a $blendmodulatetexture to use it. Tested $bumptransform instead and
+			// needed $maskedblending.
+			const bool bHasBlendMaskTransform =
+				bHasBlendModulateTexture &&
+				( info.m_nBlendMaskTransform != -1 ) &&
+				!params[info.m_nBlendMaskTransform]->MatrixIsIdentity();
 			
 			// If we don't have a texture transform, we don't have
 			// to set vertex shader constants or run vertex shader instructions
@@ -668,7 +670,20 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			{
 				pContextData->m_bVertexShaderFastPath = false;
 			}
-			if (bHasBlendMaskTransform)
+			// dimhotepus: The vertex shader slow path (FASTPATH 0) always reads
+			// cBlendMaskTexCoordTransform from c14..c15. It was set only together with
+			// a blend mask transform, so other slow path draws read what eyes, sprite
+			// cards or morphing left there. Set it on every draw.
+			if ( !bHasBlendMaskTransform )
+			{
+				constexpr float kIdentityTexCoordTransform[] = { 1.0f, 0.0f, 0.0f, 0.0f,
+																 0.0f, 1.0f, 0.0f, 0.0f };
+				static_assert( std::size( kIdentityTexCoordTransform ) == 2 * 4,
+					"cBlendMaskTexCoordTransform is two float4 registers." );
+				pContextData->m_SemiStaticCmdsOut.SetVertexShaderConstant(
+					VERTEX_SHADER_SHADER_SPECIFIC_CONST_10, kIdentityTexCoordTransform, 2 );
+			}
+			else
 			{
 				pContextData->m_SemiStaticCmdsOut.SetVertexShaderTextureTransform( 
 					VERTEX_SHADER_SHADER_SPECIFIC_CONST_10, info.m_nBlendMaskTransform );
