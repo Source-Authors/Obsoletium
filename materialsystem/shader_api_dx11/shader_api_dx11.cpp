@@ -2071,21 +2071,24 @@ int CShaderAPIDx11::CompareSnapshots( StateSnapshot_t snapshot0, StateSnapshot_t
 	const ShadowShaderState_t &shader0 = m_SnapshotTable.GetSnapshotShader(snapshot0);
 	const ShadowShaderState_t &shader1 = m_SnapshotTable.GetSnapshotShader(snapshot1);
 
-	int dVertex = shader0.m_VertexShader - shader1.m_VertexShader;
+	intp dVertex = shader0.m_VertexShader - shader1.m_VertexShader;
 	if ( dVertex )
-		return dVertex;
+		// dimhotepus: Normalize for comparison.
+		return dVertex > 0 ? 1 : -1;
 	int dVCombo = shader0.m_nStaticVshIndex - shader1.m_nStaticVshIndex;
 	if ( dVCombo)
 		return dVCombo;
 
-	int dPixel = shader0.m_PixelShader - shader1.m_PixelShader;
+	intp dPixel = shader0.m_PixelShader - shader1.m_PixelShader;
 	if ( dPixel )
-		return dPixel;
+		// dimhotepus: Normalize for comparison.
+		return dPixel > 0 ? 1 : -1;
 	int dPCombo = shader0.m_nStaticPshIndex - shader1.m_nStaticPshIndex;
 	if ( dPCombo)
 		return dPCombo;
 
-	return snapshot0 - snapshot1;
+	// dimhotepus: Normalize for comparison.
+	return (snapshot0 - snapshot1) > 0 ? 1 : -1;
 }
 
 //-----------------------------------------------------------------------------

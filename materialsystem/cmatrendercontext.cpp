@@ -2076,12 +2076,13 @@ int CMatRenderContext::CompareMaterialCombos( IMaterial *pMaterial1, IMaterial *
 	for ( int i = 0; i < pState1->m_pSnapshots->m_nPassCount; i++ )
 	{
 		// UNDONE: Compare snapshots in the shaderapi?
-		int dSnapshot = pState1->m_pSnapshots->m_Snapshot[i] - pState2->m_pSnapshots->m_Snapshot[i];
+		intp dSnapshot = pState1->m_pSnapshots->m_Snapshot[i] - pState2->m_pSnapshots->m_Snapshot[i];
 		if ( dSnapshot )
 		{
 			dSnapshot = g_pShaderAPI->CompareSnapshots( pState1->m_pSnapshots->m_Snapshot[i], pState2->m_pSnapshots->m_Snapshot[i] );
 			if ( dSnapshot )
-				return dSnapshot;
+				// dimhotepus: Normalize for comparison.
+				return dSnapshot > 0 ? 1 : -1;
 		}
 	}
 
