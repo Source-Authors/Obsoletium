@@ -1,9 +1,5 @@
 // ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
-// ( STRIPES == 0 ) &&  ( STRIPES_USE_NORMAL2 == 1 )
-// ( EFFECT != 1 ) &&  ( COLOR_BAR == 1 )
-// ( EFFECT != 2 ) &&  ( VISUALIZE_DOF == 1 )
-// ( EFFECT == 2 || EFFECT == 3 ) && ( STRIPES == 1 || STRIPES_USE_NORMAL2 == 1 || COLOR_BAR == 1 || BASETEXTURE2 == 1 || FANCY_BLENDING == 1 || VERTEX_LIT == 1 || PIXELFOGTYPE == 1 || SELFILLUM == 1 )
-// ( EFFECT != 3 ) && ( HEATHAZE == 1 )
+// ( $STRIPES == 0 ) &&  ( $STRIPES_USE_NORMAL2 == 1 )
 // defined $HDRTYPE && defined $HDRENABLED && !$HDRTYPE && $HDRENABLED
 // defined $PIXELFOGTYPE && defined $WRITEWATERFOGTODESTALPHA && ( $PIXELFOGTYPE != 1 ) && $WRITEWATERFOGTODESTALPHA
 // defined $LIGHTING_PREVIEW && defined $HDRTYPE && $LIGHTING_PREVIEW && $HDRTYPE != 0
@@ -139,6 +135,7 @@ public:
 	int GetIndex() const
 	{
 		Assert( m_bEFFECT && m_bVERTEX_LIT && m_bBASETEXTURE2 && m_bFANCY_BLENDING && m_bSELFILLUM && m_bCOLOR_BAR && m_bSTRIPES && m_bSTRIPES_USE_NORMAL2 );
+		AssertMsg( !( ( m_nSTRIPES == 0 ) && ( m_nSTRIPES_USE_NORMAL2 == 1 ) ), "Invalid combo combination ( ( STRIPES == 0 ) && ( STRIPES_USE_NORMAL2 == 1 ) )" );
 		return ( 8 * m_nEFFECT ) + ( 32 * m_nVERTEX_LIT ) + ( 64 * m_nBASETEXTURE2 ) + ( 128 * m_nFANCY_BLENDING ) + ( 256 * m_nSELFILLUM ) + ( 512 * m_nCOLOR_BAR ) + ( 1024 * m_nSTRIPES ) + ( 2048 * m_nSTRIPES_USE_NORMAL2 ) + 0;
 	}
 };

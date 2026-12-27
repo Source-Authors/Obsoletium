@@ -1,8 +1,6 @@
 // ALL SKIP STATEMENTS THAT AFFECT THIS SHADER!!!
-// ( STRIPES == 0 ) &&  ( STRIPES_USE_NORMAL2 == 1 )
-// ( EFFECT == 2 || EFFECT == 3 ) && ( VERTEXCOLOR == 1 || HALFLAMBERT == 1 || VERTEX_LIT == 1 || FULLBRIGHT == 1 || USE_STATIC_CONTROL_FLOW == 1 || BASETEXTURE2 == 1 || STRIPES == 1 || STRIPES_USE_NORMAL2 == 1 )
-// ( EFFECT == 2 || EFFECT == 3 ) && ( SKINNING == 1 || DYNAMIC_LIGHT == 1 || STATIC_LIGHT == 1 || NUM_LIGHTS != 0 )
-// ( FULLBRIGHT == 1 ) &&  ( VERTEX_LIT == 0 || DYNAMIC_LIGHT == 1 || STATIC_LIGHT == 1 || NUM_LIGHTS != 0 )
+// ( $STRIPES == 0 ) &&  ( $STRIPES_USE_NORMAL2 == 1 )
+// ( $FULLBRIGHT == 1 ) &&  ( $DYNAMIC_LIGHT == 1 || $STATIC_LIGHT == 1 || $NUM_LIGHTS != 0 )
 // defined $LIGHTING_PREVIEW && defined $FASTPATH && $LIGHTING_PREVIEW && $FASTPATH
 
 #pragma once
@@ -138,6 +136,7 @@ public:
 	int GetIndex() const
 	{
 		Assert( m_bEFFECT && m_bVERTEXCOLOR && m_bHALFLAMBERT && m_bVERTEX_LIT && m_bFULLBRIGHT && m_bUSE_STATIC_CONTROL_FLOW && m_bBASETEXTURE2 && m_bSTRIPES && m_bSTRIPES_USE_NORMAL2 );
+		AssertMsg( !( ( m_nSTRIPES == 0 ) && ( m_nSTRIPES_USE_NORMAL2 == 1 ) ), "Invalid combo combination ( ( STRIPES == 0 ) && ( STRIPES_USE_NORMAL2 == 1 ) )" );
 		return ( 48 * m_nEFFECT ) + ( 192 * m_nVERTEXCOLOR ) + ( 384 * m_nHALFLAMBERT ) + ( 768 * m_nVERTEX_LIT ) + ( 1536 * m_nFULLBRIGHT ) + ( 3072 * m_nUSE_STATIC_CONTROL_FLOW ) + ( 6144 * m_nBASETEXTURE2 ) + ( 12288 * m_nSTRIPES ) + ( 24576 * m_nSTRIPES_USE_NORMAL2 ) + 0;
 	}
 };

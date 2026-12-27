@@ -14,10 +14,13 @@
 // DYNAMIC: "STATIC_LIGHT"				"0..1"
 // DYNAMIC: "NUM_LIGHTS"				"0..2"	[vs20] [vs50]
 
-// SKIP: ( STRIPES == 0 ) &&  ( STRIPES_USE_NORMAL2 == 1 )
-// SKIP: ( EFFECT == 2 || EFFECT == 3 ) && ( VERTEXCOLOR == 1 || HALFLAMBERT == 1 || VERTEX_LIT == 1 || FULLBRIGHT == 1 || USE_STATIC_CONTROL_FLOW == 1 || BASETEXTURE2 == 1 || STRIPES == 1 || STRIPES_USE_NORMAL2 == 1 )
-// SKIP: ( EFFECT == 2 || EFFECT == 3 ) && ( SKINNING == 1 || DYNAMIC_LIGHT == 1 || STATIC_LIGHT == 1 || NUM_LIGHTS != 0 )
-// SKIP: ( FULLBRIGHT == 1 ) &&  ( VERTEX_LIT == 0 || DYNAMIC_LIGHT == 1 || STATIC_LIGHT == 1 || NUM_LIGHTS != 0 )
+// dimhotepus: Without $ ShaderCompile2 could not parse these, so none worked.
+// Removed or narrowed the ones pyro_vision.cpp asks for: effects 2 / 3 with
+// static control flow (set by the hardware), the other features, skinning or
+// lights, and $fullbright without $vertexlit. With $fullbright it reads no
+// light state, so the lights stay 0.
+// SKIP: ( $STRIPES == 0 ) &&  ( $STRIPES_USE_NORMAL2 == 1 )
+// SKIP: ( $FULLBRIGHT == 1 ) &&  ( $DYNAMIC_LIGHT == 1 || $STATIC_LIGHT == 1 || $NUM_LIGHTS != 0 )
 
 
 #include "common_vs_fxc.h"

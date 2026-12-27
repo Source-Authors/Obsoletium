@@ -52,8 +52,10 @@
 //  SKIP: ($DETAIL_BLEND_MODE == 2 ) || ($DETAIL_BLEND_MODE == 3 ) || ($DETAIL_BLEND_MODE == 4 )
 //  SKIP: ($DETAIL_BLEND_MODE == 5 ) || ($DETAIL_BLEND_MODE == 6 ) || ($DETAIL_BLEND_MODE == 7 )
 //  SKIP: ($DETAIL_BLEND_MODE == 8 ) || ($DETAIL_BLEND_MODE == 9 )
-//  SKIP ($DETAIL_BLEND_MODE == 10 ) && ($BUMPMAP == 0 )
-//  SKIP ($DETAIL_BLEND_MODE == 11 ) && ($BUMPMAP != 0 )
+// dimhotepus: Without the colons ShaderCompile2 ignored these two. The helper
+// drops mode 10 without $bumpmap and draws mode 11 with $bumpmap as 10.
+//  SKIP: ($DETAIL_BLEND_MODE == 10 ) && ($BUMPMAP == 0 )
+//  SKIP: ($DETAIL_BLEND_MODE == 11 ) && ($BUMPMAP != 0 )
 
 #include "lightmappedgeneric_ps2_3_x.h"
 

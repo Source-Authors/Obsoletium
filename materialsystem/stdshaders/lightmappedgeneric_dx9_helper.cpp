@@ -95,6 +95,7 @@ struct LightmappedGenericFeatures_t
 constexpr int kDetailBlendModeMod2x = 0;
 constexpr int kDetailBlendModeAdditive = 1;
 constexpr int kDetailBlendModeSSBumpBump = 10;
+constexpr int kDetailBlendModeSSBumpNoBump = 11;
 
 // dimhotepus: Two float4 registers of a texcoord transform that keeps the
 // texcoords, what the vertex shader fast path (FASTPATH 1) does.
@@ -118,8 +119,10 @@ enum LightmappedGenericDrop_t : unsigned
 	LMG_DROP_NORMALMAPALPHAENVMAPMASK = 1u << 9,
 	LMG_DROP_BUMPMASK = 1u << 10,
 	LMG_DROP_OUTLINE_SOFTEDGES = 1u << 11,
+	LMG_DROP_DETAIL_SSBUMP_NOBUMP = 1u << 12,
+	LMG_DROP_DETAIL_SSBUMP_ALBEDO_BUMP = 1u << 13,
 
-	LMG_DROP_COUNT = 12
+	LMG_DROP_COUNT = 14
 };
 
 //-----------------------------------------------------------------------------
@@ -170,6 +173,24 @@ enum LightmappedGenericDrop_t : unsigned
 	{
 		f.m_bMaskedBlending = false;
 		dropped |= LMG_DROP_MASKEDBLENDING;
+	}
+
+	// SKIP: ( $DETAIL_BLEND_MODE == 10 ) && ( $BUMPMAP == 0 ): mode 10 only
+	// weights the bumped lightmaps, without $bumpmap the detail did nothing.
+	// SKIP: ( $DETAIL_BLEND_MODE == 11 ) && ( $BUMPMAP != 0 ): draw it as 10,
+	// the mode an ssbump $detail gets with $bumpmap.
+	if ( f.m_bDetail )
+	{
+		if ( f.m_nDetailBlendMode == kDetailBlendModeSSBumpBump && !f.m_bBump )
+		{
+			f.m_bDetail = false;
+			dropped |= LMG_DROP_DETAIL_SSBUMP_NOBUMP;
+		}
+		else if ( f.m_nDetailBlendMode == kDetailBlendModeSSBumpNoBump && f.m_bBump )
+		{
+			f.m_nDetailBlendMode = kDetailBlendModeSSBumpBump;
+			dropped |= LMG_DROP_DETAIL_SSBUMP_ALBEDO_BUMP;
+		}
 	}
 
 	// SKIP: $WARPLIGHTING && $DETAILTEXTURE, $BUMPMAP2 && $WARPLIGHTING.
@@ -303,6 +324,8 @@ static void WarnDroppedLightmappedGenericFeatures( const char *pMaterialName, un
 		"$bumpmask ignored with $seamless_scale, $detail, $selfillum, $basetexture2 or $basetexturenoenvmap",
 		"$outline / $softedges ignored with $seamless_scale, $basetexture2, $bumpmap, "
 			"$selfillum, $maskedblending, $blendmodulatetexture or $lightwarptexture",
+		"$detail ignored, $detailblendmode 10 needs $bumpmap",
+		"$detailblendmode 11 drawn as 10 with $bumpmap",
 	};
 	static_assert( std::size( kDropMessages ) == LMG_DROP_COUNT,
 		"One message per LMG_DROP_* bit." );

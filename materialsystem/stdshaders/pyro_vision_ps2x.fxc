@@ -11,11 +11,12 @@
 // DYNAMIC: "VISUALIZE_DOF"				"0..1"
 // DYNAMIC: "HEATHAZE"					"0..1"
 
-// SKIP: ( STRIPES == 0 ) &&  ( STRIPES_USE_NORMAL2 == 1 )
-// SKIP: ( EFFECT != 1 ) &&  ( COLOR_BAR == 1 )
-// SKIP: ( EFFECT != 2 ) &&  ( VISUALIZE_DOF == 1 )
-// SKIP: ( EFFECT == 2 || EFFECT == 3 ) && ( STRIPES == 1 || STRIPES_USE_NORMAL2 == 1 || COLOR_BAR == 1 || BASETEXTURE2 == 1 || FANCY_BLENDING == 1 || VERTEX_LIT == 1 || PIXELFOGTYPE == 1 || SELFILLUM == 1 )
-// SKIP: ( EFFECT != 3 ) && ( HEATHAZE == 1 )
+// dimhotepus: Without $ ShaderCompile2 could not parse these, so none worked.
+// Removed the ones pyro_vision.cpp asks for: $colorbar outside effect 1,
+// mat_visualize_dof outside effect 2, $warptexture outside effect 3 and
+// effects 2 / 3 with the other features or pixel fog. Not for ps30: its path
+// leaves STRIPES at 0 and sets STRIPES_USE_NORMAL2.
+// SKIP: ( $STRIPES == 0 ) &&  ( $STRIPES_USE_NORMAL2 == 1 )	[ps20b] [ps50]
 
 #include "shader_constant_register_map.h"
 #include "common_ps_fxc.h"

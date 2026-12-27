@@ -24,12 +24,12 @@
 // DYNAMIC: "WRITE_DEPTH_TO_DESTALPHA"		"0..0" [ps20b] [ps50] [XBOX]
 // DYNAMIC: "FLASHLIGHTSHADOWS"				"0..1" [ps20b] [ps50]
 
-//	SKIP: $DETAILTEXTURE && ( $BUMPMAP && !$DETAIL_ALPHA_MASK_BASE_TEXTURE )
+// dimhotepus: ShaderCompile2 joins all SKIPs into one expression, and FLASHLIGHT
+// without $ failed it, so no SKIP here worked. Removed the ones
+// worldtwotextureblend.cpp asks for: $detail with $bumpmap (without
+// $detail_alpha_mask_base_texture), vertex color with $bumpmap, and the
+// flashlight with $selfillum, $detail_alpha_mask_base_texture or $bumpmap.
 //  SKIP: !$BUMPMAP && $DIFFUSEBUMPMAP
-//	SKIP: $VERTEXCOLOR && $BUMPMAP
-//  SKIP: FLASHLIGHT && $SELFILLUM
-//  SKIP: FLASHLIGHT && $DETAIL_ALPHA_MASK_BASE_TEXTURE
-//  SKIP: FLASHLIGHT && ($BUMPMAP || $DIFFUSEBUMPMAP)
 
 // We don't care about flashlight depth unless the flashlight is on
 // SKIP: ( $FLASHLIGHT == 0 ) && ( $FLASHLIGHTSHADOWS == 1 )	[ps20b] [ps50]
