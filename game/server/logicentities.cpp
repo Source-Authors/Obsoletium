@@ -1211,9 +1211,9 @@ void CMultiSource::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 	}
 
 	// CONSIDER: a Use input to the multisource always toggles.  Could check useType for ON/OFF/TOGGLE
-	// dimhotepus: Ensure no buffer underflow.
-	if (i)
-		m_rgTriggered[i] ^= 1;
+	// dimhotepus: i is the caller's index now (was one past it), so index 0 must
+	// toggle too. The not-found check above already keeps i in range.
+	m_rgTriggered[i] ^= 1;
 
 	// 
 	if ( IsTriggered( pActivator ) )
