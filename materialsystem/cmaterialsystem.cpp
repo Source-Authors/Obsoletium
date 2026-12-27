@@ -1742,10 +1742,6 @@ void CMaterialSystem::ReadConfigFromConVars( MaterialSystem_Config_t *pConfig )
 	pConfig->SetFlag( MATSYS_VIDCFG_FLAGS_ENABLE_PARALLAX_MAPPING, mat_parallaxmap.GetBool() );
 	pConfig->SetFlag( MATSYS_VIDCFG_FLAGS_REDUCE_FILLRATE, mat_reducefillrate.GetBool() );
 
-	// dimhotepus: TF2 backport. Do not spam with missed r_lightmap_bicubic when use old branch stdshader_dx9.dll.
-	ConVarRef r_lightmap_bicubic( "r_lightmap_bicubic", true );
-	pConfig->SetFlag( MATSYS_VIDCFG_FLAGS_LIGHTMAP_BICUBIC, r_lightmap_bicubic.IsValid() ? r_lightmap_bicubic.GetBool() : false );
-
 	pConfig->m_nForceAnisotropicLevel = max( mat_forceaniso.GetInt(), 1 );
 	pConfig->dxSupportLevel = MAX( ABSOLUTE_MINIMUM_DXLEVEL, mat_dxlevel.GetInt() );
 	pConfig->skipMipLevels = mat_picmip.GetInt();
@@ -1808,14 +1804,6 @@ void CMaterialSystem::ReadConfigFromConVars( MaterialSystem_Config_t *pConfig )
 		pConfig->SetFlag( MATSYS_VIDCFG_FLAGS_ENABLE_HDR, false );
 	}
 	
-	// dimhotepus: TF2 backport.
-	// Disable bicubic filtering if no support.
-	if ( pConfig->dxSupportLevel < 95 && ( pConfig->dxSupportLevel < 90 || !IsLinux() ) )
-	{
-		r_lightmap_bicubic.SetValue( 0 );
-		pConfig->SetFlag( MATSYS_VIDCFG_FLAGS_LIGHTMAP_BICUBIC, false );
-	}
-
 	// VR mode adapter will generally be -1 if VR mode is not disabled
 	pConfig->m_nVRModeAdapter = static_cast<unsigned>( mat_vrmode_adapter.GetInt() );
 	if( pConfig->m_nVRModeAdapter != UINT_MAX )
@@ -1996,10 +1984,6 @@ void CMaterialSystem::WriteConfigIntoConVars( const MaterialSystem_Config_t &con
 	mat_parallaxmap.SetValue( config.UseParallaxMapping() );
 	mat_reducefillrate.SetValue( config.ReduceFillrate() );
 	
-	// dimhotepus: TF2 backport.
-	ConVarRef r_lightmap_bicubic( "r_lightmap_bicubic" );
-	r_lightmap_bicubic.SetValue( config.LightmapBicubic() );
-
 	mat_forceaniso.SetValue( config.m_nForceAnisotropicLevel );
 	mat_dxlevel.SetValue( MAX( ABSOLUTE_MINIMUM_DXLEVEL, config.dxSupportLevel ) );
 	mat_picmip.SetValue( config.skipMipLevels );

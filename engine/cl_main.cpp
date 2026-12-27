@@ -2430,18 +2430,15 @@ void CL_SetSteamCrashComment()
 	ConVarRef mat_vsync( "mat_vsync" );
 	ConVarRef r_rootlod( "r_rootlod" );
 	ConVarRef mat_reducefillrate( "mat_reducefillrate" );
-	// dimhotepus: Dump r_lightmap_bicubic state.
-	ConVarRef r_lightmap_bicubic( "r_lightmap_bicubic" );
 	ConVarRef mat_motion_blur_enabled( "mat_motion_blur_enabled" );
 	ConVarRef mat_queue_mode( "mat_queue_mode" );
 
 	V_sprintf_safe( videoinfo, "picmip: %i forceansio: %i trilinear: %i antialias: %i vsync: %i rootlod: %i reducefillrate: %i\n"\
-		"shadowrendertotexture: %i r_flashlightdepthtexture %i waterforceexpensive: %i waterforcereflectentities: %i r_lightmap_bicubic: %i mat_motion_blur_enabled: %i mat_queue_mode %i",
+		"shadowrendertotexture: %i r_flashlightdepthtexture %i waterforceexpensive: %i waterforcereflectentities: %i mat_motion_blur_enabled: %i mat_queue_mode %i",
 			mat_picmip.GetInt(), mat_forceaniso.GetInt(), mat_trilinear.GetInt(), mat_antialias.GetInt(), 
 			mat_vsync.GetInt(), r_rootlod.GetInt(), mat_reducefillrate.GetInt(), 
 			r_shadowrendertotexture.GetInt(), r_flashlightdepthtexture.GetInt(),
 			r_waterforceexpensive.GetInt(), r_waterforcereflectentities.GetInt(),
-			r_lightmap_bicubic.GetInt(),
 			mat_motion_blur_enabled.GetInt(), mat_queue_mode.GetInt() );
 	int latency = 0;
 	if ( cl.m_NetChannel )
