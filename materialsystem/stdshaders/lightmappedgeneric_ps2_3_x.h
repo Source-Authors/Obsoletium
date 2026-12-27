@@ -463,10 +463,19 @@ float4 main( PS_INPUT i ) : COLOR
 #if ( DETAIL_BLEND_MODE == TCOMBINE_SSBUMP_BUMP )
 		dp *= 2*detailColor;
 #endif
+		float sum = dot( dp, float3( 1.0f, 1.0f, 1.0f ) );
+		// dimhotepus: All three weights are 0 where the normal points into the surface
+		// (bad normal map texels, e.g. nature/rockfloor006a_normal) or the SSBUMP_BUMP
+		// detail is black, and 0 / 0 gave NaN: black dots, which float HDR bloom
+		// spreads. Light those like a flat normal, which weights the lightmaps equally.
+		// The small minimum also keeps a denormal sum from overflowing tint / sum.
+		const float flMinBumpWeightSum = 1.0e-6f;
+		const bool bBumpWeightsValid = sum > flMinBumpWeightSum;
+		dp = bBumpWeightsValid ? dp : float3( 1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f );
+		sum = bBumpWeightsValid ? sum : 1.0f;
 		diffuseLighting = dp.x * lightmapColor1 +
 						  dp.y * lightmapColor2 +
 						  dp.z * lightmapColor3;
-		float sum = dot( dp, float3( 1.0f, 1.0f, 1.0f ) );
 		diffuseLighting *= g_TintValuesAndLightmapScale.rgb / sum;
 #endif
 	}
@@ -504,7 +513,11 @@ float4 main( PS_INPUT i ) : COLOR
 
 		// Calc Fresnel factor
 		half3 eyeVect = normalize(worldVertToEyeVector);
-		float fresnel = 1.0 - dot( worldSpaceNormal, eyeVect );
+		// dimhotepus: saturate. Where a bumped normal faces away from the eye (grazing
+		// views) 1 - N.E went above 1 and pow boosted the reflection many times. Normal
+		// maps are not unit length, so head-on it went below 0, where pow( x, 5 ) can
+		// be NaN on SM4+.
+		float fresnel = saturate( 1.0 - dot( worldSpaceNormal, eyeVect ) );
 		fresnel = pow( fresnel, 5.0 );
 		fresnel = fresnel * g_OneMinusFresnelReflection + g_FresnelReflection;
 		
