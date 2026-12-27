@@ -95,6 +95,12 @@ const float4 g_FlashlightAttenuationFactors	    : register( c22 );
 const float3 g_FlashlightPos					: register( c23 );
 const float4x4 g_FlashlightWorldToTexture		: register( c24 ); // through c27
 
+#if CUBEMAP_SPHERE_LEGACY
+// dimhotepus: World to view rotation for the sphere map lookup, set by
+// vertexlitgeneric_dx9_helper.cpp.
+const float3x3 g_ViewMatrix						: register( c14 ); // through c16
+#endif
+
 
 sampler BaseTextureSampler		: register( s0 );
 sampler EnvmapSampler			: register( s1 );
@@ -436,9 +442,17 @@ float4 main( PS_INPUT i ) : COLOR
 	{
 #if CUBEMAP_SPHERE_LEGACY
 		float3 reflectVect = normalize(CalcReflectionVectorUnnormalized( i.worldSpaceNormal, i.worldVertToEyeVector.xyz ));
-		
+
+		// dimhotepus: Sphere map lookup in view space with the formula DX8
+		// ComputeSphereMapTexCoords (macros.vsh) meant, it fed an unnormalized
+		// reflection. Was the world space reflection's xy. max() avoids a divide
+		// by zero for a reflection pointing straight away from the camera.
+		float3 viewReflectVect = mul( reflectVect, g_ViewMatrix );
+		viewReflectVect.z += 1.0f;
+		const float2 sphereMapTexCoords = viewReflectVect.xy * ( 0.5f * rsqrt( max( dot( viewReflectVect, viewReflectVect ), 1e-6f ) ) ) + 0.5f;
+
 		// dimhotepus: Fix float4 -> float3 downcast warnings.
-		specularLighting = 0.5 * tex2D( EnvmapSampler, float2(reflectVect.x, reflectVect.y) ).xyz * g_DiffuseModulation.rgb * diffuseLighting;
+		specularLighting = 0.5 * tex2D( EnvmapSampler, sphereMapTexCoords ).xyz * g_DiffuseModulation.rgb * diffuseLighting;
 #else
 		float3 reflectVect = CalcReflectionVectorUnnormalized( i.worldSpaceNormal, i.worldVertToEyeVector.xyz );
 

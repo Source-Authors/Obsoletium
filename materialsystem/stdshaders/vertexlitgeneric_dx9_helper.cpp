@@ -1423,6 +1423,25 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 				pShaderAPI->MarkUnusedVertexFields( 0, 3, bUnusedTexCoords );
 			}
 #endif
+
+			// dimhotepus: The $envmapsphere lookup (CUBEMAP_SPHERE_LEGACY, only in
+			// this non bump shader) works in view space: pass the world to view
+			// rotation in c14..c16. Not for the bump shader, its light info is in
+			// c13..c18. Old shaders (before this lookup) do not read these registers.
+			if ( bHasEnvmap && IS_FLAG_SET( MATERIAL_VAR_ENVMAPSPHERE ) )
+			{
+				constexpr int kSphereMapViewMatrixReg = 14;
+				static_assert( kSphereMapViewMatrixReg > 13 && kSphereMapViewMatrixReg + 3 <= 20,
+					"g_ViewMatrix (c14..c16) must not overlap c13 or c20 of vertexlit_and_unlit_generic_ps2x.fxc." );
+
+				// dimhotepus: Identity, the empty shader API GetMatrix does not write.
+				VMatrix worldToView = SetupMatrixIdentity();
+				pShaderAPI->GetMatrix( MATERIAL_VIEW, worldToView.m[0] );
+				// D3D (row vector) layout; HLSL packs a float3x3 by columns, which are
+				// the first 3 rows of the transpose.
+				const VMatrix worldToViewTransposed = worldToView.Transpose();
+				DynamicCmdsOut.SetPixelShaderConstant( kSphereMapViewMatrixReg, worldToViewTransposed.Base(), 3 );
+			}
 		}
 
 		if ( ( info.m_nHDRColorScale != -1 ) && pShader->IsHDREnabled() )
