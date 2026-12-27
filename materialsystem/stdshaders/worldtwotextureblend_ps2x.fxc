@@ -191,6 +191,16 @@ float4 main( PS_INPUT i ) : COLOR
 			float dot3 = saturate( dot( normal, bumpBasis[2] ) );
 
 			float sum = dot1 + dot2 + dot3;
+			// dimhotepus: All three weights are 0 where the normal points into the surface,
+			// and 0 / 0 gave NaN: black pixels, which float HDR bloom spreads. Light those
+			// like a flat normal, which weights the lightmaps equally. The small minimum
+			// also keeps a denormal sum from overflowing the scale / sum.
+			const float flMinBumpWeightSum = 1.0e-6f;
+			const bool bBumpWeightsValid = sum > flMinBumpWeightSum;
+			dot1 = bBumpWeightsValid ? dot1 : 1.0f / 3.0f;
+			dot2 = bBumpWeightsValid ? dot2 : 1.0f / 3.0f;
+			dot3 = bBumpWeightsValid ? dot3 : 1.0f / 3.0f;
+			sum = bBumpWeightsValid ? sum : 1.0f;
 			diffuseLighting = dot1 * lightmapColor1 +
 							  dot2 * lightmapColor2 +
 							  dot3 * lightmapColor3;

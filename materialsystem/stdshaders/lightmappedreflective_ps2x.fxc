@@ -95,7 +95,12 @@ float4 main( PS_INPUT i ) : COLOR
 
 	// Fresnel term
 	float fNdotV = saturate( dot( vEyeVect, vNormal ) );
-	float fFresnelScalar = g_FresnelConstants.x * pow( 1.0 - fNdotV, g_FresnelConstants.y ) + g_FresnelConstants.z;
+	// dimhotepus: Keep the base above 0. Head-on it is 0 and pow( 0, $fresnelpower )
+	// is undefined for $fresnelpower 0 (glass/reflectiveglass001): NaN on SM4+,
+	// where pow is exp( log( base ) * power ). A tiny base makes power 0 give 1, as on
+	// the rest of the surface; other powers only move that pixel toward its neighbours.
+	const float flMinFresnelBase = 1.0e-6f;
+	float fFresnelScalar = g_FresnelConstants.x * pow( max( 1.0 - fNdotV, flMinFresnelBase ), g_FresnelConstants.y ) + g_FresnelConstants.z;
 	float4 fFresnel = float4( fFresnelScalar, fFresnelScalar, fFresnelScalar, fFresnelScalar ); 
 
 #if BASETEXTURE
@@ -117,10 +122,19 @@ float4 main( PS_INPUT i ) : COLOR
 	dp.z = saturate( dot( vNormal, bumpBasis[2] ) );
 	dp *= dp;
 	
+	float sum = dot( dp, float3( 1.0f, 1.0f, 1.0f ) );
+	// dimhotepus: All three weights are 0 where the normal points into the surface,
+	// and 0 / 0 gave NaN: black pixels, which float HDR bloom spreads. Light those
+	// like a flat normal, which weights the lightmaps equally. The small minimum
+	// also keeps a denormal sum from overflowing the scale / sum.
+	const float flMinBumpWeightSum = 1.0e-6f;
+	const bool bBumpWeightsValid = sum > flMinBumpWeightSum;
+	dp = bBumpWeightsValid ? dp : float3( 1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f );
+	sum = bBumpWeightsValid ? sum : 1.0f;
+
 	float3 diffuseLighting = dp.x * lightmapColor1 +
 						dp.y * lightmapColor2 +
 						dp.z * lightmapColor3;
-	float sum = dot( dp, float3( 1.0f, 1.0f, 1.0f ) );
 	diffuseLighting *= LIGHT_MAP_SCALE / sum;
 	float3 diffuseComponent = baseSample.rgb * diffuseLighting;
 #endif

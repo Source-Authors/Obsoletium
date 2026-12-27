@@ -104,7 +104,12 @@ float4 main( PS_INPUT i ) : COLOR
 
 		// Calc Fresnel factor
 		float3 worldSpaceNormal = NormalizeWithCubemap( NormalizeSampler, i.worldSpaceNormal );
-		float fresnel = 1.0 - dot( worldSpaceNormal, worldVertToEyeVector );
+		// dimhotepus: |N.E|, saturated. $nocull glass is seen from both sides: from the
+		// back N.E < 0, so 1 - N.E went up to 2 and pow boosted the reflection up to 32
+		// times with $fresnelreflection < 1. The reflection vector already works from
+		// both sides. Head-on the 8-bit normalization cubemap gives N.E a bit above 1,
+		// and pow of a negative base is NaN on SM4+ (fxc warning X3571).
+		float fresnel = saturate( 1.0 - abs( dot( worldSpaceNormal, worldVertToEyeVector ) ) );
 		fresnel = pow( fresnel, 5.0 );
 		fresnel = fresnel * g_FresnelReflection.b + g_FresnelReflection.a;
 			 

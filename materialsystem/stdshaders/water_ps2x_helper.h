@@ -202,10 +202,19 @@ void DrawWater( in DrawWater_params_t i,
 	dp.z = saturate( dot( vNormal, bumpBasis[2] ) );
 	dp *= dp;
 
+	float sum = dot( dp, float3( 1.0f, 1.0f, 1.0f ) );
+	// dimhotepus: All three weights are 0 where the normal points into the surface,
+	// and 0 / 0 gave NaN: black pixels, which float HDR bloom spreads. Light those
+	// like a flat normal, which weights the lightmaps equally. The small minimum
+	// also keeps a denormal sum from overflowing the scale / sum.
+	const float flMinBumpWeightSum = 1.0e-6f;
+	const bool bBumpWeightsValid = sum > flMinBumpWeightSum;
+	dp = bBumpWeightsValid ? dp : float3( 1.0f / 3.0f, 1.0f / 3.0f, 1.0f / 3.0f );
+	sum = bBumpWeightsValid ? sum : 1.0f;
+
 	float3 diffuseLighting = dp.x * lightmapColor1 +
 		dp.y * lightmapColor2 +
 		dp.z * lightmapColor3;
-	float sum = dot( dp, float3( 1.0f, 1.0f, 1.0f ) );
 	diffuseLighting *= LIGHT_MAP_SCALE / sum;
 	float3 diffuseComponent = baseSample.rgb * diffuseLighting;
 #endif
