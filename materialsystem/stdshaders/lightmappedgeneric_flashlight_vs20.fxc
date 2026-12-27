@@ -64,8 +64,10 @@ struct VS_OUTPUT
 #endif
 
 #if NORMALMAP
-	float3 tangentPosToLightVector	: TEXCOORD2;
-	float2 normalMapTexCoord		: TEXCOORD3;
+	// dimhotepus: .w and normalMapTexCoord.zw carry the world space light vector
+	// ( x, y, z ): flashlight_ps2x.fxc measures the distance falloff with it.
+	float4 tangentPosToLightVector	: TEXCOORD2;
+	float4 normalMapTexCoord		: TEXCOORD3;
 #else
 	float3 worldPosToLightVector	: TEXCOORD2;
 	float3 normal					: TEXCOORD3;
@@ -154,9 +156,9 @@ VS_OUTPUT main( const VS_INPUT v )
 #else
 
 #if SEAMLESS
-	o.normalMapTexCoord = v.vBaseTexCoord;
+	o.normalMapTexCoord.xy = v.vBaseTexCoord;
 #else
-	o.normalMapTexCoord = o.baseTexCoord;
+	o.normalMapTexCoord.xy = o.baseTexCoord;
 #endif
 
 #endif
@@ -164,6 +166,8 @@ VS_OUTPUT main( const VS_INPUT v )
 	o.tangentPosToLightVector.x = dot( worldPosToLightVector, worldTangentS );
 	o.tangentPosToLightVector.y = dot( worldPosToLightVector, worldTangentT );
 	o.tangentPosToLightVector.z = dot( worldPosToLightVector, worldNormal );
+	o.tangentPosToLightVector.w = worldPosToLightVector.x;
+	o.normalMapTexCoord.zw = worldPosToLightVector.yz;
 #else
 	o.worldPosToLightVector = worldPosToLightVector;
 	o.normal = worldNormal;

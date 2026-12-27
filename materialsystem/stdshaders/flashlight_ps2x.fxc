@@ -73,8 +73,9 @@ struct PS_INPUT
 	float2 baseTexCoord						: TEXCOORD1;
 #endif
 #if NORMALMAP
-	float3 tangentPosToLightVector			: TEXCOORD2;
-	float2 normalMapTexCoord				: TEXCOORD3;
+	// dimhotepus: .w and normalMapTexCoord.zw: the world space light vector.
+	float4 tangentPosToLightVector			: TEXCOORD2;
+	float4 normalMapTexCoord				: TEXCOORD3;
 #else
 	float3 worldPosToLightVector			: TEXCOORD2;
 	float3 normal							: TEXCOORD3;
@@ -192,7 +193,15 @@ float4 main( PS_INPUT i ) : COLOR
 	spotColor.rgb *= cFlashlightColor.rgb;
 
 	// Compute per-pixel distance attenuation
-	float3 delta = g_EyePos.xyz - i.worldPos_worldTransition.xyz;
+	// dimhotepus: From the light, as DoFlashlight does for models. It was from
+	// g_EyePos, the camera: an env_projectedtexture spot on brushes dimmed and
+	// went out as you walked away, and up close brushes stayed brighter than
+	// models under the pulled back player flashlight.
+#if NORMALMAP
+	const float3 delta = float3( i.tangentPosToLightVector.w, i.normalMapTexCoord.zw );
+#else
+	const float3 delta = i.worldPosToLightVector;
+#endif
 	float distSquared = dot( delta, delta );
 	float dist = sqrt( distSquared );
 	float farZ = g_FlashlightAttenuation.w;
@@ -223,12 +232,12 @@ float4 main( PS_INPUT i ) : COLOR
 
 #if NORMALMAP == 1
 	// flashlightfixme: wrap this!
-	float3 tangentPosToLightVector = texCUBE( NormalizingCubemapSampler, i.tangentPosToLightVector ) * 2.0f - 1.0f;
+	float3 tangentPosToLightVector = texCUBE( NormalizingCubemapSampler, i.tangentPosToLightVector.xyz ) * 2.0f - 1.0f;
 	float nDotL = dot( tangentPosToLightVector, vNormal.xyz );
 #endif
 
 #if NORMALMAP == 2
-	float3 tangentPosToLightVector = normalize( i.tangentPosToLightVector );
+	float3 tangentPosToLightVector = normalize( i.tangentPosToLightVector.xyz );
 
 	float nDotL = 
 		vNormal.x*dot( tangentPosToLightVector, bumpBasis[0]) +
