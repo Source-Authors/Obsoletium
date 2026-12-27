@@ -64,6 +64,247 @@ public:
 };
 
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Material features as the LightmappedGeneric shader combos see
+// them.
+//-----------------------------------------------------------------------------
+struct LightmappedGenericFeatures_t
+{
+	bool m_bBaseTexture2;
+	bool m_bBump;
+	bool m_bSSBump;
+	bool m_bBump2;
+	bool m_bBumpMask;
+	bool m_bDetail;
+	int m_nDetailBlendMode;
+	bool m_bEnvmap;
+	bool m_bEnvmapMask;
+	bool m_bBaseAlphaEnvmapMask;
+	bool m_bNormalMapAlphaEnvmapMask;
+	bool m_bSelfIllum;
+	bool m_bBaseTextureNoEnvmap;
+	bool m_bBaseTexture2NoEnvmap;
+	bool m_bLightWarp;
+	bool m_bBlendModulate;
+	bool m_bMaskedBlending;
+	bool m_bSeamless;
+	bool m_bOutline;
+	bool m_bSoftEdges;
+};
+
+// Features ResolveLightmappedGenericFeatures drops, one bit each.
+enum LightmappedGenericDrop_t : unsigned
+{
+	LMG_DROP_BASETEXTURENOENVMAP = 1u << 0,
+	LMG_DROP_BASETEXTURE2NOENVMAP = 1u << 1,
+	LMG_DROP_DETAIL_BLENDMODE = 1u << 2,
+	LMG_DROP_DETAIL_BLENDMODE_RANGE = 1u << 3,
+	LMG_DROP_DETAIL_SEAMLESS = 1u << 4,
+	LMG_DROP_MASKEDBLENDING = 1u << 5,
+	LMG_DROP_LIGHTWARP = 1u << 6,
+	LMG_DROP_ENVMAPMASK = 1u << 7,
+	LMG_DROP_BASEALPHAENVMAPMASK = 1u << 8,
+	LMG_DROP_NORMALMAPALPHAENVMAPMASK = 1u << 9,
+	LMG_DROP_BUMPMASK = 1u << 10,
+	LMG_DROP_OUTLINE_SOFTEDGES = 1u << 11,
+
+	LMG_DROP_COUNT = 12
+};
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Drops features whose combination lightmappedgeneric_ps2_3_x.h,
+// lightmappedgeneric_ps2x.fxc and lightmappedgeneric_vs20.fxc SKIP: rules
+// remove: such draws asked for a shader combo missing from the .vcs (DX9 drew
+// with no pixel shader, DX11 skipped them). Keeps $detailblendmode in the combo
+// range 0..11, outside it picked an unrelated combo. Returns LMG_DROP_* bits.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static unsigned ResolveLightmappedGenericFeatures( LightmappedGenericFeatures_t &f )
+{
+	unsigned dropped = 0;
+
+	// SKIP: $BASETEXTURENOENVMAP && ( !$BASETEXTURE2 || !$CUBEMAP ), same for 2.
+	if ( f.m_bBaseTextureNoEnvmap && !( f.m_bBaseTexture2 && f.m_bEnvmap ) )
+	{
+		f.m_bBaseTextureNoEnvmap = false;
+		dropped |= LMG_DROP_BASETEXTURENOENVMAP;
+	}
+	if ( f.m_bBaseTexture2NoEnvmap && !( f.m_bBaseTexture2 && f.m_bEnvmap ) )
+	{
+		f.m_bBaseTexture2NoEnvmap = false;
+		dropped |= LMG_DROP_BASETEXTURE2NOENVMAP;
+	}
+
+	// SKIP: $DETAIL_BLEND_MODE 2..9.
+	if ( f.m_bDetail )
+	{
+		if ( f.m_nDetailBlendMode >= 2 && f.m_nDetailBlendMode <= 9 )
+		{
+			f.m_bDetail = false;
+			dropped |= LMG_DROP_DETAIL_BLENDMODE;
+		}
+		else if ( f.m_nDetailBlendMode < 0 || f.m_nDetailBlendMode > 11 )
+		{
+			f.m_nDetailBlendMode = 0;
+			dropped |= LMG_DROP_DETAIL_BLENDMODE_RANGE;
+		}
+	}
+
+	// SKIP: $SEAMLESS && $DETAILTEXTURE, $SEAMLESS && $MASKEDBLENDING.
+	if ( f.m_bSeamless && f.m_bDetail )
+	{
+		f.m_bDetail = false;
+		dropped |= LMG_DROP_DETAIL_SEAMLESS;
+	}
+	if ( f.m_bSeamless && f.m_bMaskedBlending )
+	{
+		f.m_bMaskedBlending = false;
+		dropped |= LMG_DROP_MASKEDBLENDING;
+	}
+
+	// SKIP: $WARPLIGHTING && $DETAILTEXTURE, $BUMPMAP2 && $WARPLIGHTING.
+	if ( f.m_bLightWarp && ( f.m_bDetail || f.m_bBump2 ) )
+	{
+		f.m_bLightWarp = false;
+		dropped |= LMG_DROP_LIGHTWARP;
+	}
+
+	// SKIP: $ENVMAPMASK && $BUMPMAP ( $BUMPMAP2 needs $BUMPMAP ).
+	if ( f.m_bEnvmapMask && f.m_bBump )
+	{
+		f.m_bEnvmapMask = false;
+		dropped |= LMG_DROP_ENVMAPMASK;
+	}
+
+	// SKIP: $BASEALPHAENVMAPMASK && ( $BUMPMAP, $ENVMAPMASK or $SELFILLUM ).
+	if ( f.m_bBaseAlphaEnvmapMask && ( f.m_bBump || f.m_bEnvmapMask || f.m_bSelfIllum ) )
+	{
+		f.m_bBaseAlphaEnvmapMask = false;
+		dropped |= LMG_DROP_BASEALPHAENVMAPMASK;
+	}
+
+	// SKIP: $NORMALMAPALPHAENVMAPMASK && ( $BASEALPHAENVMAPMASK or $ENVMAPMASK ).
+	if ( f.m_bNormalMapAlphaEnvmapMask && ( f.m_bBaseAlphaEnvmapMask || f.m_bEnvmapMask ) )
+	{
+		f.m_bNormalMapAlphaEnvmapMask = false;
+		dropped |= LMG_DROP_NORMALMAPALPHAENVMAPMASK;
+	}
+
+	// SKIP: $BUMPMASK && ( $SEAMLESS || $DETAILTEXTURE || $SELFILLUM ||
+	// $BASETEXTURENOENVMAP || $BASETEXTURE2 ).
+	if ( f.m_bBumpMask && ( f.m_bSeamless || f.m_bDetail || f.m_bSelfIllum ||
+		f.m_bBaseTextureNoEnvmap || f.m_bBaseTexture2 ) )
+	{
+		f.m_bBumpMask = false;
+		dropped |= LMG_DROP_BUMPMASK;
+	}
+
+	// SKIP: ( $OUTLINE || $SOFTEDGES ) with $SEAMLESS, $BASETEXTURE2, $BUMPMAP
+	// ( $BUMPMAP2 and $DETAILTEXTURE && $BUMPMAP need it ), $SELFILLUM,
+	// $MASKEDBLENDING, $FANCY_BLENDING or $WARPLIGHTING.
+	if ( ( f.m_bOutline || f.m_bSoftEdges ) && ( f.m_bSeamless || f.m_bBaseTexture2 ||
+		f.m_bBump || f.m_bSelfIllum || f.m_bMaskedBlending || f.m_bBlendModulate || f.m_bLightWarp ) )
+	{
+		f.m_bOutline = false;
+		f.m_bSoftEdges = false;
+		dropped |= LMG_DROP_OUTLINE_SOFTEDGES;
+	}
+
+	// SKIP: !$DETAILTEXTURE && ( $DETAIL_BLEND_MODE != 0 ).
+	if ( !f.m_bDetail )
+	{
+		f.m_nDetailBlendMode = 0;
+	}
+
+	return dropped;
+}
+// dimhotepus: end of ResolveLightmappedGenericFeatures.
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Reads the material features from its params, before
+// ResolveLightmappedGenericFeatures.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static LightmappedGenericFeatures_t GetLightmappedGenericFeatures( IMaterialVar **params, const LightmappedGeneric_DX9_Vars_t &info )
+{
+	LightmappedGenericFeatures_t f{};
+
+	const bool hasBaseTexture = params[info.m_nBaseTexture]->IsTexture();
+	f.m_bBump = params[info.m_nBumpmap]->IsTexture() && !g_pHardwareConfig->PreferReducedFillrate();
+	f.m_bSSBump = f.m_bBump && ( info.m_nSelfShadowedBumpFlag != -1 ) &&
+		( params[info.m_nSelfShadowedBumpFlag]->GetIntValue() != 0 );
+	f.m_bBaseTexture2 = hasBaseTexture && params[info.m_nBaseTexture2]->IsTexture();
+	f.m_bBump2 = f.m_bBump && params[info.m_nBumpmap2]->IsTexture();
+	f.m_bBumpMask = f.m_bBump2 && params[info.m_nBumpMask]->IsTexture();
+
+	f.m_bDetail = params[info.m_nDetail]->IsTexture();
+	f.m_nDetailBlendMode = 0;
+	if ( f.m_bDetail )
+	{
+		f.m_nDetailBlendMode = GetIntParam( info.m_nDetailTextureCombineMode, params );
+		const ITexture *pDetailTexture = params[info.m_nDetail]->GetTextureValue();
+		if ( pDetailTexture->GetFlags() & TEXTUREFLAGS_SSBUMP )
+		{
+			// ssbump with a bump map, ssbump_nobump without.
+			f.m_nDetailBlendMode = f.m_bBump ? 10 : 11;
+		}
+	}
+
+	f.m_bEnvmap = params[info.m_nEnvmap]->IsTexture();
+	f.m_bEnvmapMask = params[info.m_nEnvmapMask]->IsTexture();
+	f.m_bBaseAlphaEnvmapMask = IS_FLAG_SET( MATERIAL_VAR_BASEALPHAENVMAPMASK );
+	f.m_bNormalMapAlphaEnvmapMask = IS_FLAG_SET( MATERIAL_VAR_NORMALMAPALPHAENVMAPMASK );
+	f.m_bSelfIllum = IS_FLAG_SET( MATERIAL_VAR_SELFILLUM );
+	// dimhotepus: Any value but 0 is on, other values made a combo out of range.
+	f.m_bBaseTextureNoEnvmap = ( info.m_nBaseTextureNoEnvmap != -1 ) &&
+		( params[info.m_nBaseTextureNoEnvmap]->GetIntValue() != 0 );
+	f.m_bBaseTexture2NoEnvmap = ( info.m_nBaseTexture2NoEnvmap != -1 ) &&
+		( params[info.m_nBaseTexture2NoEnvmap]->GetIntValue() != 0 );
+	f.m_bLightWarp = params[info.m_nLightWarpTexture]->IsTexture();
+	f.m_bBlendModulate = ( info.m_nBlendModulateTexture != -1 ) &&
+		params[info.m_nBlendModulateTexture]->IsTexture();
+	f.m_bMaskedBlending = ( info.m_nMaskedBlending != -1 ) &&
+		( params[info.m_nMaskedBlending]->GetIntValue() != 0 );
+	f.m_bSeamless = ( info.m_nSeamlessMappingScale != -1 ) &&
+		( params[info.m_nSeamlessMappingScale]->GetFloatValue() != 0.0f );
+	f.m_bOutline = IsBoolSet( info.m_nOutline, params );
+	f.m_bSoftEdges = IsBoolSet( info.m_nSoftEdges, params );
+
+	return f;
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Names the features DrawLightmappedGeneric_DX9 drops, once per
+// material load.
+//-----------------------------------------------------------------------------
+static void WarnDroppedLightmappedGenericFeatures( const char *pMaterialName, unsigned dropped )
+{
+	constexpr const char *kDropMessages[] =
+	{
+		"$basetexturenoenvmap ignored, it needs $basetexture2 and $envmap",
+		"$basetexture2noenvmap ignored, it needs $basetexture2 and $envmap",
+		"$detail ignored, $detailblendmode 2..9 is not supported",
+		"$detailblendmode outside 0..11, 0 used",
+		"$detail ignored with $seamless_scale",
+		"$maskedblending ignored with $seamless_scale",
+		"$lightwarptexture ignored with $detail or $bumpmap2",
+		"$envmapmask ignored with $bumpmap",
+		"$basealphaenvmapmask ignored with $bumpmap, $envmapmask or $selfillum",
+		"$normalmapalphaenvmapmask ignored with $basealphaenvmapmask or $envmapmask",
+		"$bumpmask ignored with $seamless_scale, $detail, $selfillum, $basetexture2 or $basetexturenoenvmap",
+		"$outline / $softedges ignored with $seamless_scale, $basetexture2, $bumpmap, "
+			"$selfillum, $maskedblending, $blendmodulatetexture or $lightwarptexture",
+	};
+	static_assert( std::size( kDropMessages ) == LMG_DROP_COUNT,
+		"One message per LMG_DROP_* bit." );
+
+	for ( unsigned i = 0; i < LMG_DROP_COUNT; ++i )
+	{
+		if ( dropped & ( 1u << i ) )
+		{
+			DevWarning( "Material %s: %s.\n", pMaterialName ? pMaterialName : "(unnamed)", kDropMessages[i] );
+		}
+	}
+}
+
 void InitParamsLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, LightmappedGeneric_DX9_Vars_t &info )
 {
 	if ( g_pHardwareConfig->SupportsBorderColor() )
@@ -195,7 +436,7 @@ void InitParamsLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** pa
 	InitFloatParam( info.m_nOutlineAlpha, params, 1.0 );
 }
 
-void InitLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, LightmappedGeneric_DX9_Vars_t &info )
+void InitLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, LightmappedGeneric_DX9_Vars_t &info, const char *pMaterialName )
 {
 	if ( g_pConfig->UseBumpmapping() && params[info.m_nBumpmap]->IsDefined() )
 	{
@@ -283,6 +524,14 @@ void InitLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, 
 
 	// We always need this because of the flashlight.
 	SET_FLAGS2( MATERIAL_VAR2_NEEDS_TANGENT_SPACES );
+
+	// dimhotepus: Textures are loaded now, name what drawing will drop.
+	LightmappedGenericFeatures_t features = GetLightmappedGenericFeatures( params, info );
+	const unsigned dropped = ResolveLightmappedGenericFeatures( features );
+	if ( dropped != 0 )
+	{
+		WarnDroppedLightmappedGenericFeatures( pMaterialName, dropped );
+	}
 }
 
 void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** params, bool hasFlashlight, 
@@ -308,19 +557,15 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			*pContextDataPtr = pContextData;
 		}
 
-		bool hasBump = ( params[info.m_nBumpmap]->IsTexture() ) && ( !g_pHardwareConfig->PreferReducedFillrate() );
-		bool hasSSBump = hasBump && (info.m_nSelfShadowedBumpFlag != -1) &&	( params[info.m_nSelfShadowedBumpFlag]->GetIntValue() );
-		bool hasBaseTexture2 = hasBaseTexture && params[info.m_nBaseTexture2]->IsTexture();
-		bool hasLightWarpTexture = params[info.m_nLightWarpTexture]->IsTexture();
-		bool hasBump2 = hasBump && params[info.m_nBumpmap2]->IsTexture();
-		bool hasDetailTexture = params[info.m_nDetail]->IsTexture();
-		bool hasSelfIllum = IS_FLAG_SET( MATERIAL_VAR_SELFILLUM );
-		bool hasBumpMask = hasBump && hasBump2 && params[info.m_nBumpMask]->IsTexture() && !hasSelfIllum &&
-			!hasDetailTexture && !hasBaseTexture2 && (params[info.m_nBaseTextureNoEnvmap]->GetIntValue() == 0);
-		bool bHasBlendModulateTexture = 
-			(info.m_nBlendModulateTexture != -1) &&
-			(params[info.m_nBlendModulateTexture]->IsTexture() );
-		bool hasNormalMapAlphaEnvmapMask = IS_FLAG_SET( MATERIAL_VAR_NORMALMAPALPHAENVMAPMASK );
+		// dimhotepus: The flashlight draws what the material sets, the rest after
+		// ResolveLightmappedGenericFeatures below.
+		LightmappedGenericFeatures_t features = GetLightmappedGenericFeatures( params, info );
+		const bool hasBump = features.m_bBump;
+		const bool hasSSBump = features.m_bSSBump;
+		const bool hasBaseTexture2 = features.m_bBaseTexture2;
+		const bool hasBump2 = features.m_bBump2;
+		const bool hasSelfIllum = features.m_bSelfIllum;
+		const bool bHasBlendModulateTexture = features.m_bBlendModulate;
 
 		if ( hasFlashlight && !IsX360() )				
 		{
@@ -358,10 +603,21 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 		pContextData->m_bFullyOpaque = bFullyOpaque;
 		pContextData->m_bFullyOpaqueWithoutAlphaTest = bFullyOpaqueWithoutAlphaTest;
 
-		bool bHasOutline = IsBoolSet( info.m_nOutline, params );
-		pContextData->m_bPixelShaderForceFastPathBecauseOutline = bHasOutline;
-		bool bHasSoftEdges = IsBoolSet( info.m_nSoftEdges, params );
-		const bool hasEnvmapMask = params[info.m_nEnvmapMask]->IsTexture();
+		// dimhotepus: Drop features the shader combos cannot do together, the
+		// draw asked for a combo missing from the .vcs. InitLightmappedGeneric_DX9
+		// names them.
+		(void)ResolveLightmappedGenericFeatures( features );
+		const bool hasLightWarpTexture = features.m_bLightWarp;
+		const bool hasDetailTexture = features.m_bDetail;
+		const bool hasBumpMask = features.m_bBumpMask;
+		const bool hasNormalMapAlphaEnvmapMask = features.m_bNormalMapAlphaEnvmapMask;
+
+		const bool bHasOutline = features.m_bOutline;
+		const bool bHasSoftEdges = features.m_bSoftEdges;
+		// dimhotepus: The pixel shader has $softedges, as $outline, only on its
+		// fast path.
+		pContextData->m_bPixelShaderForceFastPathBecauseOutline = bHasOutline || bHasSoftEdges;
+		const bool hasEnvmapMask = features.m_bEnvmapMask;
 		
 		
 		float fDetailBlendFactor = GetFloatParam( info.m_nDetailTextureBlendFactor, params, 1.0 );
@@ -371,10 +627,9 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			bool hasVertexColor = IS_FLAG_SET( MATERIAL_VAR_VERTEXCOLOR );
 			bool hasDiffuseBumpmap = hasBump && (params[info.m_nNoDiffuseBumpLighting]->GetIntValue() == 0);
 
-			bool hasEnvmap = params[info.m_nEnvmap]->IsTexture();
+			const bool hasEnvmap = features.m_bEnvmap;
 
-			bool bSeamlessMapping = ( ( info.m_nSeamlessMappingScale != -1 ) && 
-									  ( params[info.m_nSeamlessMappingScale]->GetFloatValue() != 0.0 ) );
+			const bool bSeamlessMapping = features.m_bSeamless;
 			
 			if ( bNeedRegenStaticCmds )
 			{
@@ -467,19 +722,7 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 					flags |= VERTEX_TANGENT_S | VERTEX_TANGENT_T | VERTEX_NORMAL;
 				}
 
-				int nDetailBlendMode = 0;
-				if ( hasDetailTexture )
-				{
-					nDetailBlendMode = GetIntParam( info.m_nDetailTextureCombineMode, params );
-					ITexture *pDetailTexture = params[info.m_nDetail]->GetTextureValue();
-					if ( pDetailTexture->GetFlags() & TEXTUREFLAGS_SSBUMP )
-					{
-						if ( hasBump )
-							nDetailBlendMode = 10;					// ssbump
-						else
-							nDetailBlendMode = 11;					// ssbump_nobump
-					}
-				}
+				const int nDetailBlendMode = features.m_nDetailBlendMode;
 
 				if( hasDetailTexture )
 				{
@@ -530,11 +773,10 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 				pShaderShadow->VertexShaderVertexFormat( flags, numTexCoords, 0, 0 );
 
 				// Pre-cache pixel shaders
-				bool hasBaseAlphaEnvmapMask = IS_FLAG_SET( MATERIAL_VAR_BASEALPHAENVMAPMASK );
+				const bool hasBaseAlphaEnvmapMask = features.m_bBaseAlphaEnvmapMask;
 
 				int bumpmap_variant=(hasSSBump) ? 2 : hasBump;
-				bool bMaskedBlending=( (info.m_nMaskedBlending != -1) &&
-									   (params[info.m_nMaskedBlending]->GetIntValue() != 0) );
+				const bool bMaskedBlending = features.m_bMaskedBlending;
 
 #ifdef STDSHADER_DX11
 				DECLARE_STATIC_VERTEX_SHADER( lightmappedgeneric_vs50 );
@@ -579,8 +821,8 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 					SET_STATIC_PIXEL_SHADER_COMBO( BASEALPHAENVMAPMASK,  hasBaseAlphaEnvmapMask );
 					SET_STATIC_PIXEL_SHADER_COMBO( SELFILLUM,  hasSelfIllum );
 					SET_STATIC_PIXEL_SHADER_COMBO( NORMALMAPALPHAENVMAPMASK,  hasNormalMapAlphaEnvmapMask );
-					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURENOENVMAP,  params[info.m_nBaseTextureNoEnvmap]->GetIntValue() );
-					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE2NOENVMAP, params[info.m_nBaseTexture2NoEnvmap]->GetIntValue() );
+					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURENOENVMAP,  features.m_bBaseTextureNoEnvmap );
+					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE2NOENVMAP, features.m_bBaseTexture2NoEnvmap );
 					SET_STATIC_PIXEL_SHADER_COMBO( WARPLIGHTING, hasLightWarpTexture );
 					SET_STATIC_PIXEL_SHADER_COMBO( FANCY_BLENDING, bHasBlendModulateTexture );
 					SET_STATIC_PIXEL_SHADER_COMBO( MASKEDBLENDING, bMaskedBlending);
@@ -614,8 +856,8 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 					SET_STATIC_PIXEL_SHADER_COMBO( BASEALPHAENVMAPMASK,  hasBaseAlphaEnvmapMask );
 					SET_STATIC_PIXEL_SHADER_COMBO( SELFILLUM,  hasSelfIllum );
 					SET_STATIC_PIXEL_SHADER_COMBO( NORMALMAPALPHAENVMAPMASK,  hasNormalMapAlphaEnvmapMask );
-					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURENOENVMAP,  params[info.m_nBaseTextureNoEnvmap]->GetIntValue() );
-					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE2NOENVMAP, params[info.m_nBaseTexture2NoEnvmap]->GetIntValue() );
+					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURENOENVMAP,  features.m_bBaseTextureNoEnvmap );
+					SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE2NOENVMAP, features.m_bBaseTexture2NoEnvmap );
 					SET_STATIC_PIXEL_SHADER_COMBO( WARPLIGHTING, hasLightWarpTexture );
 					SET_STATIC_PIXEL_SHADER_COMBO( FANCY_BLENDING, bHasBlendModulateTexture );
 					SET_STATIC_PIXEL_SHADER_COMBO( MASKEDBLENDING, bMaskedBlending);
@@ -666,7 +908,7 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			
 			pContextData->m_bVertexShaderFastPath = !bHasTextureTransform;
 
-			if( params[info.m_nDetail]->IsTexture() )
+			if( hasDetailTexture )
 			{
 				pContextData->m_bVertexShaderFastPath = false;
 			}
@@ -753,6 +995,13 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			if ( bUsingContrast || bUsingFresnel || bUsingSelfIllumTint || !g_pConfig->bShowSpecular )
 			{
 				pContextData->m_bPixelShaderFastPath = false;
+			}
+			// dimhotepus: $outline / $softedges combos exist only on the fast path,
+			// which reads their parameters from c2..c4: set those, not the slow path
+			// envmap contrast, saturation and fresnel.
+			if ( bHasOutline || bHasSoftEdges )
+			{
+				pContextData->m_bPixelShaderFastPath = true;
 			}
 			if( !pContextData->m_bPixelShaderFastPath )
 			{
@@ -947,12 +1196,20 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 		{
 			bPixelShaderFastPath = false;
 		}
+
+		const int nPixelFogCombo = pShaderAPI->GetPixelFogCombo();
+		// PIXELFOGTYPE combos are MaterialFogMode_t - 1 (PIXEL_FOG_TYPE_HEIGHT).
+		constexpr int kPixelFogTypeHeight = MATERIAL_FOG_LINEAR_BELOW_FOG_Z - 1;
+		static_assert( kPixelFogTypeHeight == 1, "PIXEL_FOG_TYPE_HEIGHT is 1 in common_ps_fxc.h." );
+
 		bool bWriteDepthToAlpha;
 		bool bWriteWaterFogToAlpha;
 		if(  pContextData->m_bFullyOpaque ) 
 		{
 			bWriteDepthToAlpha = pShaderAPI->ShouldWriteDepthToDestAlpha();
-			bWriteWaterFogToAlpha = (fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z);
+			// dimhotepus: The shader writes water fog to dest alpha only with height
+			// pixel fog, the combo without it (r_pixelfog 0) is skipped.
+			bWriteWaterFogToAlpha = (fogType == MATERIAL_FOG_LINEAR_BELOW_FOG_Z) && nPixelFogCombo == kPixelFogTypeHeight;
 			AssertMsg( !(bWriteDepthToAlpha && bWriteWaterFogToAlpha), "Can't write two values to alpha at the same time." );
 		}
 		else
@@ -972,7 +1229,7 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 #endif
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( FASTPATH,  bPixelShaderFastPath || pContextData->m_bPixelShaderForceFastPathBecauseOutline );
  			SET_DYNAMIC_PIXEL_SHADER_COMBO( FASTPATHENVMAPCONTRAST,  bPixelShaderFastPath && envmapContrast == 1.0f );
-			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, nPixelFogCombo );
 			
 			// Don't write fog to alpha if we're using translucency
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITE_DEPTH_TO_DESTALPHA, bWriteDepthToAlpha );
@@ -990,7 +1247,7 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			DECLARE_DYNAMIC_PIXEL_SHADER( lightmappedgeneric_ps20 );
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( FASTPATH,  bPixelShaderFastPath );
  			SET_DYNAMIC_PIXEL_SHADER_COMBO( FASTPATHENVMAPCONTRAST,  bPixelShaderFastPath && envmapContrast == 1.0f );
-			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
+			SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, nPixelFogCombo );
 			
 			// Don't write fog to alpha if we're using translucency
 			SET_DYNAMIC_PIXEL_SHADER_COMBO( WRITEWATERFOGTODESTALPHA, bWriteWaterFogToAlpha );

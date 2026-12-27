@@ -154,7 +154,7 @@ END_SHADER_PARAMS
 	SHADER_INIT
 	{
 		SetupVars( s_info );
-		InitLightmappedGeneric_DX9( this, params, s_info );
+		InitLightmappedGeneric_DX9( this, params, s_info, pMaterialName );
 	}
 
 	SHADER_DRAW

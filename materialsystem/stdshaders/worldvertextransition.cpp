@@ -138,7 +138,7 @@ BEGIN_VS_SHADER( WorldVertexTransition_DX9, "Help for WorldVertexTransition" )
 	SHADER_INIT
 	{
 		SetupVars( s_info );
-		InitLightmappedGeneric_DX9( this, params, s_info );
+		InitLightmappedGeneric_DX9( this, params, s_info, pMaterialName );
 	}
 
 	SHADER_DRAW
