@@ -326,11 +326,6 @@ float4 main( PS_INPUT i ) : COLOR
 	float4 vNormalMask = float4(0, 0, 1, 1);
 	if( bBumpmap )
 	{
-		if( bBaseTextureNoEnvmap )
-		{
-			vNormal.a = 0.0f;
-		}
-
 #if ( BUMPMAP2 == 1 )
 		{
 	#if ( BUMPMASK == 1 )
@@ -345,11 +340,6 @@ float4 main( PS_INPUT i ) : COLOR
 			else
 				vNormal2 = DecompressNormal( BumpmapSampler2, b2TexCoord, NORMAL_DECODE_MODE, AlphaMapSampler2 );		// Bump 2 coords
 
-			if( bBaseTexture2NoEnvmap )
-			{
-				vNormal2.a = 0.0f;
-			}
-
 	#if ( BUMPMASK == 1 )
 			float3 vNormal1 = DecompressNormal( BumpmapSampler, i.detailOrBumpAndEnvmapMaskTexCoord.xy, NORMALMASK_DECODE_MODE, AlphaMapSampler );
 
@@ -363,6 +353,16 @@ float4 main( PS_INPUT i ) : COLOR
 	#else // BUMPMASK == 0
 			if ( FANCY_BLENDING && bNormalMapAlphaEnvmapMask )
 			{
+				// dimhotepus: Here each normal map alpha masks the envmap of its own
+				// texture, so the noenvmap flags clear that alpha before the blend.
+				if( bBaseTextureNoEnvmap )
+				{
+					vNormal.a = 0.0f;
+				}
+				if( bBaseTexture2NoEnvmap )
+				{
+					vNormal2.a = 0.0f;
+				}
 				vNormal = lerp( vNormal, vNormal2, blendfactor);
 			}
 			else
@@ -385,6 +385,26 @@ float4 main( PS_INPUT i ) : COLOR
 	{
 		specularFactor *= vNormal.a;
 	}
+
+	// dimhotepus: $basetexturenoenvmap / $basetexture2noenvmap take the envmap
+	// off texture 1 / 2. They only cleared normal map alpha, so they did nothing
+	// without $bumpmap and $normalmapalphaenvmapmask. With both (outside the
+	// $bumpmap2 + $blendmodulatetexture branch above) the first one cleared both
+	// textures and the second did nothing. Blend the masks like the textures.
+#if !( ( BUMPMAP2 == 1 ) && ( BUMPMASK == 0 ) && FANCY_BLENDING && NORMALMAPALPHAENVMAPMASK )
+	if( bBaseTextureNoEnvmap && bBaseTexture2NoEnvmap )
+	{
+		specularFactor = 0.0f;
+	}
+	else if( bBaseTextureNoEnvmap )
+	{
+		specularFactor *= blendfactor;
+	}
+	else if( bBaseTexture2NoEnvmap )
+	{
+		specularFactor *= 1.0f - blendfactor;
+	}
+#endif
 
 #if ( BUMPMAP2 == 0 )
 	if( bEnvmapMask )
