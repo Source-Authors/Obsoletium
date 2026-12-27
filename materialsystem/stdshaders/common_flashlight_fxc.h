@@ -466,6 +466,12 @@ void DoSpecularFlashlight( float3 flashlightPos, float3 worldPos, float4 flashli
 
 	// Specular term (masked by diffuse)
 	specularLighting = diffuseLighting * SpecularLight ( worldNormal, L, fSpecularExponent, vEyeDir, bDoSpecularWarp, specularWarpSampler, fFresnel );
+
+	// dimhotepus: Behind the light, w <= 0, the projection flips and lit a mirrored
+	// spot there. w == 0 divides by 0: select, which drops a NaN, not multiply.
+	const bool bInFrontOfLight = flashlightSpacePosition.w > 0.0f;
+	diffuseLighting = bInFrontOfLight ? diffuseLighting : float3( 0.0f, 0.0f, 0.0f );
+	specularLighting = bInFrontOfLight ? specularLighting : float3( 0.0f, 0.0f, 0.0f );
 }
 
 // Diffuse only version
@@ -524,7 +530,8 @@ float3 DoFlashlight( float3 flashlightPos, float3 worldPos, float4 flashlightSpa
 	diffuseLighting *= flashlightColor;
 	diffuseLighting *= endFalloffFactor;
 
-	return diffuseLighting;
+	// dimhotepus: Unlit behind the light, see DoSpecularFlashlight.
+	return flashlightSpacePosition.w > 0.0f ? diffuseLighting : float3( 0.0f, 0.0f, 0.0f );
 }
 
 #endif //#ifndef COMMON_FLASHLIGHT_FXC_H_

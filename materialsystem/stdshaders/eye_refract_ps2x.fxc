@@ -328,6 +328,8 @@ float4 main( PS_INPUT i ) : COLOR
 
 		// Flashlight color intensity (needs to be multiplied by global flashlight color later)
 		cFlashlightColorFalloff.rgb = flFlashlightAttenuation * cFlashlightCookieColor.rgb;
+		// dimhotepus: Unlit behind the light, see DoSpecularFlashlight.
+		cFlashlightColorFalloff.rgb = ( vFlashlightTexCoord.w > 0.0f ) ? cFlashlightColorFalloff.rgb : float3( 0.0f, 0.0f, 0.0f );
 
 		// Add this into the interpolated lighting
 		if ( bDoDiffuseWarp )

@@ -239,6 +239,9 @@ float4 main( PS_INPUT i ) : COLOR
 	float3 outColor;
 	outColor = spotColor * baseColor.xyz * saturate( nDotL );
 	outColor *= flAtten;
+	// dimhotepus: Behind the light, w <= 0, the projection flips and lit a mirrored
+	// spot there. w == 0 divides by 0: select, which drops a NaN, not multiply.
+	outColor = ( i.spotTexCoord.w > 0.0f ) ? outColor : float3( 0.0f, 0.0f, 0.0f );
 
 	float fogFactor = CalcPixelFogFactor( PIXELFOGTYPE, g_FogParams, g_EyePos.z, i.worldPos_worldTransition.z, i.projPos.z );
 	return FinalOutput( float4(outColor, baseColor.a) , fogFactor, PIXELFOGTYPE, TONEMAP_SCALE_LINEAR );
