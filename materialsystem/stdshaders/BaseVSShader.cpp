@@ -2131,6 +2131,15 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 		s_pShaderAPI->SetPixelShaderConstant( PSREG_FLASHLIGHT_ATTENUATION, atten, 1 );
 
 		SetFlashlightVertexShaderConstants( vars.m_bBump, vars.m_nBumpTransform, bDetail, vars.m_nDetailScale,  bSeamless ? false : true );
+
+		// dimhotepus: lightmappedgeneric_flashlight_vs20 writes the $bumpmap2
+		// texcoords where the $detail ones go, see GetBumpTransformVars.
+		if ( vars.m_bLightmappedGeneric && vars.m_bWorldVertexTransition && vars.m_bBump && !bDetail && !bSeamless )
+		{
+			const int nBump2TransformVar = ( bBump2 && vars.m_nBump2Transform != -1 ) ?
+				vars.m_nBump2Transform : BASETEXTURETRANSFORM;
+			SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_10, nBump2TransformVar );
+		}
 	}
 	Draw();
 }

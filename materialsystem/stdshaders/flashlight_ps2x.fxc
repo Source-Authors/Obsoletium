@@ -26,6 +26,17 @@
 #include "common_flashlight_fxc.h"
 #include "common_lightmappedgeneric_fxc.h"
 
+// dimhotepus: $bumpmap is sampled at normalMapTexCoord, from $bumptransform,
+// and $bumpmap2 at detailOrNormalMap2Coords, from $bumptransform2, as in
+// lightmappedgeneric_ps2_3_x.h. It was the base texture texcoords for
+// $bumpmap and normalMapTexCoord for $bumpmap2. $detail and $seamless_scale
+// keep both bump maps on the base texture texcoords.
+#if NORMALMAP && !SEAMLESS && !DETAILTEXTURE
+#define BUMPMAP_OWN_TEXCOORDS 1
+#else
+#define BUMPMAP_OWN_TEXCOORDS 0
+#endif
+
 const float4 g_vShadowTweaks				: register( PSREG_ENVMAP_TINT__SHADOW_TWEAKS );
 const float4 g_FogParams					: register( PSREG_FOG_PARAMS );
 const float4 g_EyePos						: register( PSREG_EYEPOS_SPEC_EXPONENT );
@@ -69,7 +80,7 @@ struct PS_INPUT
 	float3 normal							: TEXCOORD3;
 #endif
 
-	float2 detailCoords						: TEXCOORD4;
+	float2 detailOrNormalMap2Coords			: TEXCOORD4;
 	float4 worldPos_worldTransition			: TEXCOORD5;	
 	float3 projPos							: TEXCOORD6;
 	float4 fogFactorW						: TEXCOORD7;
@@ -85,7 +96,10 @@ float4 SampleNormal( sampler s, PS_INPUT i )
 	float4 syx=tex2D( s, i.SeamlessTexCoord.xy );
 	return i.fogFactorW.r*szy + i.fogFactorW.g*sxz + i.fogFactorW.b*syx;
 #else
-#if NORMALMAP
+#if BUMPMAP_OWN_TEXCOORDS
+	// dimhotepus: Only $bumpmap2 is sampled here.
+	return tex2D( s, i.detailOrNormalMap2Coords.xy );
+#elif NORMALMAP
 	return tex2D( s, i.normalMapTexCoord.xy);
 #else
 	return float4(0,0,1,1);
@@ -141,7 +155,10 @@ float4 main( PS_INPUT i ) : COLOR
 	baseTexCoords.xy = i.baseTexCoord.xy;
 #endif
 
-	GetBaseTextureAndNormal( BaseTextureSampler, BaseTextureSampler2, BumpMapSampler, bBase2, bBump, baseTexCoords, i.fogFactorW.xyz, baseColor, baseColor2, vNormal );
+	GetBaseTextureAndNormal( BaseTextureSampler, BaseTextureSampler2, BumpMapSampler, bBase2, bBump && !BUMPMAP_OWN_TEXCOORDS, baseTexCoords, i.fogFactorW.xyz, baseColor, baseColor2, vNormal );
+#if BUMPMAP_OWN_TEXCOORDS
+	vNormal = tex2D( BumpMapSampler, i.normalMapTexCoord.xy );
+#endif
 
 #if WORLDVERTEXTRANSITION
 	float lerpAlpha = 1-i.worldPos_worldTransition.a;
@@ -194,7 +211,7 @@ float4 main( PS_INPUT i ) : COLOR
 #endif
 
 #if DETAILTEXTURE
-	float4 detailColor = float4( g_DetailConstants.xyz, 1.0f ) * tex2D( DetailSampler, i.detailCoords );
+	float4 detailColor = float4( g_DetailConstants.xyz, 1.0f ) * tex2D( DetailSampler, i.detailOrNormalMap2Coords );
 	float4 vBase = TextureCombine( float4(baseColor.xyz, 1.0f), detailColor, DETAIL_BLEND_MODE, g_DetailConstants.w );
 	baseColor.xyz = vBase.xyz;
 #endif

@@ -193,6 +193,7 @@ VS_OUTPUT main( const VS_INPUT v )
 	}
 
 #if ( RELIEF_MAPPING == 0)
+	// dimhotepus: ENVMAP_MASK is also set for the $bumpmap2 texcoords.
 	if( g_UseSeparateEnvmapMask || g_BumpMask )
 	{
 		// reversed component order

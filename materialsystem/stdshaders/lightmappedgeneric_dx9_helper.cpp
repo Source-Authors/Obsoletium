@@ -322,6 +322,35 @@ static_assert( ClampEnvmapContrast( std::numeric_limits<float>::quiet_NaN() ) ==
 	ClampEnvmapContrast( std::numeric_limits<float>::infinity() ) == 1.0f,
 	"NaN envmap contrast is 0, infinity is 1." );
 
+//-----------------------------------------------------------------------------
+// dimhotepus: The texcoord transforms $bumpmap and $bumpmap2 are drawn with.
+// $bumpmap followed $basetexturetransform, $bumpmap2 followed $bumptransform
+// and $bumptransform2 did nothing. Now each one follows its own transform when
+// the material sets it, else the base texture texcoords as $basetexture and
+// $basetexture2 do. $bumpmask always used both transforms, identity when
+// unset, and keeps that.
+//-----------------------------------------------------------------------------
+struct BumpTransformVars_t
+{
+	int m_nBumpTransformVar;
+	int m_nBump2TransformVar;
+};
+
+[[nodiscard]] static BumpTransformVars_t GetBumpTransformVars( IMaterialVar **params,
+	const LightmappedGeneric_DX9_Vars_t &info, bool bBumpMask )
+{
+	if ( !bBumpMask )
+	{
+		const int nBumpTransformVar = params[info.m_nBumpTransform]->IsDefined() ?
+			info.m_nBumpTransform : info.m_nBaseTextureTransform;
+		const int nBump2TransformVar = params[info.m_nBumpTransform2]->IsDefined() ?
+			info.m_nBumpTransform2 : info.m_nBaseTextureTransform;
+		return { nBumpTransformVar, nBump2TransformVar };
+	}
+
+	return { info.m_nBumpTransform, info.m_nBumpTransform2 };
+}
+
 void InitParamsLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, LightmappedGeneric_DX9_Vars_t &info )
 {
 	if ( g_pHardwareConfig->SupportsBorderColor() )
@@ -586,12 +615,19 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 
 		if ( hasFlashlight && !IsX360() )				
 		{
+			// dimhotepus: The bump maps go where the base pass puts them, and it
+			// has $bumpmask only after ResolveLightmappedGenericFeatures.
+			LightmappedGenericFeatures_t resolvedFeatures = features;
+			(void)ResolveLightmappedGenericFeatures( resolvedFeatures );
+			const BumpTransformVars_t bumpTransforms =
+				GetBumpTransformVars( params, info, resolvedFeatures.m_bBumpMask );
+
 			// !!speed!! do this in the caller so we don't build struct every time
 			CBaseVSShader::DrawFlashlight_dx90_Vars_t vars;
 			vars.m_bBump = hasBump;
 			vars.m_nBumpmapVar = info.m_nBumpmap;
 			vars.m_nBumpmapFrame = info.m_nBumpFrame;
-			vars.m_nBumpTransform = info.m_nBumpTransform;
+			vars.m_nBumpTransform = bumpTransforms.m_nBumpTransformVar;
 			vars.m_nFlashlightTextureVar = info.m_nFlashlightTexture;
 			vars.m_nFlashlightTextureFrameVar = info.m_nFlashlightTextureFrame;
 			vars.m_bLightmappedGeneric = true;
@@ -600,7 +636,7 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			vars.m_nBaseTexture2FrameVar = info.m_nBaseTexture2Frame;
 			vars.m_nBumpmap2Var = info.m_nBumpmap2;
 			vars.m_nBumpmap2Frame = info.m_nBumpFrame2;
-			vars.m_nBump2Transform = info.m_nBumpTransform2;
+			vars.m_nBump2Transform = bumpTransforms.m_nBump2TransformVar;
 			vars.m_nAlphaTestReference = info.m_nAlphaTestReference;
 			vars.m_bSSBump = hasSSBump;
 			vars.m_nDetailVar = info.m_nDetail;
@@ -800,7 +836,12 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 #else
 				DECLARE_STATIC_VERTEX_SHADER( lightmappedgeneric_vs20 );
 #endif
-				SET_STATIC_VERTEX_SHADER_COMBO( ENVMAP_MASK,  hasEnvmapMask );
+				// dimhotepus: ENVMAP_MASK also writes the $bumpmap2 texcoords, they share
+				// a slot as $envmapmask is dropped with $bumpmap. The pixel shader has
+				// them, BUMPMAP_OWN_TEXCOORDS, unless $bumpmask writes its own there or
+				// $detail or $seamless_scale keep both bump maps on the base texcoords.
+				const bool bBump2TexCoords = hasBump2 && !hasBumpMask && !hasDetailTexture && !bSeamlessMapping;
+				SET_STATIC_VERTEX_SHADER_COMBO( ENVMAP_MASK,  hasEnvmapMask || bBump2TexCoords );
 				SET_STATIC_VERTEX_SHADER_COMBO( TANGENTSPACE,  params[info.m_nEnvmap]->IsTexture() );
 				SET_STATIC_VERTEX_SHADER_COMBO( BUMPMAP,  hasBump );
 				SET_STATIC_VERTEX_SHADER_COMBO( DIFFUSEBUMPMAP, hasDiffuseBumpmap );
@@ -955,10 +996,11 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 				// dimhotepus: Same value as hasEnvmapMask above, which this shadowed (C4456).
 				if (!bSeamlessMapping )
 					pContextData->m_SemiStaticCmdsOut.SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, info.m_nBaseTextureTransform );
+				const BumpTransformVars_t bumpTransforms = GetBumpTransformVars( params, info, hasBumpMask );
 				// If we have a detail texture, then the bump texcoords are the same as the base texcoords.
 				if( hasBump && !hasDetailTexture )
 				{
-					pContextData->m_SemiStaticCmdsOut.SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, info.m_nBumpTransform );
+					pContextData->m_SemiStaticCmdsOut.SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, bumpTransforms.m_nBumpTransformVar );
 				}
 				if( hasEnvmapMask )
 				{
@@ -966,7 +1008,7 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 				}
 				else if ( hasBump2 )
 				{
-					pContextData->m_SemiStaticCmdsOut.SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_4, info.m_nBumpTransform2 );
+					pContextData->m_SemiStaticCmdsOut.SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_4, bumpTransforms.m_nBump2TransformVar );
 				}
 			}
 			pContextData->m_SemiStaticCmdsOut.SetEnvMapTintPixelShaderDynamicState( 0, info.m_nEnvmapTint );

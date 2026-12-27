@@ -26,6 +26,10 @@ const float4 SeamlessScale : register( SHADER_SPECIFIC_CONST_6 );
 const float4 cBaseTexCoordTransform[2]					:  register( SHADER_SPECIFIC_CONST_6 );
 #endif
 const float4 cNormalMapOrDetailTexCoordTransform[2]		:  register( SHADER_SPECIFIC_CONST_8 );
+#if NORMALMAP && WORLDVERTEXTRANSITION && !DETAIL && !SEAMLESS
+// dimhotepus: $bumpmap2 texcoords, flashlight_ps2x.fxc BUMPMAP_OWN_TEXCOORDS.
+const float4 cNormalMap2TexCoordTransform[2]			:  register( SHADER_SPECIFIC_CONST_10 );
+#endif
 
 static const int g_FogType					= DOWATERFOG;
 
@@ -67,7 +71,7 @@ struct VS_OUTPUT
 	float3 normal					: TEXCOORD3;
 #endif
 
-	float2 detailCoords				: TEXCOORD4;
+	float2 detailOrNormalMap2Coords	: TEXCOORD4;
 	float4 worldPos_worldTransition	: TEXCOORD5;	
 	float3 vProjPos					: TEXCOORD6;
 	float4 fogFactorW				: TEXCOORD7;
@@ -166,10 +170,13 @@ VS_OUTPUT main( const VS_INPUT v )
 #endif
 
 #if DETAIL
-	o.detailCoords.x = dot( v.vBaseTexCoord, cNormalMapOrDetailTexCoordTransform[0] ) + cNormalMapOrDetailTexCoordTransform[0].w;
-	o.detailCoords.y = dot( v.vBaseTexCoord, cNormalMapOrDetailTexCoordTransform[1] ) + cNormalMapOrDetailTexCoordTransform[1].w;
+	o.detailOrNormalMap2Coords.x = dot( v.vBaseTexCoord, cNormalMapOrDetailTexCoordTransform[0] ) + cNormalMapOrDetailTexCoordTransform[0].w;
+	o.detailOrNormalMap2Coords.y = dot( v.vBaseTexCoord, cNormalMapOrDetailTexCoordTransform[1] ) + cNormalMapOrDetailTexCoordTransform[1].w;
+#elif NORMALMAP && WORLDVERTEXTRANSITION && !SEAMLESS
+	o.detailOrNormalMap2Coords.x = dot( v.vBaseTexCoord, cNormalMap2TexCoordTransform[0] ) + cNormalMap2TexCoordTransform[0].w;
+	o.detailOrNormalMap2Coords.y = dot( v.vBaseTexCoord, cNormalMap2TexCoordTransform[1] ) + cNormalMap2TexCoordTransform[1].w;
 #else
-	o.detailCoords = float2(0,0);
+	o.detailOrNormalMap2Coords = float2(0,0);
 #endif
 
 	//float3 delta = worldPosToLightVector;

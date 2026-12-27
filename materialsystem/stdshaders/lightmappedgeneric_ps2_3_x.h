@@ -47,6 +47,16 @@
 #define USE_FAST_PATH FASTPATH
 #endif
 
+// dimhotepus: $bumpmap is sampled at TEXCOORD1.xy, from $bumptransform, and
+// $bumpmap2 at TEXCOORD1.wz, from $bumptransform2. It was the base texture
+// texcoords for $bumpmap and .xy for $bumpmap2. $detail has .xy and
+// $seamless_scale neither, $bumpmask has its own, they stay as they were.
+#if BUMPMAP && !SEAMLESS && !RELIEF_MAPPING && !DETAILTEXTURE && !BUMPMASK
+#define BUMPMAP_OWN_TEXCOORDS 1
+#else
+#define BUMPMAP_OWN_TEXCOORDS 0
+#endif
+
 const float4 g_EnvmapTint : register( c0 );
 
 #if USE_FAST_PATH == 1
@@ -199,8 +209,11 @@ float4 main( PS_INPUT i ) : COLOR
 	baseTexCoords.xy = i.baseTexCoord.xy;
 #endif
 
-	GetBaseTextureAndNormal( BaseTextureSampler, BaseTextureSampler2, BumpmapSampler, bBaseTexture2, bBumpmap || bNormalMapAlphaEnvmapMask, 
+	GetBaseTextureAndNormal( BaseTextureSampler, BaseTextureSampler2, BumpmapSampler, bBaseTexture2, ( bBumpmap || bNormalMapAlphaEnvmapMask ) && !BUMPMAP_OWN_TEXCOORDS, 
 		baseTexCoords, i.vertexColor.rgb, baseColor, baseColor2, vNormal );
+#if BUMPMAP_OWN_TEXCOORDS
+	vNormal = tex2D( BumpmapSampler, i.detailOrBumpAndEnvmapMaskTexCoord.xy );
+#endif
 
 #if BUMPMAP == 1	// not ssbump
 	vNormal.xyz = vNormal.xyz * 2.0f - 1.0f;					// make signed if we're not ssbump
@@ -247,6 +260,9 @@ float4 main( PS_INPUT i ) : COLOR
 	#else
 		float2 detailTexCoord = 0.0f;
 		float2 bumpmapTexCoord = i.detailOrBumpAndEnvmapMaskTexCoord.xy;
+		#if BUMPMAP_OWN_TEXCOORDS
+		float2 bumpmap2TexCoord = i.detailOrBumpAndEnvmapMaskTexCoord.wz;
+		#endif
 	#endif
 
 	float2 envmapMaskTexCoord = i.detailOrBumpAndEnvmapMaskTexCoord.wz;
@@ -328,7 +344,7 @@ float4 main( PS_INPUT i ) : COLOR
 	{
 #if ( BUMPMAP2 == 1 )
 		{
-	#if ( BUMPMASK == 1 )
+	#if ( BUMPMASK == 1 ) || BUMPMAP_OWN_TEXCOORDS
 			float2 b2TexCoord = bumpmap2TexCoord;
 	#else
 			float2 b2TexCoord = bumpmapTexCoord;

@@ -307,6 +307,7 @@ public:
 		bool m_bTeeth;
 		int m_nBumpmapVar;
 		int m_nBumpmapFrame;
+		// dimhotepus: The transform $bumpmap is drawn with, not always $bumptransform.
 		int m_nBumpTransform;
 		int m_nFlashlightTextureVar;
 		int m_nFlashlightTextureFrameVar;
@@ -314,6 +315,7 @@ public:
 		int m_nBaseTexture2FrameVar;
 		int m_nBumpmap2Var;
 		int m_nBumpmap2Frame;
+		// dimhotepus: The transform $bumpmap2 is drawn with, not always $bumptransform2.
 		int m_nBump2Transform;
 		int m_nDetailVar;
 		int m_nDetailScale;
