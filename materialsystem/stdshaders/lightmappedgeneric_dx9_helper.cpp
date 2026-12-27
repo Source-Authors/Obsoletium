@@ -10,6 +10,7 @@
 #include "BaseVSShader.h"
 #include "commandbuilder.h"
 #include "convar.h"
+#include <limits>
 #include "lightmappedgeneric_ps20.inc"
 #ifdef STDSHADER_DX11
 #include "lightmappedgeneric_vs50.inc"
@@ -304,6 +305,22 @@ static void WarnDroppedLightmappedGenericFeatures( const char *pMaterialName, un
 		}
 	}
 }
+
+//-----------------------------------------------------------------------------
+// dimhotepus: $envmapcontrast lerps the envmap color to its square, 0 keeps
+// the color and 1 squares it. Values outside extrapolate, and negative
+// specular darkens the base texture. NaN becomes 0, the default.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static constexpr float ClampEnvmapContrast( float flContrast )
+{
+	return flContrast > 0.0f ? ( flContrast < 1.0f ? flContrast : 1.0f ) : 0.0f;
+}
+static_assert( ClampEnvmapContrast( -0.5f ) == 0.0f && ClampEnvmapContrast( 0.0f ) == 0.0f &&
+	ClampEnvmapContrast( 0.25f ) == 0.25f && ClampEnvmapContrast( 1.0f ) == 1.0f &&
+	ClampEnvmapContrast( 2.0f ) == 1.0f, "Envmap contrast is clamped to 0..1." );
+static_assert( ClampEnvmapContrast( std::numeric_limits<float>::quiet_NaN() ) == 0.0f &&
+	ClampEnvmapContrast( std::numeric_limits<float>::infinity() ) == 1.0f,
+	"NaN envmap contrast is 0, infinity is 1." );
 
 void InitParamsLightmappedGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, LightmappedGeneric_DX9_Vars_t &info )
 {
@@ -983,31 +1000,48 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			float selfIllumTintVal[4];
 			params[info.m_nEnvmapTint]->GetVecValue( envmapTintVal, 3 );
 			params[info.m_nSelfIllumTint]->GetVecValue( selfIllumTintVal, 3 );
-			float envmapContrast = params[info.m_nEnvmapContrast]->GetFloatValue();
-			float envmapSaturation = params[info.m_nEnvmapSaturation]->GetFloatValue();
+			const float *pEnvmapContrast = params[info.m_nEnvmapContrast]->GetVecValue();
+			const float *pEnvmapSaturation = params[info.m_nEnvmapSaturation]->GetVecValue();
 			float fresnelReflection = params[info.m_nFresnelReflection]->GetFloatValue();
 			bool hasEnvmap = params[info.m_nEnvmap]->IsTexture();
 
 			pContextData->m_bPixelShaderFastPath = true;
-			bool bUsingContrast = hasEnvmap && ( (envmapContrast != 0.0f) && (envmapContrast != 1.0f) ) && (envmapSaturation != 1.0f);
+			// dimhotepus: The fast path has envmap contrast 0 or 1 in every channel and
+			// saturation 1. The slow path was taken only when contrast was neither and
+			// saturation was not 1 too, so either one alone was ignored. All rgb
+			// channels are checked, $envmapsaturation "[1 .5 .5]" was ignored too.
+			const bool bFastPathEnvmapContrast =
+				pEnvmapContrast[0] == pEnvmapContrast[1] && pEnvmapContrast[0] == pEnvmapContrast[2] &&
+				( pEnvmapContrast[0] == 0.0f || pEnvmapContrast[0] == 1.0f );
+			const bool bFastPathEnvmapSaturation =
+				pEnvmapSaturation[0] == 1.0f && pEnvmapSaturation[1] == 1.0f && pEnvmapSaturation[2] == 1.0f;
+			const bool bUsingContrastOrSaturation = hasEnvmap && ( !bFastPathEnvmapContrast || !bFastPathEnvmapSaturation );
 			bool bUsingFresnel = hasEnvmap && (fresnelReflection != 1.0f);
 			bool bUsingSelfIllumTint = IS_FLAG_SET(MATERIAL_VAR_SELFILLUM) && (selfIllumTintVal[0] != 1.0f || selfIllumTintVal[1] != 1.0f || selfIllumTintVal[2] != 1.0f); 
-			if ( bUsingContrast || bUsingFresnel || bUsingSelfIllumTint || !g_pConfig->bShowSpecular )
+			if ( bUsingContrastOrSaturation || bUsingFresnel || bUsingSelfIllumTint || !g_pConfig->bShowSpecular )
 			{
 				pContextData->m_bPixelShaderFastPath = false;
 			}
 			// dimhotepus: $outline / $softedges combos exist only on the fast path,
 			// which reads their parameters from c2..c4: set those, not the slow path
-			// envmap contrast, saturation and fresnel.
-			if ( bHasOutline || bHasSoftEdges )
+			// envmap contrast, saturation and fresnel. SEAMLESS pixel shaders always
+			// use the fast path constants, the slow path combo only zeroed contrast.
+			if ( bHasOutline || bHasSoftEdges || features.m_bSeamless )
 			{
 				pContextData->m_bPixelShaderFastPath = true;
 			}
 			if( !pContextData->m_bPixelShaderFastPath )
 			{
+				const float envmapContrast[4] =
+				{
+					ClampEnvmapContrast( pEnvmapContrast[0] ),
+					ClampEnvmapContrast( pEnvmapContrast[1] ),
+					ClampEnvmapContrast( pEnvmapContrast[2] ),
+					ClampEnvmapContrast( pEnvmapContrast[3] )
+				};
 				pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstants( 2, 3 );
-				pContextData->m_SemiStaticCmdsOut.OutputConstantData( params[info.m_nEnvmapContrast]->GetVecValue() );
-				pContextData->m_SemiStaticCmdsOut.OutputConstantData( params[info.m_nEnvmapSaturation]->GetVecValue() );
+				pContextData->m_SemiStaticCmdsOut.OutputConstantData( envmapContrast );
+				pContextData->m_SemiStaticCmdsOut.OutputConstantData( pEnvmapSaturation );
 				float flFresnel = params[info.m_nFresnelReflection]->GetFloatValue();
 				// [ 0, 0, 1-R(0), R(0) ]
 				pContextData->m_SemiStaticCmdsOut.OutputConstantData4( 0.f, 0.f, 1.0f - flFresnel, flFresnel );
