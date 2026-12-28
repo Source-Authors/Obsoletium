@@ -529,6 +529,12 @@ void C_OP_RenderSprites::RenderNonSpriteCardCameraFacing( CParticleCollection *p
 
 
 
+// dimhotepus: Read where sprites render, on the main thread, which sets convars.
+static ConVar r_particle_zrotate_facing( "r_particle_zrotate_facing", "1", FCVAR_NONE,
+	"Particles with orientation_type 1 (rotate around z) and a non-SpriteCard material: 1 turns "
+	"each quad around world z toward the camera, as SpriteCard materials do; 0 as before (Valve, turned "
+	"by the camera's position from the world origin: edge on or mirrored in many places)." );
+
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
@@ -586,7 +592,17 @@ void C_OP_RenderSprites::RenderNonSpriteCardZRotating( CMeshBuilder &meshBuilder
 
 	Vector vecUp( 0, 0, 1 );
 	Vector vecRight;
-	CrossProduct( vecUp, vecCameraPos, vecRight );
+	// dimhotepus: Right is across the view direction to the particle, not across the camera's
+	// position (a point, not a direction). In this order it points to the screen's right, so the
+	// texture and its rotation come out as SpriteCard's z aligned case (spritecard_vsxx.fxc).
+	if ( r_particle_zrotate_facing.GetBool() )
+	{
+		CrossProduct( vecViewToPos, vecUp, vecRight );
+	}
+	else
+	{
+		CrossProduct( vecUp, vecCameraPos, vecRight );
+	}
 	VectorNormalize( vecRight );
 
 	// Find the sample for this frame
@@ -1825,7 +1841,7 @@ int C_OP_RenderRope::GetParticlesToRender( CParticleCollection *pParticles,
 // dimhotepus: Read where ropes render, on the main thread, which sets convars.
 static ConVar r_particle_rope_blend( "r_particle_rope_blend", "1", FCVAR_NONE,
 	"Ropes with a SpriteCard spline material: 1 blends colour and alpha from particle to "
-	"particle along each segment, as ropes with other materials do; 0 as before (Valve, the colour "
+	"particle along each segment, as ropes with other materials do; 0 as before (the colour "
 	"of the first particle everywhere, alpha stepping per segment)." );
 
 #define OUTPUT_2SPLINE_VERTS( t ) 																								   \
