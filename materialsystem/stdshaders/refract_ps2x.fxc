@@ -55,7 +55,6 @@ const float4  g_c5					: register( c5 );
 // dimhotepus: 1 fogs the refraction again (before mat_refract_fog_once), 0 only the
 // reflection: the frame buffer copy is fogged already.
 #define g_flFogRefraction g_c5.z
-#define g_flTime g_c5.w
 
 const float4 g_FogParams				: register( PSREG_FOG_PARAMS );
 const float4 g_EyePos_SpecExponent		: register( PSREG_EYEPOS_SPEC_EXPONENT );
@@ -91,7 +90,10 @@ float4 main( PS_INPUT i ) : COLOR
 
 #if FADEOUTONSILHOUETTE
 	//float blend = -i.projNormal.z;
-	float blend = saturate( dot( -i.vWorldViewVector.xyz, i.vWorldNormal.xyz ) );
+	// dimhotepus: The cosine of the interpolated, so shortened, vectors: the fade started early
+	// inside triangles. One rsqrt of the product, max() keeps degenerate vectors from a NaN.
+	float blend = saturate( dot( -i.vWorldViewVector.xyz, i.vWorldNormal.xyz ) *
+		rsqrt( max( dot( i.vWorldViewVector.xyz, i.vWorldViewVector.xyz ) * dot( i.vWorldNormal.xyz, i.vWorldNormal.xyz ), 1e-12f ) ) );
 	blend = blend * blend * blend;
 #else
 	float blend = 1.0f;

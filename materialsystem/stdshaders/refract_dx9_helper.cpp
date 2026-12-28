@@ -384,18 +384,13 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 		pShader->SetPixelShaderConstant( 3, info.m_nEnvmapSaturation );
 		// dimhotepus: No shift without $normalmap; the flat stand-in is 127 / 255, not 0.5.
 		const float flRefractAmount = bHasNormalMap ? params[info.m_nRefractAmount]->GetFloatValue() : 0.0f;
-		float c5[4] = { flRefractAmount, flRefractAmount, 0.0f, 0.0f };
 		// dimhotepus: c5.z 0: fog only the reflection, 1: the refraction too. Additive materials
 		// keep 1: there the refraction is light added on top, which the fog fades.
-		c5[2] = ( s_bRefractFogOnce.load( std::memory_order_relaxed ) && !IS_FLAG_SET( MATERIAL_VAR_ADDITIVE ) ) ? 0.0f : 1.0f;
-
-		// Time % 1000
-		c5[3] = pShaderAPI->CurrentTime();
-		c5[3] -= (float)( (int)( c5[3] / 1000.0f ) ) * 1000.0f;
+		const float flFogRefraction =
+			( s_bRefractFogOnce.load( std::memory_order_relaxed ) && !IS_FLAG_SET( MATERIAL_VAR_ADDITIVE ) ) ? 0.0f : 1.0f;
+		// dimhotepus: c5.w and vertex shader constant 5 held the time, which neither shader reads.
+		const float c5[4] = { flRefractAmount, flRefractAmount, flFogRefraction, 0.0f };
 		pShaderAPI->SetPixelShaderConstant( 5, c5, 1 );
-
-		float cVs3[4] = { c5[3], 0.0f, 0.0f, 0.0f };
-		pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_5, cVs3, 1 );
 	}
 	pShader->Draw();
 }
