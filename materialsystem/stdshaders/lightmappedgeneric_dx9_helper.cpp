@@ -805,6 +805,15 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 					pShaderShadow->AlphaFunc( SHADER_ALPHAFUNC_GEQUAL, params[info.m_nAlphaTestReference]->GetFloatValue() );
 				}
 
+				// dimhotepus: $allowalphatocoverage turns the alpha-tested edges into MSAA sample
+				// coverage. Unblended base pass only: DX9 (vendor A2C) keeps it only with alpha
+				// test and no blending, so DX11 matches. The flashlight (DrawFlashlight_dx90)
+				// needs none: its depth EQUAL test touches only the covered samples.
+				if ( bIsAlphaTested && ( nBlendType == BT_NONE ) && IS_FLAG_SET( MATERIAL_VAR_ALLOWALPHATOCOVERAGE ) )
+				{
+					pShaderShadow->EnableAlphaToCoverage( true );
+				}
+
 				pShader->SetDefaultBlendingShadowState( nAlphaChannelTextureVar, hasBaseTexture );
 
 				unsigned int flags = VERTEX_POSITION;

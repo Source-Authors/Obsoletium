@@ -590,6 +590,16 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 				pShaderShadow->AlphaFunc( SHADER_ALPHAFUNC_GEQUAL, params[info.m_nAlphaTestReference]->GetFloatValue() );
 			}
 
+			// dimhotepus: $allowalphatocoverage turns the alpha-tested edges into MSAA sample
+			// coverage. Unblended base pass only: DX9 (vendor A2C) keeps it only with alpha
+			// test and no blending, so DX11 matches. The flashlight pass needs none: its
+			// depth EQUAL test touches only the covered samples.
+			if ( bIsAlphaTested && ( nBlendType == BT_NONE ) && ( !bHasFlashlight || IsX360() ) &&
+				IS_FLAG_SET( MATERIAL_VAR_ALLOWALPHATOCOVERAGE ) )
+			{
+				pShaderShadow->EnableAlphaToCoverage( true );
+			}
+
 			int nShadowFilterMode = 0;
 			if ( bHasFlashlight )
 			{
