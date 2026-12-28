@@ -6,9 +6,11 @@
 //
 //=============================================================================//
 
+#include <atomic>
 #include "BaseVSShader.h"
 #include <cstring>
 #include "const.h"
+#include "convar.h"
 
 #include "cpp_shader_constant_register_map.h"
 
@@ -34,6 +36,24 @@
 #define SPR_ORIENTED				3
 #define SPR_VP_PARALLEL_ORIENTED	4
 
+
+// dimhotepus: mat_sprite_frameblend for the render thread: the console sets the convar on the
+// main thread, its plain int is not safe to read from another thread. The client reads the
+// convar itself on the main thread (c_sprite.cpp: the fractional $frame).
+static std::atomic_bool s_bSpriteFrameBlend{ true };
+static_assert( std::atomic_bool::is_always_lock_free, "Read on the render thread every draw." );
+
+static void OnSpriteFrameBlendChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bSpriteFrameBlend.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_sprite_frameblend( "mat_sprite_frameblend", "1", FCVAR_NONE,
+	"Sprites in kRenderTransAddFrameBlend (vortigaunt blast, plasma flames): 1 blends each "
+	"frame into the next (the client passes the fraction of the frame) with linear weights "
+	"for $nosrgb 0, 0 steps whole frames as before.",
+	OnSpriteFrameBlendChanged );
 
 DEFINE_FALLBACK_SHADER( Sprite, Sprite_DX9 )
 
@@ -463,7 +483,10 @@ BEGIN_VS_SHADER( Sprite_DX9,
 					pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
 
 					float color[4];
-					if ( bSRGB )
+					// dimhotepus: With $nosrgb 0 the two frames' weights scale linear colour, so
+					// they stay linear: through GammaToLinear they summed to 0.44 halfway between
+					// frames, and $alpha went as alpha^2.2 (linear in the other modes).
+					if ( bSRGB && !s_bSpriteFrameBlend.load( std::memory_order_relaxed ) )
 						color[0] = color[1] = color[2] = GammaToLinear( flFade * frameBlendAlpha );
 					else
 						color[0] = color[1] = color[2] = flFade * frameBlendAlpha;
@@ -536,7 +559,8 @@ BEGIN_VS_SHADER( Sprite_DX9,
 					pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
 
 					float color[4];
-					if ( bSRGB )
+					// dimhotepus: Linear weights, as the first pass.
+					if ( bSRGB && !s_bSpriteFrameBlend.load( std::memory_order_relaxed ) )
 						color[0] = color[1] = color[2] = GammaToLinear( flFade * frameBlendAlpha );
 					else
 						color[0] = color[1] = color[2] = flFade * frameBlendAlpha;

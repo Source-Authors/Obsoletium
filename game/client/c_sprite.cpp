@@ -42,6 +42,7 @@ ConVar	r_drawsprites( "r_drawsprites", "1", FCVAR_CHEAT );
 //			up - 
 //-----------------------------------------------------------------------------
 static unsigned int s_nHDRColorScaleCache = 0;
+static unsigned int s_nFrameCache = 0;
 void DrawSpriteModel( IClientEntity *baseentity, CEngineSprite *psprite, const Vector &origin, float fscale, float frame, 
 	int rendermode, int r, int g, int b, int a, const Vector& forward, const Vector& right, const Vector& up, float flHDRColorScale )
 {
@@ -63,6 +64,25 @@ void DrawSpriteModel( IClientEntity *baseentity, CEngineSprite *psprite, const V
 	material = psprite->GetMaterial( (RenderMode_t)rendermode, frame );
 	if ( !material )
 		return;
+
+	// dimhotepus: kRenderTransAddFrameBlend blends frame and frame + 1 by the fraction of $frame,
+	// but GetMaterial stores $frame as an int: the fraction was lost, the frames stepped and the
+	// second pass added nothing. Each render mode has its own material (one per sprite and mode),
+	// so only this mode sees the fraction; negative frames stay whole as before (the shader
+	// splits the frame by truncation). mat_sprite_frameblend 0 (stdshader): as before. Set on
+	// the main thread, as this reads it; shader DLLs without it: on.
+	if ( rendermode == kRenderTransAddFrameBlend && frame >= 0.0f && !psprite->IsVideo() )
+	{
+		static ConVarRef mat_sprite_frameblend( "mat_sprite_frameblend", true );
+		if ( !mat_sprite_frameblend.IsValid() || mat_sprite_frameblend.GetBool() )
+		{
+			IMaterialVar *pFrameVar = material->FindVarFast( "$frame", &s_nFrameCache );
+			if ( pFrameVar )
+			{
+				pFrameVar->SetFloatValue( frame );
+			}
+		}
+	}
 
 	CMatRenderContextPtr pRenderContext( materials );
 	
