@@ -1422,6 +1422,17 @@ void CShaderAPIDx11::ReportStateMismatch(const char *what, const StateKey &key,
   }
 }
 
+bool CShaderAPIDx11::IsRenderTarget0Multisampled() {
+  // The back buffer and the default depth buffer have the scene's samples,
+  // texture render targets one (GetRenderTargetInfo).
+  if (m_hRenderTargets[0] == SHADER_RENDERTARGET_NONE &&
+      m_hDepthTarget == SHADER_RENDERTARGET_DEPTHBUFFER) {
+    return g_pShaderDeviceDx11->SceneSampleCount() > 1;
+  }
+  RenderTargetInfo_t rt;
+  return GetRenderTargetInfo(0, rt) && rt.m_nSamples > 1;
+}
+
 void CShaderAPIDx11::CommitPipelineState(const ShadowState_t &shadow) {
   const CSnapshotTableDx11::CurrentState_t &overrides =
       m_SnapshotTable.CurrentState();
@@ -1449,7 +1460,11 @@ void CShaderAPIDx11::CommitPipelineState(const ShadowState_t &shadow) {
         overrides.m_bOverriddenAlphaWriteValue,
         overrides.m_bOverrideColorWriteEnable,
         overrides.m_bOverriddenColorWriteValue);
-    in.m_bAlphaToCoverage = m_DynamicState.m_bAlphaToCoverage && msaa;
+    // dimhotepus: Only while the bound target is multisampled.  On a single
+    // sampled target A2C drops alpha below 0.5, so $alphatestreference 0.3
+    // fences lost wires in water reflections, refractions and RT cameras.
+    in.m_bAlphaToCoverage = m_DynamicState.m_bAlphaToCoverage && msaa &&
+                            IsRenderTarget0Multisampled();
 
     const StateKey key = MakeBlendKey(in);
     ID3D11BlendState *state;

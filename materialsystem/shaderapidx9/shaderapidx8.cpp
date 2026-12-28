@@ -1523,6 +1523,11 @@ private:
 	bool CheckVendorDependentAlphaToCoverage();
 	void EnableAlphaToCoverage();
 	void DisableAlphaToCoverage();
+	// dimhotepus: Sets the vendor A2C state from what the shadow state asks for and
+	// whether render target 0 is multisampled (see SetRenderTargetEx).
+	void UpdateAlphaToCoverage();
+	bool m_bAlphaToCoverageRequested = false;
+	bool m_bRenderTarget0Multisampled = true;
 
 	// Vendor-dependent shadow mapping detection
 	void CheckVendorDependentShadowMappingSupport( bool &bSupportsShadowDepthTextures, bool &bSupportsFetch4 );
@@ -4936,12 +4941,18 @@ void CShaderAPIDx8::CullMode( MaterialCullMode_t nCullMode )
 static ConVar mat_alphacoverage( "mat_alphacoverage", "1" );
 void CShaderAPIDx8::ApplyAlphaToCoverage( bool bEnable )
 {
-	if ( mat_alphacoverage.GetBool() )
+	m_bAlphaToCoverageRequested = bEnable;
+	UpdateAlphaToCoverage();
+}
+
+void CShaderAPIDx8::UpdateAlphaToCoverage()
+{
+	// dimhotepus: Only while render target 0 is multisampled. On a single-sampled
+	// target A2C drops alpha below about 0.5, so $alphatestreference 0.3 fences lost
+	// wires in water reflections, refractions and RT cameras with MSAA on.
+	if ( m_bAlphaToCoverageRequested && m_bRenderTarget0Multisampled && mat_alphacoverage.GetBool() )
 	{
-		if ( bEnable )
-			EnableAlphaToCoverage();
-		else
-			DisableAlphaToCoverage();
+		EnableAlphaToCoverage();
 	}
 	else
 	{
@@ -7527,6 +7538,13 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 	{
 		hr = Dx9Device()->SetDepthStencilSurface( pZSurface );
 		Assert( SUCCEEDED(hr) );
+
+		// dimhotepus: A2C goes by the bound target (UpdateAlphaToCoverage): texture
+		// render targets are single-sampled, the back buffer has the MSAA samples.
+		D3DSURFACE_DESC colorDesc;
+		m_bRenderTarget0Multisampled = SUCCEEDED( pColorSurface->GetDesc( &colorDesc ) ) &&
+			( colorDesc.MultiSampleType != D3DMULTISAMPLE_NONE );
+		UpdateAlphaToCoverage();
 	}
 
 	// The 0th render target defines the viewport, therefore it also defines

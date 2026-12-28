@@ -943,6 +943,9 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   void CommitShaders(const ShadowState_t &shadow,
                      const ShadowShaderState_t &shader);
   void CommitPipelineState(const ShadowState_t &shadow);
+  // dimhotepus: Whether render target 0 (its depth target when drawing depth
+  // only) is multisampled: alpha to coverage is only on then.
+  [[nodiscard]] bool IsRenderTarget0Multisampled();
   void CommitTextures(const ShadowState_t &shadow);
   // Unbinds every shader resource before outputs change: D3D11 refuses a
   // resource bound as input and output at once (warns and unbinds it).
