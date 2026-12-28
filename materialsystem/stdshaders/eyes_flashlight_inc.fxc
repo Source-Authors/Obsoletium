@@ -56,13 +56,6 @@ float4 main( PS_INPUT i ) : COLOR
 
 	float3 outcolor = float3(1,1,1);
 
-#if !defined( SHADER_MODEL_PS_1_1 ) && !defined( SHADER_MODEL_PS_1_4 )
-	if( i.spotTexCoord.w <= 0.0f )
-	{
-		outcolor = float3(0,0,0);
-	}
-#endif
-
 	// Composite the iris and sclera together
 #if defined( SHADER_MODEL_PS_1_1 ) || defined ( SHADER_MODEL_PS_1_4 )
 	float3 albedo = lerp( baseSample.xyz, irisSample.xyz, irisSample.a );
@@ -82,6 +75,12 @@ float4 main( PS_INPUT i ) : COLOR
 
 	// NOTE!!  This has to be last to avoid loss of range.
 	outcolor *= i.vertAtten;
+
+#if !defined( SHADER_MODEL_PS_1_1 ) && !defined( SHADER_MODEL_PS_1_4 )
+	// dimhotepus: Unlit behind the light, see DoSpecularFlashlight. A select at the end, not
+	// zero times the rest: at w == 0 the projected lookups get xyz / 0 and 0 * NaN is NaN.
+	outcolor = ( i.spotTexCoord.w > 0.0f ) ? outcolor : float3( 0.0f, 0.0f, 0.0f );
+#endif
 #if defined( SHADER_MODEL_PS_1_1 ) || defined ( SHADER_MODEL_PS_1_4 )
 	return float4( outcolor, baseSample.a );
 #else
