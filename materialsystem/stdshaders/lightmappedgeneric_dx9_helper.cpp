@@ -26,6 +26,11 @@ ConVar mat_disable_lightwarp( "mat_disable_lightwarp", "0" );
 ConVar mat_disable_fancy_blending( "mat_disable_fancy_blending", "0" );
 ConVar mat_fullbright( "mat_fullbright","0", FCVAR_CHEAT );
 ConVar my_mat_fullbright( "mat_fullbright","0", FCVAR_CHEAT );
+// dimhotepus: $alpha, with the render alpha of brush entities in it, was applied
+// twice on most paths (renderamt 128 drew at 0.25), models apply it once.
+static ConVar mat_brush_alpha_once( "mat_brush_alpha_once", "1", FCVAR_ARCHIVE,
+	"LightmappedGeneric / WorldVertexTransition: 1 applies $alpha and brush entity render "
+	"alpha once, as models do. 0 applies them twice, as Valve's shader did." );
 
 extern ConVar r_flashlight_version2;
 
@@ -40,6 +45,8 @@ public:
 	bool m_bPixelShaderForceFastPathBecauseOutline;
 	bool m_bFullyOpaque;
 	bool m_bFullyOpaqueWithoutAlphaTest;
+	// dimhotepus: mat_brush_alpha_once the semi-static commands were built with.
+	bool m_bAlphaOnce;
 
 	void ResetStaticCmds( void )
 	{
@@ -53,6 +60,7 @@ public:
 	CLightmappedGeneric_DX9_Context( void )
 	{
 		m_pStaticCmds = NULL;
+		m_bAlphaOnce = false;
 	}
 
 	~CLightmappedGeneric_DX9_Context( void )
@@ -636,6 +644,13 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 								 )
 {
 	CLightmappedGeneric_DX9_Context *pContextData = reinterpret_cast< CLightmappedGeneric_DX9_Context *> ( *pContextDataPtr );
+	// dimhotepus: Read once per draw: the semi-static commands are built with it
+	// and rebuilt when it changes, also with no material var change.
+	const bool bAlphaOnce = mat_brush_alpha_once.GetBool();
+	if ( pContextData && ( pContextData->m_bAlphaOnce != bAlphaOnce ) )
+	{
+		pContextData->m_bMaterialVarsChanged = true;
+	}
 	if ( pShaderShadow || ( ! pContextData ) || pContextData->m_bMaterialVarsChanged  || hasFlashlight )
 	{
 		bool hasBaseTexture = params[info.m_nBaseTexture]->IsTexture();
@@ -1088,7 +1103,14 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			color[1] *= flLScale;
 			color[2] *= flLScale;
 
-			pContextData->m_SemiStaticCmdsOut.SetVertexShaderConstant( VERTEX_SHADER_MODULATION_COLOR, color );
+			// dimhotepus: The vertex shader reads only the alpha of it, $alpha, and
+			// multiplies it into the vertex colour alpha, the pixel shader multiplies
+			// $alpha in again from c12.w. 1 here leaves $alpha to the pixel shader. The
+			// $vertexcolor fast path never read it and applied $alpha once already.
+			const float vertexShaderModulation[4] =
+				{ color[0], color[1], color[2], bAlphaOnce ? 1.0f : color[3] };
+			pContextData->m_SemiStaticCmdsOut.SetVertexShaderConstant( VERTEX_SHADER_MODULATION_COLOR, vertexShaderModulation );
+			pContextData->m_bAlphaOnce = bAlphaOnce;
 
 			color[3] *= ( !bLightingOnly && IS_PARAM_DEFINED( info.m_nAlpha2 ) && params[ info.m_nAlpha2 ]->GetFloatValue() > 0.0f ) ? params[ info.m_nAlpha2 ]->GetFloatValue() : 1.0f;
 			pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant( 12, color );
