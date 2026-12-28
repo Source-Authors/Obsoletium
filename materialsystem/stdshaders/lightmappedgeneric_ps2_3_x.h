@@ -47,10 +47,12 @@
 #define USE_FAST_PATH FASTPATH
 #endif
 
-// dimhotepus: $bumpmap is sampled at TEXCOORD1.xy, from $bumptransform, and
-// $bumpmap2 at TEXCOORD1.wz, from $bumptransform2. It was the base texture
-// texcoords for $bumpmap and .xy for $bumpmap2. $detail has .xy and
-// $seamless_scale neither, $bumpmask has its own, they stay as they were.
+// dimhotepus: $bumpmap is sampled at TEXCOORD1.xy and $bumpmap2 at
+// TEXCOORD1.wz, with the transforms GetBumpTransformVars in the helper picks:
+// $bumptransform / $bumptransform2 when they move the texcoords, else
+// $basetexturetransform. It was the base texture texcoords for $bumpmap and
+// .xy for $bumpmap2. $detail has .xy and $seamless_scale neither, $bumpmask
+// has its own, they stay as they were.
 #if BUMPMAP && !SEAMLESS && !RELIEF_MAPPING && !DETAILTEXTURE && !BUMPMASK
 #define BUMPMAP_OWN_TEXCOORDS 1
 #else

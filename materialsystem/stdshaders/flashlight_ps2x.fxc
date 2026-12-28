@@ -26,11 +26,15 @@
 #include "common_flashlight_fxc.h"
 #include "common_lightmappedgeneric_fxc.h"
 
-// dimhotepus: $bumpmap is sampled at normalMapTexCoord, from $bumptransform,
-// and $bumpmap2 at detailOrNormalMap2Coords, from $bumptransform2, as in
-// lightmappedgeneric_ps2_3_x.h. It was the base texture texcoords for
-// $bumpmap and normalMapTexCoord for $bumpmap2. $detail and $seamless_scale
-// keep both bump maps on the base texture texcoords.
+// dimhotepus: $bumpmap is sampled at normalMapTexCoord and $bumpmap2 at
+// detailOrNormalMap2Coords, with the transforms GetBumpTransformVars in the
+// LightmappedGeneric helper picks, as in lightmappedgeneric_ps2_3_x.h:
+// $bumptransform / $bumptransform2 when they move the texcoords, else
+// $basetexturetransform; with $bumpmask always its own. It was the base
+// texture texcoords for $bumpmap and normalMapTexCoord for $bumpmap2. $detail
+// and $seamless_scale keep both bump maps on the base texture texcoords; the
+// helper uploads those transforms also where the flashlight leaves out a
+// $detail the base pass draws.
 #if NORMALMAP && !SEAMLESS && !DETAILTEXTURE
 #define BUMPMAP_OWN_TEXCOORDS 1
 #else
