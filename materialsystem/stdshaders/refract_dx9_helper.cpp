@@ -24,7 +24,7 @@
 #define MAXBLUR 1
 
 // FIXME: doesn't support fresnel!
-void InitParamsRefract_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, Refract_DX9_Vars_t &info )
+void InitParamsRefract_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, Refract_DX9_Vars_t &info )
 {
 	SET_FLAGS2( MATERIAL_VAR2_NEEDS_TANGENT_SPACES );
 	SET_FLAGS( MATERIAL_VAR_TRANSLUCENT );
@@ -64,7 +64,34 @@ void InitParamsRefract_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVa
 	{
 		params[info.m_nForceAlphaWrite]->SetIntValue( 0 );
 	}
-	SET_FLAGS2( MATERIAL_VAR2_NEEDS_POWER_OF_TWO_FRAME_BUFFER_TEXTURE );
+
+	// dimhotepus: mat_specular 0 drops the envmap, as in LightmappedGeneric and
+	// VertexLitGeneric (they reload materials when it changes).
+	if ( !g_pConfig->UseSpecular() && params[info.m_nEnvmap]->IsDefined() )
+	{
+		params[info.m_nEnvmap]->SetUndefined();
+	}
+
+	const char *pName = pMaterialName ? pMaterialName : "(unnamed)";
+	// dimhotepus: The pixel shader has no masked and blurred combo (SKIP: $MASKED && $BLUR),
+	// DrawRefract_DX9 drops the blur.
+	if ( params[info.m_nMasked]->GetIntValue() != 0 && params[info.m_nBlurAmount]->GetIntValue() > 0 )
+	{
+		DevWarning( "Material %s: $bluramount ignored with $masked.\n", pName );
+	}
+	// dimhotepus: Without $normalmap the error texture was bound and its texels shifted the
+	// refraction by up to $refractamount. Now a flat normal and no shift.
+	if ( !params[info.m_nNormalMap]->IsDefined() )
+	{
+		DevWarning( "Material %s: no $normalmap, refraction drawn without distortion.\n", pName );
+	}
+
+	// dimhotepus: The frame buffer copy is sampled only without $basetexture (s2): only then
+	// ask the engine to make the copy for this material.
+	if ( !params[info.m_nBaseTexture]->IsDefined() )
+	{
+		SET_FLAGS2( MATERIAL_VAR2_NEEDS_POWER_OF_TWO_FRAME_BUFFER_TEXTURE );
+	}
 }
 
 void InitRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, Refract_DX9_Vars_t &info )
@@ -103,6 +130,7 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 	bool bSecondaryNormal = ( ( info.m_nNormalMap2 != -1 ) && ( params[info.m_nNormalMap2]->IsTexture() ) );
 	bool bColorModulate = ( ( info.m_nVertexColorModulate != -1 ) && ( params[info.m_nVertexColorModulate]->GetIntValue() ) );
 	bool bWriteZ = params[info.m_nNoWriteZ]->GetIntValue() == 0;
+	const bool bHasNormalMap = params[info.m_nNormalMap]->IsTexture();
 
 	if( blurAmount < 0 )
 	{
@@ -111,6 +139,11 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 	else if( blurAmount > MAXBLUR )
 	{
 		blurAmount = MAXBLUR;
+	}
+	// dimhotepus: No masked and blurred combo (SKIP: $MASKED && $BLUR): masking wins.
+	if ( bMasked )
+	{
+		blurAmount = 0;
 	}
 
 	BlendType_t nBlendType = pShader->EvaluateBlendRequirements( BASETEXTURE, true );
@@ -256,7 +289,14 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 			pShaderAPI->BindStandardTexture( SHADER_SAMPLER2, TEXTURE_FRAME_BUFFER_FULL_TEXTURE_0 );
 		}
 
-		pShader->BindTexture( SHADER_SAMPLER3, info.m_nNormalMap, info.m_nBumpFrame );
+		if ( bHasNormalMap )
+		{
+			pShader->BindTexture( SHADER_SAMPLER3, info.m_nNormalMap, info.m_nBumpFrame );
+		}
+		else
+		{
+			pShaderAPI->BindStandardTexture( SHADER_SAMPLER3, TEXTURE_NORMALMAP_FLAT );
+		}
 
 		if ( bSecondaryNormal )
 		{
@@ -322,8 +362,9 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 		pShader->SetPixelShaderConstantGammaToLinear( 1, info.m_nRefractTint );
 		pShader->SetPixelShaderConstant( 2, info.m_nEnvmapContrast );
 		pShader->SetPixelShaderConstant( 3, info.m_nEnvmapSaturation );
-		float c5[4] = { params[info.m_nRefractAmount]->GetFloatValue(), 
-			params[info.m_nRefractAmount]->GetFloatValue(), 0.0f, 0.0f };
+		// dimhotepus: No shift without $normalmap; the flat stand-in is 127 / 255, not 0.5.
+		const float flRefractAmount = bHasNormalMap ? params[info.m_nRefractAmount]->GetFloatValue() : 0.0f;
+		float c5[4] = { flRefractAmount, flRefractAmount, 0.0f, 0.0f };
 
 		// Time % 1000
 		c5[3] = pShaderAPI->CurrentTime();
