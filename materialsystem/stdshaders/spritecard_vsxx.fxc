@@ -37,6 +37,9 @@ const float4 ViewportTransformScaled : register(SHADER_SPECIFIC_CONST_10);
 // dimhotepus: hardware fog (DirectX 9, r_pixelfog 0): 1 on, 0 off (mat_spritecard_fog,
 // premultiplied blending).
 #define HARDWARE_FOG_SCALE ( SizeParms2.z )
+// dimhotepus: 1: the size, far and z aligned near fades scale alpha only (mat_spritecard_fade,
+// where alpha is the opacity); 0: colour and alpha, as before.
+#define FADE_ALPHA_ONLY ( SizeParms2.w )
 
 // dimhotepus: Hardware fog output, DirectX 9 only (SM5 has none).
 #if !defined( _X360 ) && !defined( SHADER_MODEL_SM5 ) && !defined( SHADER_MODEL_VS_1_1 )
@@ -213,6 +216,10 @@ VS_OUTPUT main( CONST_PC VS_INPUT v
 	float3 v2p = ( worldPos - cEyePos );
 	float l = length(v2p);
 	rad=max(rad, MINIMUM_SIZE_FACTOR * l);
+	// dimhotepus: The fades below scale colour and alpha: an alpha blended particle's colour went
+	// toward black as it faded (t^2 of it over 1 - t of the background), an additive one faded as
+	// t^2. FADE_ALPHA_ONLY keeps this colour, the alpha fades as before.
+	const float4 vTintUnfaded = tint;
 	// now, perform fade out
 #ifndef SHADER_MODEL_VS_1_1
 	if ( rad > START_FADE_SIZE_FACTOR * l )
@@ -361,6 +368,9 @@ VS_OUTPUT main( CONST_PC VS_INPUT v
 	o.vScreenPos = float4(vScreenPos.x, vScreenPos.y, projPos.z, projPos.w );
 #endif
 
+#ifndef SHADER_MODEL_VS_1_1
+	tint.rgb = ( FADE_ALPHA_ONLY != 0.0f ) ? vTintUnfaded.rgb : tint.rgb;
+#endif
 	o.argbcolor = tint;
 #if OUTPUT_HARDWARE_FOG
 	// dimhotepus: 1 is no fog.

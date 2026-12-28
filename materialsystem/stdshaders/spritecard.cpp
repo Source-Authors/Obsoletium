@@ -100,9 +100,25 @@ static void OnSpriteCardMaxLum2Changed( IConVar *pVar, [[maybe_unused]] const ch
 	s_bSpriteCardMaxLum2.store( var.GetBool(), std::memory_order_relaxed );
 }
 
+// dimhotepus: mat_spritecard_fade for the render thread, as mat_spritecard_fog.
+static std::atomic_bool s_bSpriteCardFade{ true };
+
+static void OnSpriteCardFadeChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bSpriteCardFade.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_spritecard_fade( "mat_spritecard_fade", "1", FCVAR_NONE,
+	"SpriteCard particles: 1 fades them out by alpha alone where alpha is their opacity, when "
+	"they get too big on screen ($startfadesize / $endfadesize), far away ($maxdistance) or "
+	"close with z aligned orientation; 0 fades colour and alpha as before (Valve, alpha blended "
+	"particles went dark, additive ones faded quadratically). Needs the new shaders.",
+	OnSpriteCardFadeChanged );
+
 static ConVar mat_spritecard_maxlum2( "mat_spritecard_maxlum2", "1", FCVAR_NONE,
 	"SpriteCard $dualsequence: 1 blends the second sequence's frames by max luminance when "
-	"$maxlumframeblend2 asks for it, weighted by that sequence's frame blend; 0 as before (Valve), "
+	"$maxlumframeblend2 asks for it, weighted by that sequence's frame blend; 0 as before, "
 	"when $maxlumframeblend1 decided it with the first sequence's weights. Materials loaded "
 	"while it is 0 follow it after they reload. Needs the new shaders.",
 	OnSpriteCardMaxLum2Changed );
@@ -516,13 +532,21 @@ SHADER_DRAW
 		float flStartFade = max( 1.f, flMaxDistance - params[FARFADEINTERVAL]->GetFloatValue() );
 
 		const bool bFog = !bDX8 && s_bSpriteCardFog.load( std::memory_order_relaxed );
+		// dimhotepus: VC0[7], read by the new vertex shaders: 1 fades alpha alone, where alpha is
+		// the opacity: alpha and additive blending, and premultiplied blending where the pixel
+		// shader premultiplies by that alpha ($addbasetexture2 without $ramptexture, which it
+		// leaves unpremultiplied, wins over $addself). Not for a premultiplied texture
+		// ($addoverblend alone): its colour and alpha fade together.
+		const bool bAddSelf = params[ADDSELF]->GetFloatValue() != 0.0f;
+		const bool bFadeAlphaOnly = bAdditive2ndTexture ? !bUseRampTexture : ( bAddSelf || !bPremultiplied );
+		const bool bFadeFix = s_bSpriteCardFade.load( std::memory_order_relaxed ) && bFadeAlphaOnly;
 		// dimhotepus: VC0[6], read by the new vertex shaders: hardware fog (DirectX 9,
 		// r_pixelfog 0) 1 on, 0 off. Off for premultiplied blending, where it would add the fog
 		// colour where the particle is transparent.
 		float VC0[8]={ params[MINSIZE]->GetFloatValue(), params[MAXSIZE]->GetFloatValue(),
 			params[STARTFADESIZE]->GetFloatValue(), params[ENDFADESIZE]->GetFloatValue(),
 			flStartFade, (float)(1.0/(flMaxDistance-flStartFade)),
-			( bFog && !bPremultiplied ) ? 1.0f : 0.0f, 0 };
+			( bFog && !bPremultiplied ) ? 1.0f : 0.0f, bFadeFix ? 1.0f : 0.0f };
 
 		pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_8, VC0, ssize(VC0)/4 );
 
