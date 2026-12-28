@@ -183,6 +183,16 @@ BEGIN_VS_SHADER( Water_DX90,
 		{
 			LoadTexture( BASETEXTURE, TEXTUREFLAGS_SRGB );
 		}
+
+		// dimhotepus: water_vs20 and water_ps2x SKIP: $MULTITEXTURE && $BASETEXTURE (they
+		// share TEXCOORD6): the shader failed to load. $basetexture wins, see
+		// DrawReflectionRefraction.
+		Vector4D vScroll1;
+		params[SCROLL1]->GetVecValue( vScroll1.Base(), 4 );
+		if ( params[BASETEXTURE]->IsTexture() && ( fabs( vScroll1.x ) > 0.0f ) )
+		{
+			Warning( "Material %s: $scroll1 ignored with $basetexture.\n", pMaterialName );
+		}
 	}
 
 	inline void GetVecParam( int constantVar, float *val )
@@ -225,7 +235,9 @@ BEGIN_VS_SHADER( Water_DX90,
 					pShaderShadow->EnableSRGBRead( SHADER_SAMPLER1, true );
 					// LIGHTMAP
 					pShaderShadow->EnableTexture( SHADER_SAMPLER3, true );
-					pShaderShadow->EnableSRGBRead( SHADER_SAMPLER3, true );
+					// dimhotepus: As LightmappedGeneric: gamma only without HDR. HDR
+					// lightmaps are linear, and were made linear twice (too dark).
+					pShaderShadow->EnableSRGBRead( SHADER_SAMPLER3, g_pHardwareConfig->GetHDRType() == HDR_TYPE_NONE );
 				}
 			}
 			// normal map
@@ -248,13 +260,18 @@ BEGIN_VS_SHADER( Water_DX90,
 			Vector4D Scroll1;
 			params[SCROLL1]->GetVecValue( Scroll1.Base(), 4 );
 
+			// dimhotepus: SKIP: $MULTITEXTURE && $BASETEXTURE: $basetexture wins
+			// (SHADER_INIT warns), the scroll only adds normal detail.
+			const bool bBaseTexture = params[BASETEXTURE]->IsTexture();
+			const bool bMultiTexture = !bBaseTexture && ( fabs( Scroll1.x ) > 0.0f );
+
 #ifdef STDSHADER_DX11
 			DECLARE_STATIC_VERTEX_SHADER( water_vs50 );
 #else
 			DECLARE_STATIC_VERTEX_SHADER( water_vs20 );
 #endif
-			SET_STATIC_VERTEX_SHADER_COMBO( MULTITEXTURE,fabs(Scroll1.x) > 0.0);
-			SET_STATIC_VERTEX_SHADER_COMBO( BASETEXTURE, params[BASETEXTURE]->IsTexture() );
+			SET_STATIC_VERTEX_SHADER_COMBO( MULTITEXTURE, bMultiTexture );
+			SET_STATIC_VERTEX_SHADER_COMBO( BASETEXTURE, bBaseTexture );
 #ifdef STDSHADER_DX11
 			SET_STATIC_VERTEX_SHADER( water_vs50 );
 #else
@@ -274,8 +291,8 @@ BEGIN_VS_SHADER( Water_DX90,
 				SET_STATIC_PIXEL_SHADER_COMBO( REFLECT,  bReflection );
 				SET_STATIC_PIXEL_SHADER_COMBO( REFRACT,  bRefraction );
 				SET_STATIC_PIXEL_SHADER_COMBO( ABOVEWATER,  params[ABOVEWATER]->GetIntValue() != 0 );
-				SET_STATIC_PIXEL_SHADER_COMBO( MULTITEXTURE,fabs(Scroll1.x) > 0.0);
-				SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE, params[BASETEXTURE]->IsTexture() );
+				SET_STATIC_PIXEL_SHADER_COMBO( MULTITEXTURE, bMultiTexture );
+				SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE, bBaseTexture );
 				// dimhotepus: != 0 for these bools: other values picked combos out of 0..1.
 				SET_STATIC_PIXEL_SHADER_COMBO( BLURRY_REFRACT, params[BLURREFRACT]->GetIntValue() != 0 );
 				SET_STATIC_PIXEL_SHADER_COMBO( NORMAL_DECODE_MODE, (int) NORMAL_DECODE_NONE );
@@ -291,8 +308,8 @@ BEGIN_VS_SHADER( Water_DX90,
 				SET_STATIC_PIXEL_SHADER_COMBO( REFLECT,  bReflection );
 				SET_STATIC_PIXEL_SHADER_COMBO( REFRACT,  bRefraction );
 				SET_STATIC_PIXEL_SHADER_COMBO( ABOVEWATER,  params[ABOVEWATER]->GetIntValue() != 0 );
-				SET_STATIC_PIXEL_SHADER_COMBO( MULTITEXTURE,fabs(Scroll1.x) > 0.0);
-				SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE, params[BASETEXTURE]->IsTexture() );
+				SET_STATIC_PIXEL_SHADER_COMBO( MULTITEXTURE, bMultiTexture );
+				SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE, bBaseTexture );
 				SET_STATIC_PIXEL_SHADER_COMBO( NORMAL_DECODE_MODE, (int) NORMAL_DECODE_NONE );
 				SET_STATIC_PIXEL_SHADER( water_ps20 );
 			}

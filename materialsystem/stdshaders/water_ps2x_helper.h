@@ -216,7 +216,9 @@ void DrawWater( in DrawWater_params_t i,
 		dp.y * lightmapColor2 +
 		dp.z * lightmapColor3;
 	diffuseLighting *= LIGHT_MAP_SCALE / sum;
-	float3 diffuseComponent = baseSample.rgb * diffuseLighting;
+	// dimhotepus: Water writes with TONEMAP_SCALE_NONE as its render targets have the
+	// tonemap scale already. This lit base didn't: too bright / dark in HDR.
+	float3 diffuseComponent = baseSample.rgb * diffuseLighting * LINEAR_LIGHT_SCALE;
 #endif
 
 	if( bReflect && bRefract )
