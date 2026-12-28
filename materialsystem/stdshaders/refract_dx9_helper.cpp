@@ -5,6 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
+#include <atomic>
 #include "BaseVSShader.h"
 #include "refract_dx9_helper.h"
 #include "convar.h"
@@ -22,6 +23,23 @@
 #include "cpp_shader_constant_register_map.h"
 
 #define MAXBLUR 1
+
+// dimhotepus: mat_refract_fog_once for the render thread: the console sets the convar on the
+// main thread, its plain int is not safe to read from another thread.
+static std::atomic_bool s_bRefractFogOnce{ true };
+static_assert( std::atomic_bool::is_always_lock_free, "Read on the render thread every draw." );
+
+static void OnRefractFogOnceChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bRefractFogOnce.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_refract_fog_once( "mat_refract_fog_once", "1", FCVAR_NONE,
+	"Refract: 1 fogs only the reflection; what is seen through the surface comes from the "
+	"frame buffer copy, which is fogged already. 0 fogs that a second time, as before (Valve). "
+	"No effect where DX9 fogs in hardware (r_pixelfog 0) or with shaders built before it.",
+	OnRefractFogOnceChanged );
 
 // FIXME: doesn't support fresnel!
 void InitParamsRefract_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, const char *pMaterialName, Refract_DX9_Vars_t &info )
@@ -367,6 +385,9 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 		// dimhotepus: No shift without $normalmap; the flat stand-in is 127 / 255, not 0.5.
 		const float flRefractAmount = bHasNormalMap ? params[info.m_nRefractAmount]->GetFloatValue() : 0.0f;
 		float c5[4] = { flRefractAmount, flRefractAmount, 0.0f, 0.0f };
+		// dimhotepus: c5.z 0: fog only the reflection, 1: the refraction too. Additive materials
+		// keep 1: there the refraction is light added on top, which the fog fades.
+		c5[2] = ( s_bRefractFogOnce.load( std::memory_order_relaxed ) && !IS_FLAG_SET( MATERIAL_VAR_ADDITIVE ) ) ? 0.0f : 1.0f;
 
 		// Time % 1000
 		c5[3] = pShaderAPI->CurrentTime();

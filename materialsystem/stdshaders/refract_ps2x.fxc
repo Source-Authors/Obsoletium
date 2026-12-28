@@ -52,6 +52,9 @@ const float3 g_EnvmapContrast		: register( c2 );
 const float3 g_EnvmapSaturation		: register( c3 );
 const float4  g_c5					: register( c5 );
 #define g_RefractScale g_c5.x
+// dimhotepus: 1 fogs the refraction again (before mat_refract_fog_once), 0 only the
+// reflection: the frame buffer copy is fogged already.
+#define g_flFogRefraction g_c5.z
 #define g_flTime g_c5.w
 
 const float4 g_FogParams				: register( PSREG_FOG_PARAMS );
@@ -204,7 +207,10 @@ float4 main( PS_INPUT i ) : COLOR
 	}
 	#endif
 
-	return FinalOutput( fMaskedResult, pixelFogFactor, PIXELFOGTYPE, TONEMAP_SCALE_NONE );
+	// dimhotepus: The frame buffer copy is fogged already: fog it again only when asked.
+	fMaskedResult.rgb = ( g_flFogRefraction != 0.0f ) ?
+		BlendPixelFog( fMaskedResult.rgb, pixelFogFactor, g_LinearFogColor.rgb, PIXELFOGTYPE ) : fMaskedResult.rgb;
+	return FinalOutput( fMaskedResult, pixelFogFactor, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_NONE );
 #	else
 	float3 colorWarp = tex2D( RefractSampler, vRefractTexCoord.xy );
 	#if ( SHADER_SRGB_READ == 1 )
@@ -224,6 +230,7 @@ float4 main( PS_INPUT i ) : COLOR
 #	endif
 #endif
 
+	float3 specularLighting = float3( 0.0f, 0.0f, 0.0f );
 #if CUBEMAP
 	float specularFactor = vNormal.a;
 
@@ -235,7 +242,7 @@ float4 main( PS_INPUT i ) : COLOR
 	float3 reflectVect = CalcReflectionVectorUnnormalized( worldSpaceNormal, -i.vWorldViewVector );
 	// dimhotepus: ENV_MAP_SCALE as in every other envmap shader: integer HDR loads float16
 	// envmaps at 1 / 16 (16 in integer HDR, else 1).
-	float3 specularLighting = ENV_MAP_SCALE * texCUBE( EnvmapSampler, reflectVect ).rgb;
+	specularLighting = ENV_MAP_SCALE * texCUBE( EnvmapSampler, reflectVect ).rgb;
 	specularLighting *= specularFactor;
 	specularLighting *= g_EnvmapTint;
 	float3 specularLightingSquared = specularLighting * specularLighting;
@@ -244,8 +251,17 @@ float4 main( PS_INPUT i ) : COLOR
 	specularLighting = lerp( greyScale, specularLighting, g_EnvmapSaturation );
 	// dimhotepus: The refraction comes from the frame buffer, already tone mapped
 	// (TONEMAP_SCALE_NONE below), the envmap does not: scale it as TONEMAP_SCALE_LINEAR would.
-	result += specularLighting * LINEAR_LIGHT_SCALE;
+	specularLighting *= LINEAR_LIGHT_SCALE;
 #endif
+
+	// dimhotepus: The refraction comes from the frame buffer copy, fogged already for the
+	// distance of what it shows: fogging it again at the surface's distance made everything
+	// seen through it too foggy. Only the reflection, light from the surface, is fogged
+	// (faded by the fog, its colour is in the copy). g_flFogRefraction 1 fogs both as before.
+	const float3 vFogBoth = BlendPixelFog( result + specularLighting, pixelFogFactor, g_LinearFogColor.rgb, PIXELFOGTYPE );
+	const float3 vFogReflection = result +
+		BlendPixelFog( specularLighting, pixelFogFactor, float3( 0.0f, 0.0f, 0.0f ), PIXELFOGTYPE );
+	result = ( g_flFogRefraction != 0.0f ) ? vFogBoth : vFogReflection;
 
 #if COLORMODULATE
 	float resultAlpha = i.ColorModulate.a * vNormal.a;
@@ -253,5 +269,5 @@ float4 main( PS_INPUT i ) : COLOR
 	float resultAlpha = vNormal.a;
 #endif
 
-	return FinalOutput( float4( result, resultAlpha ), pixelFogFactor, PIXELFOGTYPE, TONEMAP_SCALE_NONE, (WRITE_DEPTH_TO_DESTALPHA != 0), i.worldPos_projPosZ.w );
+	return FinalOutput( float4( result, resultAlpha ), pixelFogFactor, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_NONE, (WRITE_DEPTH_TO_DESTALPHA != 0), i.worldPos_projPosZ.w );
 }
