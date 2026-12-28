@@ -53,8 +53,8 @@ static void OnRefractScreenFixChanged( IConVar *pVar, [[maybe_unused]] const cha
 }
 
 static ConVar mat_refract_screen_fix( "mat_refract_screen_fix", "1", FCVAR_NONE,
-	"Refract: 1 keeps $refractamount and the $bluramount blur as wide across the screen as "
-	"they are tall, as on 4:3 (on wider screens they were stretched sideways), and blurs "
+	"Refract: 1 keeps the $refractamount shift and the $bluramount blur in their 4:3 "
+	"proportions on every screen (on wider screens they were stretched sideways) and blurs "
 	"smoothly (5 x 5 reads instead of 4 single texels). 0 as before (Valve). Needs the new shaders.",
 	OnRefractScreenFixChanged );
 
@@ -120,13 +120,6 @@ void InitParamsRefract_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVa
 		params[info.m_nForceAlphaWrite]->SetIntValue( 0 );
 	}
 
-	// dimhotepus: mat_specular 0 drops the envmap, as in LightmappedGeneric and
-	// VertexLitGeneric (they reload materials when it changes).
-	if ( !g_pConfig->UseSpecular() && params[info.m_nEnvmap]->IsDefined() )
-	{
-		params[info.m_nEnvmap]->SetUndefined();
-	}
-
 	const char *pName = pMaterialName ? pMaterialName : "(unnamed)";
 	// dimhotepus: The pixel shader has no masked and blurred combo (SKIP: $MASKED && $BLUR),
 	// DrawRefract_DX9 drops the blur.
@@ -161,7 +154,9 @@ void InitRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, Refract_DX9
 	{
 		pShader->LoadBumpMap( info.m_nNormalMap2 );
 	}
-	if( params[info.m_nEnvmap]->IsDefined() )
+	// dimhotepus: mat_specular 0 draws no reflection (DrawRefract_DX9), so no cubemap to load.
+	// Changing it reloads materials.
+	if( params[info.m_nEnvmap]->IsDefined() && g_pConfig->UseSpecular() )
 	{
 		pShader->LoadCubeMap( info.m_nEnvmap, TEXTUREFLAGS_SRGB  );
 	}
@@ -175,7 +170,11 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 					 IShaderShadow* pShaderShadow, Refract_DX9_Vars_t &info, VertexCompressionType_t vertexCompression )
 {
 	bool bIsModel = IS_FLAG_SET( MATERIAL_VAR_MODEL );
-	bool bHasEnvmap = params[info.m_nEnvmap]->IsTexture();
+	// dimhotepus: mat_specular 0 drops the reflection, as in LightmappedGeneric and
+	// VertexLitGeneric. Not $envmap itself: with it the normal map alpha is the reflection
+	// amount, not translucency, and the blending must stay as the material asks.
+	const bool bEnvmapDefined = params[info.m_nEnvmap]->IsDefined();
+	const bool bHasEnvmap = bEnvmapDefined && g_pConfig->UseSpecular() && params[info.m_nEnvmap]->IsTexture();
 	bool bRefractTintTexture = params[info.m_nRefractTintTexture]->IsTexture();
 	bool bFadeOutOnSilhouette = params[info.m_nFadeOutOnSilhouette]->GetIntValue() != 0;
 	int blurAmount = params[info.m_nBlurAmount]->GetIntValue();
@@ -218,7 +217,7 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 
 		// If envmap is not specified, the alpha channel is the translucency
 		// (If envmap *is* specified, alpha channel is the reflection amount)
-		if ( params[info.m_nNormalMap]->IsTexture() && !bHasEnvmap )
+		if ( bHasNormalMap && !bEnvmapDefined )
 		{
 			pShader->SetDefaultBlendingShadowState( info.m_nNormalMap, false );
 		}
