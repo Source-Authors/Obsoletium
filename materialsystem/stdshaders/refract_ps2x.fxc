@@ -51,7 +51,12 @@ const float3 g_RefractTint			: register( c1 );
 const float3 g_EnvmapContrast		: register( c2 );
 const float3 g_EnvmapSaturation		: register( c3 );
 const float4  g_c5					: register( c5 );
-#define g_RefractScale g_c5.x
+// dimhotepus: $refractamount per axis, x from c5.y: corrected for the view's aspect ratio
+// with mat_refract_screen_fix, else c5.x. Shaders built before read c5.x for both.
+#define g_vRefractScale g_c5.yx
+// dimhotepus: 0 the blur as before; > 0 mat_refract_screen_fix: the smooth blur, its x step
+// scaled by this aspect ratio correction.
+#define g_flScreenFix g_c5.w
 // dimhotepus: 1 fogs the refraction again (before mat_refract_fog_once), 0 only the
 // reflection: the frame buffer copy is fogged already.
 #define g_flFogRefraction g_c5.z
@@ -123,7 +128,7 @@ float4 main( PS_INPUT i ) : COLOR
 	// Compute coordinates for sampling refraction
 	float2 vRefractTexCoordNoWarp = i.vRefractXYW.xy * ooW;
 	float2 vRefractTexCoord = vNormal.xy;
-	float scale = vNormal.a * g_RefractScale;
+	float2 scale = vNormal.a * g_vRefractScale;
 #if COLORMODULATE
 	scale *= i.ColorModulate.a;
 #endif
@@ -144,6 +149,7 @@ float4 main( PS_INPUT i ) : COLOR
 	//  scale bottom 2x1 by 2/9
 	//  fetch last sample (I) and scale by 1/9.
 	
+#if defined( SHADER_MODEL_PS_2_0 )
 	float2 upper_2x2_loc = vRefractTexCoord.xy - float2(g_HalfBlurFraction, g_HalfBlurFraction);
 	float2 right_1x2_loc = vRefractTexCoord.xy + float2(g_BlurFraction, -g_HalfBlurFraction);
 	float2 lower_2x1_loc = vRefractTexCoord.xy + float2(-g_HalfBlurFraction, g_BlurFraction);
@@ -152,6 +158,37 @@ float4 main( PS_INPUT i ) : COLOR
 	result += tex2D(RefractSampler, right_1x2_loc) * 0.2222222;
 	result += tex2D(RefractSampler, lower_2x1_loc) * 0.2222222;
 	result += tex2D(RefractSampler, singleton_loc) * 0.1111111;
+#else
+	// dimhotepus: The 4 taps above blur smoothly only when 1/512 is one texel of the copy. The
+	// copy is 1024 wide (and tall from 1024 lines up), so they hit single texels 2 apart: a
+	// slightly doubled image. Here a 5 x 5 grid at half that step, one texel of the 1024 copy,
+	// holds those 4 taps (at -1 and 2 steps): with mat_refract_screen_fix the mean of all 25,
+	// a smooth box about as wide, else the 4 with Valve's weights, as before. The x step is
+	// corrected for the view's aspect ratio like the shift. 25 reads, 30 at most in all with
+	// the others: within ps_2_b's 32.
+	const bool bScreenFix = g_flScreenFix > 0.0f;
+	const float2 vBlurStep = float2( g_HalfBlurFraction * ( bScreenFix ? min( g_flScreenFix, 4.0f ) : 1.0f ),
+		g_HalfBlurFraction );
+	float3 vSmooth = float3( 0.0f, 0.0f, 0.0f );
+	float3 vValve = float3( 0.0f, 0.0f, 0.0f );
+	for ( int y = -2; y <= 2; ++y )
+	{
+		for ( int x = -2; x <= 2; ++x )
+		{
+			const float3 vTap = tex2D( RefractSampler, vRefractTexCoord.xy + float2( x, y ) * vBlurStep ).rgb;
+			vSmooth += vTap;
+			if ( x == -1 && y == -1 )
+				vValve += vTap * 0.4444444;
+			else if ( x == 2 && y == -1 )
+				vValve += vTap * 0.2222222;
+			else if ( x == -1 && y == 2 )
+				vValve += vTap * 0.2222222;
+			else if ( x == 2 && y == 2 )
+				vValve += vTap * 0.1111111;
+		}
+	}
+	result = bScreenFix ? vSmooth * ( 1.0f / 25.0f ) : vValve;
+#endif
 
 	#if ( SHADER_SRGB_READ == 1 )
 	{
