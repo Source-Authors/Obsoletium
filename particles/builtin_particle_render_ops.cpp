@@ -13,6 +13,7 @@
 #include "tier2/beamsegdraw.h"
 #include "tier1/UtlStringMap.h"
 #include "tier1/strtools.h"
+#include "tier1/convar.h"
 #include "materialsystem/imesh.h"
 #include "materialsystem/itexture.h"
 #include "materialsystem/imaterial.h"
@@ -1821,6 +1822,12 @@ int C_OP_RenderRope::GetParticlesToRender( CParticleCollection *pParticles,
 }
 
 
+// dimhotepus: Read where ropes render, on the main thread, which sets convars.
+static ConVar r_particle_rope_blend( "r_particle_rope_blend", "1", FCVAR_NONE,
+	"Ropes with a SpriteCard spline material: 1 blends colour and alpha from particle to "
+	"particle along each segment, as ropes with other materials do; 0 as before (Valve, the colour "
+	"of the first particle everywhere, alpha stepping per segment)." );
+
 #define OUTPUT_2SPLINE_VERTS( t ) 																								   \
 			meshBuilder.Color4ub( FastFToC( vecColor.x ), FastFToC( vecColor.y), FastFToC( vecColor.z), FastFToC( vecColor.w ) );  \
 			meshBuilder.Position3f( (t), flU, 0 );																				   \
@@ -1882,6 +1889,19 @@ void C_OP_RenderRope::RenderSpriteCard( CParticleCollection *pParticles, void *p
 	Vector4D vecP2( pXYZ[1], pXYZ[5], pXYZ[9], pRadius[1] );
 	Vector4D vecP0 = vecP1;
 	Vector4D vecColor( pColor[0], pColor[4], pColor[8], pAlpha[0] );
+	// dimhotepus: Colour and alpha of the two particles the segment joins; each vertex blends
+	// them by its t, as RenderUnsorted (other materials) does. Before, every segment had the
+	// first particle's colour (pColor never moved on) and its own particle's alpha.
+	const bool bBlendColor = r_particle_rope_blend.GetBool();
+	Vector4D vecColor0 = vecColor;
+	Vector4D vecColor1( pColor[1], pColor[5], pColor[9], pAlpha[1] );
+	const auto BlendColor = [&]( float t )
+	{
+		if ( bBlendColor )
+		{
+			Vector4DLerp( vecColor0, vecColor1, t, vecColor );
+		}
+	};
 	Vector4D vecDelta = vecP2;
 	vecDelta -= vecP1;
 	vecP0 -= vecDelta;
@@ -1928,6 +1948,7 @@ void C_OP_RenderRope::RenderSpriteCard( CParticleCollection *pParticles, void *p
 							   nNumIndicesPerSegment * nNumSegmentsIWillRenderPerBatch );
 
 			// copy the last emitted points
+			BlendColor( flT );
 			OUTPUT_2SPLINE_VERTS( flT );
 			nSegmentsAvailableInBuffer = nNumSegmentsIWillRenderPerBatch;
 			nCurIDX = 0;
@@ -1937,6 +1958,7 @@ void C_OP_RenderRope::RenderSpriteCard( CParticleCollection *pParticles, void *p
 		float flDu = flDUScale * ( vecP2.AsVector3D() - vecP1.AsVector3D() ).Length();
 		for( int nSlice = 0 ; nSlice < m_nSubdivCount; nSlice++ )
 		{
+			BlendColor( flT );
 			OUTPUT_2SPLINE_VERTS( flT );
 			flT += m_flTStep;
 			flU += flDu;
@@ -1963,6 +1985,14 @@ void C_OP_RenderRope::RenderSpriteCard( CParticleCollection *pParticles, void *p
 			pAlpha = pParticles->GetFloatAttributePtr( 
 				PARTICLE_ATTRIBUTE_ALPHA, nPnt -2  );
 			vecColor.Init( pColor[0], pColor[4], pColor[8], pAlpha[0] );
+			if ( bBlendColor )
+			{
+				// dimhotepus: The segment now joins particles nPnt - 2 and nPnt - 1.
+				vecColor0 = vecColor1;
+				const float *pColor1 = pParticles->GetFloatAttributePtr( PARTICLE_ATTRIBUTE_TINT_RGB, nPnt - 1 );
+				const float *pAlpha1 = pParticles->GetFloatAttributePtr( PARTICLE_ATTRIBUTE_ALPHA, nPnt - 1 );
+				vecColor1.Init( pColor1[0], pColor1[4], pColor1[8], pAlpha1[0] );
+			}
 
 			if ( nPnt < nParticles )
 			{
@@ -1981,6 +2011,7 @@ void C_OP_RenderRope::RenderSpriteCard( CParticleCollection *pParticles, void *p
 	} while( --nSegmentsToRender );
 
 	// output last piece
+	BlendColor( 1.0f );
 	OUTPUT_2SPLINE_VERTS( 1.0 );
 	meshBuilder.FastIndex( nCurIDX );
 	meshBuilder.FastIndex( nCurIDX+1 );
