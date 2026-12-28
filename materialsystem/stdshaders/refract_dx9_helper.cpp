@@ -53,27 +53,43 @@ static void OnRefractScreenFixChanged( IConVar *pVar, [[maybe_unused]] const cha
 }
 
 static ConVar mat_refract_screen_fix( "mat_refract_screen_fix", "1", FCVAR_NONE,
-	"Refract: 1 keeps the $refractamount shift and the $bluramount blur in their 4:3 "
-	"proportions on every screen (on wider screens they were stretched sideways) and blurs "
-	"smoothly (5 x 5 reads instead of 4 single texels). 0 as before (Valve). Needs the new shaders.",
+	"Refract: 1 stops the $refractamount shift and the $bluramount blur from stretching "
+	"sideways on wide screens (their proportions: mat_refract_screen_round) and blurs smoothly "
+	"(5 x 5 reads instead of 4 single texels). 0 as before (Valve). Needs the new shaders.",
 	OnRefractScreenFixChanged );
 
-// dimhotepus: The shift and blur are in texture coordinates of the frame buffer copy, which
-// spans the view: the same value is wider on screen than tall by the view's aspect ratio.
-// 4:3 is the reference (the content dates from 4:3 screens): x is scaled to look as there,
-// 1 on 4:3, 0.75 on 16:9, about 0.57 on 21:9.
-[[nodiscard]] static float RefractAspectFix( IShaderDynamicAPI *pShaderAPI )
+// dimhotepus: mat_refract_screen_round for the render thread, as mat_refract_fog_once.
+static std::atomic_bool s_bRefractScreenRound{ true };
+
+static void OnRefractScreenRoundChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
 {
-	constexpr float kReferenceAspect = 4.0f / 3.0f;
-	constexpr float kMinFix = 0.25f, kMaxFix = 4.0f;
-	static_assert( kMinFix > 0.0f && kMinFix <= 1.0f && kMaxFix >= 1.0f,
-		"> 0 marks the fix on in c5.w; 1 (4:3) must stay reachable." );
+	const ConVarRef var( pVar );
+	s_bRefractScreenRound.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_refract_screen_round( "mat_refract_screen_round", "1", FCVAR_NONE,
+	"Refract with mat_refract_screen_fix 1: 1 keeps the $refractamount shift and the "
+	"$bluramount blur as wide as tall on every screen (on 4:3 they are 25% narrower sideways "
+	"than before). 0 keeps their 4:3 proportions, the look of 4:3 screens (Valve).",
+	OnRefractScreenRoundChanged );
+
+// dimhotepus: The shift and blur are in texture coordinates of the frame buffer copy, which
+// spans the view: the same value is wider on screen than tall by the view's aspect ratio. x is
+// scaled to make them as wide as tall (bRound, 1 / aspect: 0.75 on 4:3, 0.5625 on 16:9) or as
+// wide as on 4:3, where the content was made (4/3 / aspect: 1 on 4:3, 0.75 on 16:9).
+[[nodiscard]] static float RefractAspectFix( IShaderDynamicAPI *pShaderAPI, bool bRound )
+{
+	constexpr float kRoundAspect = 1.0f, k43Aspect = 4.0f / 3.0f;
+	// Down to 1 / 8: round up to 8:1 views (three 21:9 screens are about 7:1).
+	constexpr float kMinFix = 0.125f, kMaxFix = 4.0f;
+	static_assert( kMinFix > 0.0f && kMinFix <= 1.0f && kMaxFix >= 1.0f && kMaxFix <= 4.0f,
+		"> 0 marks the fix on in c5.w; 1 (no change) must stay reachable; the shader caps at 4." );
 
 	ShaderViewport_t viewport;
 	if ( pShaderAPI->GetViewports( &viewport, 1 ) >= 1 && viewport.m_nWidth > 0 && viewport.m_nHeight > 0 )
 	{
 		const float flAspect = static_cast<float>( viewport.m_nWidth ) / static_cast<float>( viewport.m_nHeight );
-		return std::clamp( kReferenceAspect / flAspect, kMinFix, kMaxFix );
+		return std::clamp( ( bRound ? kRoundAspect : k43Aspect ) / flAspect, kMinFix, kMaxFix );
 	}
 	return 1.0f;
 }
@@ -429,7 +445,7 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 		// shaders (0: as before); c5.x stays the plain amount for shaders built before. c5.w and
 		// vertex shader constant 5 held the time, which neither shader read.
 		const float flAspectFix = s_bRefractScreenFix.load( std::memory_order_relaxed ) ?
-			RefractAspectFix( pShaderAPI ) : 0.0f;
+			RefractAspectFix( pShaderAPI, s_bRefractScreenRound.load( std::memory_order_relaxed ) ) : 0.0f;
 		const float c5[4] = { flRefractAmount,
 			flRefractAmount * ( flAspectFix > 0.0f ? flAspectFix : 1.0f ), flFogRefraction, flAspectFix };
 		pShaderAPI->SetPixelShaderConstant( 5, c5, 1 );
