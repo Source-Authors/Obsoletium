@@ -95,6 +95,274 @@ static inline bool WantsSkinShader( IMaterialVar** params, const VertexLitGeneri
 }
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Material features whose combinations the shaders' SKIP: rules
+// remove, see ResolveVertexLitGenericFeatures.
+//-----------------------------------------------------------------------------
+struct VertexLitGenericFeatures_t
+{
+	bool m_bEnvmap = false;
+	bool m_bEnvmapMask = false;
+	bool m_bBaseAlphaEnvmapMask = false;
+	bool m_bSelfIllum = false;
+	bool m_bSelfIllumEnvmapMaskAlpha = false;	// $selfillum_envmapmask_alpha with $envmapmask
+	bool m_bBlendTintByBaseAlpha = false;
+	bool m_bSeamlessBase = false;
+	bool m_bSeamlessDetail = false;
+	bool m_bSeparateDetailUVs = false;
+	bool m_bDetail = false;						// $detail the pixel shader draws
+	bool m_bDistanceAlpha = false;
+	bool m_bDistanceAlphaFromDetail = false;	// only with $distancealpha
+};
+
+// Features ResolveVertexLitGenericFeatures drops, one bit each.
+enum VertexLitGenericDrop_t : unsigned
+{
+	VLG_DROP_SEAMLESS_DETAIL = 1u << 0,
+	VLG_DROP_DISTANCEALPHAFROMDETAIL = 1u << 1,
+	VLG_DROP_SEPARATEDETAILUVS = 1u << 2,
+	VLG_DROP_FOR_DISTANCEALPHA = 1u << 3,
+	VLG_DROP_FOR_SEAMLESS = 1u << 4,
+	VLG_DROP_SELFILLUM = 1u << 5,
+	VLG_DROP_BLENDTINTBYBASEALPHA = 1u << 6,
+	VLG_DROP_BASEALPHAENVMAPMASK = 1u << 7,
+
+	VLG_DROP_COUNT = 8
+};
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Drops features whose combination vertexlit_and_unlit_generic_ps2x,
+// _vs20 (bBumpShader false) or vertexlit_and_unlit_generic_bump_ps2x (true)
+// SKIP: rules remove: such draws asked for a static combo missing from the .vcs,
+// the shader failed to load and drew with no pixel shader (DX9 fixed function,
+// DX11 no color); Valve's shader API stopped with Error(). Winners:
+//   $distancealpha (it makes the shape) over $envmap, the envmap masks,
+//     $selfillum, seamless mapping and $blendtintbybasealpha;
+//   seamless mapping over $envmapmask, $selfillum_envmapmask_alpha,
+//     $basealphaenvmapmask and ($seamless_base) $blendtintbybasealpha, as
+//     LightmappedGeneric drops $detail for it;
+//   $selfillum_envmapmask_alpha over $selfillum, as the pixel shader's #if;
+//   base alpha: $selfillum over $blendtintbybasealpha (as Skin) over
+//     $basealphaenvmapmask; $envmapmask over $basealphaenvmapmask (as LMG).
+// Returns VLG_DROP_* bits.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static constexpr unsigned ResolveVertexLitGenericFeatures( VertexLitGenericFeatures_t &f, bool bBumpShader )
+{
+	unsigned dropped = 0;
+
+	if ( bBumpShader )
+	{
+		// SKIP: ($BLENDTINTBYBASEALPHA) && ($SELFILLUM).
+		if ( f.m_bBlendTintByBaseAlpha && f.m_bSelfIllum )
+		{
+			f.m_bBlendTintByBaseAlpha = false;
+			dropped |= VLG_DROP_BLENDTINTBYBASEALPHA;
+		}
+		return dropped;
+	}
+
+	// SKIP: ($DETAILTEXTURE == 0 ) && ( $SEAMLESS_DETAIL ), same for
+	// $DISTANCEALPHAFROMDETAIL.
+	if ( !f.m_bDetail )
+	{
+		if ( f.m_bSeamlessDetail )
+		{
+			f.m_bSeamlessDetail = false;
+			dropped |= VLG_DROP_SEAMLESS_DETAIL;
+		}
+		if ( f.m_bDistanceAlphaFromDetail )
+		{
+			f.m_bDistanceAlphaFromDetail = false;
+			dropped |= VLG_DROP_DISTANCEALPHAFROMDETAIL;
+		}
+	}
+	// SKIP: ($DISTANCEALPHA) && ($ENVMAPMASK || $BASEALPHAENVMAPMASK || $SELFILLUM ||
+	// $SELFILLUM_ENVMAPMASK_ALPHA ), && ($SEAMLESS_BASE || $SEAMLESS_DETAIL || $CUBEMAP ),
+	// ($BLENDTINTBYBASEALPHA) && ($DISTANCEALPHA) && ($DISTANCEALPHAFROMDETAIL == 0).
+	if ( f.m_bDistanceAlpha )
+	{
+		const bool bBlendTintConflict = f.m_bBlendTintByBaseAlpha && !f.m_bDistanceAlphaFromDetail;
+		if ( f.m_bEnvmap || f.m_bEnvmapMask || f.m_bBaseAlphaEnvmapMask || f.m_bSelfIllum ||
+			f.m_bSelfIllumEnvmapMaskAlpha || f.m_bSeamlessBase || f.m_bSeamlessDetail || bBlendTintConflict )
+		{
+			f.m_bEnvmap = f.m_bEnvmapMask = f.m_bBaseAlphaEnvmapMask = false;
+			f.m_bSelfIllum = f.m_bSelfIllumEnvmapMaskAlpha = false;
+			f.m_bSeamlessBase = f.m_bSeamlessDetail = false;
+			f.m_bBlendTintByBaseAlpha = f.m_bBlendTintByBaseAlpha && !bBlendTintConflict;
+			dropped |= VLG_DROP_FOR_DISTANCEALPHA;
+		}
+	}
+
+	// SKIP: ($ENVMAPMASK || $SELFILLUM_ENVMAPMASK_ALPHA) && ($SEAMLESS_BASE || $SEAMLESS_DETAIL),
+	// $BASEALPHAENVMAPMASK && (same), $SEAMLESS_BASE && ($BLENDTINTBYBASEALPHA ).
+	const bool bSeamless = f.m_bSeamlessBase || f.m_bSeamlessDetail;
+	if ( ( bSeamless && ( f.m_bEnvmapMask || f.m_bSelfIllumEnvmapMaskAlpha || f.m_bBaseAlphaEnvmapMask ) ) ||
+		( f.m_bSeamlessBase && f.m_bBlendTintByBaseAlpha ) )
+	{
+		if ( bSeamless )
+		{
+			f.m_bEnvmapMask = f.m_bSelfIllumEnvmapMaskAlpha = f.m_bBaseAlphaEnvmapMask = false;
+		}
+		f.m_bBlendTintByBaseAlpha = f.m_bBlendTintByBaseAlpha && !f.m_bSeamlessBase;
+		dropped |= VLG_DROP_FOR_SEAMLESS;
+	}
+
+	// vs20 SKIP: ($SEPARATE_DETAIL_UVS) && ($SEAMLESS_DETAIL). After the rules
+	// above, which can drop $seamless_detail.
+	if ( f.m_bSeamlessDetail && f.m_bSeparateDetailUVs )
+	{
+		f.m_bSeparateDetailUVs = false;
+		dropped |= VLG_DROP_SEPARATEDETAILUVS;
+	}
+
+	// SKIP: $SELFILLUM && $SELFILLUM_ENVMAPMASK_ALPHA.
+	if ( f.m_bSelfIllum && f.m_bSelfIllumEnvmapMaskAlpha )
+	{
+		f.m_bSelfIllum = false;
+		dropped |= VLG_DROP_SELFILLUM;
+	}
+
+	// SKIP: ($BLENDTINTBYBASEALPHA) && ($SELFILLUM || ... || $BASEALPHAENVMAPMASK),
+	// $BASEALPHAENVMAPMASK && $SELFILLUM, $BASEALPHAENVMAPMASK && $ENVMAPMASK.
+	if ( f.m_bBlendTintByBaseAlpha && f.m_bSelfIllum )
+	{
+		f.m_bBlendTintByBaseAlpha = false;
+		dropped |= VLG_DROP_BLENDTINTBYBASEALPHA;
+	}
+	if ( f.m_bBaseAlphaEnvmapMask && ( f.m_bSelfIllum || f.m_bBlendTintByBaseAlpha || f.m_bEnvmapMask ) )
+	{
+		f.m_bBaseAlphaEnvmapMask = false;
+		dropped |= VLG_DROP_BASEALPHAENVMAPMASK;
+	}
+
+	return dropped;
+}
+
+namespace
+{
+	[[nodiscard]] constexpr VertexLitGenericFeatures_t ResolvedForTest( VertexLitGenericFeatures_t f, bool bBumpShader )
+	{
+		(void)ResolveVertexLitGenericFeatures( f, bBumpShader );
+		return f;
+	}
+
+	constexpr VertexLitGenericFeatures_t kAllBaseAlpha = []
+	{
+		VertexLitGenericFeatures_t f;
+		f.m_bSelfIllum = f.m_bBlendTintByBaseAlpha = f.m_bBaseAlphaEnvmapMask = true;
+		return f;
+	}();
+	// Base alpha: $selfillum over $blendtintbybasealpha over $basealphaenvmapmask.
+	static_assert( ResolvedForTest( kAllBaseAlpha, false ).m_bSelfIllum &&
+		!ResolvedForTest( kAllBaseAlpha, false ).m_bBlendTintByBaseAlpha &&
+		!ResolvedForTest( kAllBaseAlpha, false ).m_bBaseAlphaEnvmapMask, "$selfillum must win base alpha." );
+	static_assert( ResolvedForTest( kAllBaseAlpha, true ).m_bSelfIllum &&
+		!ResolvedForTest( kAllBaseAlpha, true ).m_bBlendTintByBaseAlpha, "$selfillum must win base alpha (bump)." );
+
+	constexpr VertexLitGenericFeatures_t kSeamlessDistanceAlpha = []
+	{
+		VertexLitGenericFeatures_t f;
+		f.m_bEnvmap = f.m_bEnvmapMask = f.m_bSeamlessBase = f.m_bDistanceAlpha = true;
+		return f;
+	}();
+	// $distancealpha over seamless mapping and the envmap.
+	static_assert( ResolvedForTest( kSeamlessDistanceAlpha, false ).m_bDistanceAlpha &&
+		!ResolvedForTest( kSeamlessDistanceAlpha, false ).m_bSeamlessBase &&
+		!ResolvedForTest( kSeamlessDistanceAlpha, false ).m_bEnvmap, "$distancealpha must win." );
+
+	// No conflict, nothing dropped.
+	static_assert( []
+	{
+		VertexLitGenericFeatures_t f;
+		f.m_bEnvmap = f.m_bEnvmapMask = f.m_bSelfIllum = f.m_bDetail = f.m_bSeparateDetailUVs = true;
+		return ResolveVertexLitGenericFeatures( f, false ) == 0;
+	}(), "Features the shaders do together must stay." );
+	static_assert( []
+	{
+		VertexLitGenericFeatures_t f;
+		f.m_bEnvmap = f.m_bSelfIllum = f.m_bDetail = f.m_bSeamlessBase = f.m_bSeamlessDetail = true;
+		return ResolveVertexLitGenericFeatures( f, false ) == 0;
+	}(), "Seamless mapping with $envmap and $selfillum must stay." );
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Reads the features from params, before the flashlight pass turns
+// the envmap, its mask and self illum off: every pass decides alike.
+// bDetail: $detail the pixel shader draws ($detailblendmode in its range).
+//-----------------------------------------------------------------------------
+[[nodiscard]] static VertexLitGenericFeatures_t GetVertexLitGenericFeatures( IMaterialVar **params,
+	const VertexLitGeneric_DX9_Vars_t &info, bool bDetail )
+{
+	VertexLitGenericFeatures_t f;
+	f.m_bEnvmap = ( info.m_nEnvmap != -1 ) && params[info.m_nEnvmap]->IsTexture();
+	f.m_bEnvmapMask = ( info.m_nEnvmapMask != -1 ) && params[info.m_nEnvmapMask]->IsTexture();
+	f.m_bBaseAlphaEnvmapMask = IS_FLAG_SET( MATERIAL_VAR_BASEALPHAENVMAPMASK );
+	f.m_bSelfIllum = IS_FLAG_SET( MATERIAL_VAR_SELFILLUM );
+	f.m_bSelfIllumEnvmapMaskAlpha = f.m_bEnvmapMask && ( info.m_nSelfIllumEnvMapMask_Alpha != -1 ) &&
+		( params[info.m_nSelfIllumEnvMapMask_Alpha]->GetFloatValue() != 0.0f );
+	f.m_bBlendTintByBaseAlpha = IsBoolSet( info.m_nBlendTintByBaseAlpha, params );
+	f.m_bSeamlessBase = IsBoolSet( info.m_nSeamlessBase, params );
+	f.m_bSeamlessDetail = IsBoolSet( info.m_nSeamlessDetail, params );
+	f.m_bSeparateDetailUVs = IsBoolSet( info.m_nSeparateDetailUVs, params );
+	f.m_bDetail = bDetail;
+	f.m_bDistanceAlpha = IsBoolSet( info.m_nDistanceAlpha, params );
+	f.m_bDistanceAlphaFromDetail = f.m_bDistanceAlpha && IsBoolSet( info.m_nDistanceAlphaFromDetail, params );
+	return f;
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Names the features a material draws without, once per material
+// and set of features (the passes of a material can drop differently).
+//-----------------------------------------------------------------------------
+static void WarnDroppedVertexLitGenericFeatures( IMaterialVar *pAnyVar, unsigned dropped )
+{
+	constexpr const char *kDropMessages[] =
+	{
+		"$seamless_detail ignored without $detail",
+		"$distancealphafromdetail ignored without $detail",
+		"$separatedetailuvs ignored with $seamless_detail",
+		"$envmap, $envmapmask, $basealphaenvmapmask, $selfillum, seamless mapping and "
+			"$blendtintbybasealpha ignored with $distancealpha",
+		"$envmapmask, $selfillum_envmapmask_alpha and $basealphaenvmapmask ignored with "
+			"$seamless_base or $seamless_detail, $blendtintbybasealpha with $seamless_base",
+		"$selfillum ignored with $selfillum_envmapmask_alpha",
+		"$blendtintbybasealpha ignored with $selfillum",
+		"$basealphaenvmapmask ignored with $selfillum, $blendtintbybasealpha or $envmapmask",
+	};
+	static_assert( std::size( kDropMessages ) == VLG_DROP_COUNT, "One message per VLG_DROP_* bit." );
+
+	// dimhotepus: Snapshots of the main and the material system threads ask.
+	static CThreadFastMutex s_WarnedMutex;
+	static CUtlSymbolTable s_WarnedMaterials( 0, 32, true );
+
+	IMaterial *pMaterial = pAnyVar ? pAnyVar->GetOwningMaterial() : nullptr;
+	const char *pszMaterial = pMaterial ? pMaterial->GetName() : "(unknown)";
+
+	char key[MAX_PATH + 16];
+	V_sprintf_safe( key, "%s|%x", pszMaterial, dropped );
+
+	bool bFirstTime;
+	{
+		AUTO_LOCK( s_WarnedMutex );
+		bFirstTime = !s_WarnedMaterials.Find( key ).IsValid();
+		if ( bFirstTime )
+		{
+			s_WarnedMaterials.AddString( key );
+		}
+	}
+
+	if ( bFirstTime )
+	{
+		for ( unsigned i = 0; i < VLG_DROP_COUNT; ++i )
+		{
+			if ( dropped & ( 1u << i ) )
+			{
+				Warning( "Material %s: %s.\n", pszMaterial, kDropMessages[i] );
+			}
+		}
+	}
+}
+
+//-----------------------------------------------------------------------------
 // $detailblendmode out of a pixel shader's range, see the header.
 //-----------------------------------------------------------------------------
 bool IsDetailBlendModeSupported( IMaterialVar *pDetailVar, int nDetailBlendMode,
@@ -517,7 +785,32 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 		}
 	}
 
-	bool bBlendTintByBaseAlpha = IsBoolSet( info.m_nBlendTintByBaseAlpha, params );
+	// dimhotepus: Drop the features this pass's pixel shader can't draw together
+	// (ResolveVertexLitGenericFeatures). Lightwarp without $bumpmap draws its PC
+	// flashlight pass with the non bump shader, other materials one shader in all.
+	const bool bBumpShader = bHasBump || bHasDiffuseWarp;
+	VertexLitGenericFeatures_t features = GetVertexLitGenericFeatures( params, info, bHasDetailTexture );
+	if ( const unsigned nDropped = ResolveVertexLitGenericFeatures( features, bBumpShader );
+		nDropped != 0 && pShader->IsSnapshotting() )
+	{
+		WarnDroppedVertexLitGenericFeatures( params[FLAGS], nDropped );
+	}
+
+	// dimhotepus: $distancealpha makes its shape in the non bump pixel shader, which
+	// has no flashlight combo with it: skip the PC flashlight pass, as UnlitGeneric
+	// does. Its snapshot (never drawn) takes a combo which exists.
+	if ( features.m_bDistanceAlpha && !bBumpShader && bHasFlashlight && !IsX360() )
+	{
+		if ( !pShader->IsSnapshotting() )
+		{
+			pShader->Draw( false );
+			return;
+		}
+		features.m_bDistanceAlpha = false;
+		features.m_bDistanceAlphaFromDetail = false;
+	}
+
+	const bool bBlendTintByBaseAlpha = features.m_bBlendTintByBaseAlpha;
 	float fTintReplaceFactor = GetFloatParam( info.m_nTintReplacesBaseColor, params, 0.0 );
 
 	BlendType_t nBlendType;
@@ -533,7 +826,7 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 	}
 	bool bFullyOpaque = (nBlendType != BT_BLENDADD) && (nBlendType != BT_BLEND) && !bIsAlphaTested && (!bHasFlashlight || IsX360() ); //dest alpha is free for special use
 
-	const bool bHasEnvmap = (!bHasFlashlight || IsX360() ) && info.m_nEnvmap != -1 && params[info.m_nEnvmap]->IsTexture();
+	const bool bHasEnvmap = (!bHasFlashlight || IsX360() ) && features.m_bEnvmap;
 
 	
 	bool bHasVertexColor = bVertexLitGeneric ? false : IS_FLAG_SET( MATERIAL_VAR_VERTEXCOLOR );
@@ -548,23 +841,21 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 	if ( pShader->IsSnapshotting() || (! pContextData ) || ( pContextData->m_bMaterialVarsChanged ) )
 	{
 /*^*/ // 	printf("\t\t[1] snapshotting=%d  pContextData=%16x  pContextData->m_bMaterialVarsChanged=%d \n",(int)pShader->IsSnapshotting(), (intp)pContextData, pContextData ? (int)pContextData->m_bMaterialVarsChanged : -1 );
-		bool bSeamlessBase = IsBoolSet( info.m_nSeamlessBase, params );
-		bool bSeamlessDetail = IsBoolSet( info.m_nSeamlessDetail, params );
-		bool bDistanceAlpha = IsBoolSet( info.m_nDistanceAlpha, params );
-		bool bHasSelfIllum = (!bHasFlashlight || IsX360() ) && IS_FLAG_SET( MATERIAL_VAR_SELFILLUM );
-		bool bHasEnvmapMask = (!bHasFlashlight || IsX360() ) && info.m_nEnvmapMask != -1 && params[info.m_nEnvmapMask]->IsTexture();
+		const bool bSeamlessBase = features.m_bSeamlessBase;
+		const bool bSeamlessDetail = features.m_bSeamlessDetail;
+		const bool bDistanceAlpha = features.m_bDistanceAlpha;
+		bool bHasSelfIllum = (!bHasFlashlight || IsX360() ) && features.m_bSelfIllum;
+		bool bHasEnvmapMask = (!bHasFlashlight || IsX360() ) && features.m_bEnvmapMask;
 		bool bHasSelfIllumFresnel = ( !IsTextureSet( info.m_nDetail, params ) ) && ( bHasSelfIllum ) && ( info.m_nSelfIllumFresnel != -1 ) && ( params[info.m_nSelfIllumFresnel]->GetIntValue() != 0 );
 
 		bool bHasSelfIllumMask = bHasSelfIllum && IsTextureSet( info.m_nSelfIllumMask, params );
-		bool hasSelfIllumInEnvMapMask =
-			( info.m_nSelfIllumEnvMapMask_Alpha != -1 ) &&
-			( params[info.m_nSelfIllumEnvMapMask_Alpha]->GetFloatValue() != 0.0 ) ;
+		const bool hasSelfIllumInEnvMapMask = features.m_bSelfIllumEnvmapMaskAlpha;
 
 		if  ( pShader->IsSnapshotting() )
 		{
 /*^*/ // 		printf("\t\t[2] snapshotting...\n");
 
-			bool hasBaseAlphaEnvmapMask = IS_FLAG_SET( MATERIAL_VAR_BASEALPHAENVMAPMASK );
+			const bool hasBaseAlphaEnvmapMask = features.m_bBaseAlphaEnvmapMask;
 			bool hasNormalMapAlphaEnvmapMask = IS_FLAG_SET( MATERIAL_VAR_NORMALMAPALPHAENVMAPMASK );
 			
 			
@@ -752,7 +1043,7 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 			int pTexCoordDim[3] = { 2, 2, 3 };
 			int nTexCoordCount = 1;
 		
-			if ( IsBoolSet( info.m_nSeparateDetailUVs, params ) )
+			if ( features.m_bSeparateDetailUVs )
 			{
 				++nTexCoordCount;
 			}
@@ -886,7 +1177,7 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 
 				if ( bDistanceAlpha )
 				{
-					bDistanceAlphaFromDetail = IsBoolSet( info.m_nDistanceAlphaFromDetail, params );
+					bDistanceAlphaFromDetail = features.m_bDistanceAlphaFromDetail;
 					bSoftMask = IsBoolSet( info.m_nSoftEdges, params );
 					bGlow = IsBoolSet( info.m_nGlow, params );
 					bOutline = IsBoolSet( info.m_nOutline, params );
@@ -909,7 +1200,7 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 					SET_STATIC_VERTEX_SHADER_COMBO( FLASHLIGHT,  bHasFlashlight );
 					SET_STATIC_VERTEX_SHADER_COMBO( SEAMLESS_BASE, bSeamlessBase );
 					SET_STATIC_VERTEX_SHADER_COMBO( SEAMLESS_DETAIL, bSeamlessDetail );
-					SET_STATIC_VERTEX_SHADER_COMBO( SEPARATE_DETAIL_UVS, IsBoolSet( info.m_nSeparateDetailUVs, params ) );
+					SET_STATIC_VERTEX_SHADER_COMBO( SEPARATE_DETAIL_UVS, features.m_bSeparateDetailUVs );
 					SET_STATIC_VERTEX_SHADER_COMBO( USE_STATIC_CONTROL_FLOW, bUseStaticControlFlow );
 					SET_STATIC_VERTEX_SHADER_COMBO( DONT_GAMMA_CONVERT_VERTEX_COLOR, (! bSRGBWrite ) && bHasVertexColor );
 #ifdef STDSHADER_DX11
@@ -991,7 +1282,7 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 					SET_STATIC_VERTEX_SHADER_COMBO( FLASHLIGHT,  bHasFlashlight );
 					SET_STATIC_VERTEX_SHADER_COMBO( SEAMLESS_BASE, bSeamlessBase );
 					SET_STATIC_VERTEX_SHADER_COMBO( SEAMLESS_DETAIL, bSeamlessDetail );
-					SET_STATIC_VERTEX_SHADER_COMBO( SEPARATE_DETAIL_UVS, IsBoolSet( info.m_nSeparateDetailUVs, params ) );
+					SET_STATIC_VERTEX_SHADER_COMBO( SEPARATE_DETAIL_UVS, features.m_bSeparateDetailUVs );
 					SET_STATIC_VERTEX_SHADER_COMBO( DECAL, bIsDecal );
 					SET_STATIC_VERTEX_SHADER_COMBO( DONT_GAMMA_CONVERT_VERTEX_COLOR, bSRGBWrite ? 0 : 1 );
 					SET_STATIC_VERTEX_SHADER( vertexlit_and_unlit_generic_vs30 );
@@ -1497,9 +1788,11 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 
 //					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( FLASHLIGHTSHADOWS, bFlashlightShadows );
+					// dimhotepus: SKIP: ($DISTANCEALPHA) && ($LIGHTING_PREVIEW): Hammer
+					// draws $distancealpha without the preview outputs.
 					SET_DYNAMIC_PIXEL_SHADER_COMBO(
 						LIGHTING_PREVIEW,
-						pShaderAPI->GetIntRenderingParameter(INT_RENDERPARM_ENABLE_FIXED_LIGHTING) );
+						features.m_bDistanceAlpha ? 0 : pShaderAPI->GetIntRenderingParameter(INT_RENDERPARM_ENABLE_FIXED_LIGHTING) );
 #ifdef STDSHADER_DX11
 					SET_DYNAMIC_PIXEL_SHADER_CMD( DynamicCmdsOut, vertexlit_and_unlit_generic_ps50 );
 #else
@@ -1512,7 +1805,7 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO(
 						LIGHTING_PREVIEW,
-						pShaderAPI->GetIntRenderingParameter(INT_RENDERPARM_ENABLE_FIXED_LIGHTING) );
+						features.m_bDistanceAlpha ? 0 : pShaderAPI->GetIntRenderingParameter(INT_RENDERPARM_ENABLE_FIXED_LIGHTING) );
 					SET_DYNAMIC_PIXEL_SHADER_CMD( DynamicCmdsOut, vertexlit_and_unlit_generic_ps20 );
 				}
 			}
@@ -1536,7 +1829,7 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 //				SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO( FLASHLIGHTSHADOWS, bFlashlightShadows );
 				SET_DYNAMIC_PIXEL_SHADER_COMBO(	LIGHTING_PREVIEW,
-					pShaderAPI->GetIntRenderingParameter(INT_RENDERPARM_ENABLE_FIXED_LIGHTING) );
+					features.m_bDistanceAlpha ? 0 : pShaderAPI->GetIntRenderingParameter(INT_RENDERPARM_ENABLE_FIXED_LIGHTING) );
 				SET_DYNAMIC_PIXEL_SHADER_CMD( DynamicCmdsOut, vertexlit_and_unlit_generic_ps30 );
 
 				bool bUnusedTexCoords[3] = { false, false, !pShaderAPI->IsHWMorphingEnabled() || !bIsDecal };
