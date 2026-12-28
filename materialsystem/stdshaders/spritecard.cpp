@@ -7,6 +7,7 @@
 //===========================================================================//
 
 #include <atomic>
+#include <cfloat>
 #include "BaseVSShader.h"
 #include "convar.h"
 #include "blended_pass_fog_helper.h"
@@ -41,37 +42,49 @@
 DEFINE_FALLBACK_SHADER( Spritecard, Spritecard_DX8 )
 #endif
 
+// dimhotepus: mat_spritecard_guards for the render thread (the far fade constants), as
+// mat_spritecard_fog below.
+static std::atomic_bool s_bSpriteCardGuards{ true };
+
+static void OnSpriteCardGuardsChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bSpriteCardGuards.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_spritecard_guards( "mat_spritecard_guards", "1", FCVAR_NONE,
+	"SpriteCard: 1 treats a negative $farfadeinterval as 0 (a hard cut at $maxdistance; it hid "
+	"near particles and showed far ones) and sends no infinite far fade factor; materials "
+	"loaded after mat_reduceparticles went back to 0 get soft particles again (also "
+	"ParticleSphere). 0 as before (Valve).",
+	OnSpriteCardGuardsChanged );
+
 int GetDefaultDepthFeatheringValue( void ) //Allow the command-line to go against the default soft-particle value
 {
-	static int iRetVal = -1;
-
-	if( iRetVal == -1 )
+	// dimhotepus: The command line part once, in a magic static (no race on its first use);
+	// mat_reduceparticles on every call. It was written into the cached value, so once it was 1,
+	// every material loaded later had no soft particles, also after mat_reduceparticles 0.
+	static const int iCommandLineValue = []
 	{
 #		if( DEFAULT_PARTICLE_FEATHERING_ENABLED == 1 )
-		{
-			if( CommandLine()->HasParm( "-softparticlesdefaultoff" ) )
-				iRetVal = 0;
-			else
-				iRetVal = 1;
-		}
+		return CommandLine()->HasParm( "-softparticlesdefaultoff" ) ? 0 : 1;
 #		else
-		{
-			if( CommandLine()->HasParm( "-softparticlesdefaulton" ) )
-				iRetVal = 1;
-			else
-				iRetVal = 0;
-		}
+		return CommandLine()->HasParm( "-softparticlesdefaulton" ) ? 1 : 0;
 #		endif
-	}
+	}();
+	// mat_spritecard_guards 0: once reduced, always 0, as before. Material init runs on the main
+	// thread, as the original static did.
+	static bool s_bReducedOnce = false;
 
 	// On low end parts on the Mac, we reduce particles and shut off depth blending here
 	static ConVarRef mat_reduceparticles( "mat_reduceparticles" );
-	if ( mat_reduceparticles.GetBool() )
+	if ( !mat_reduceparticles.GetBool() )
 	{
-		iRetVal = 0;
+		return ( s_bReducedOnce && !s_bSpriteCardGuards.load( std::memory_order_relaxed ) ) ? 0 : iCommandLineValue;
 	}
 
-	return iRetVal;
+	s_bReducedOnce = true;
+	return 0;
 }
 
 // dimhotepus: mat_spritecard_fog for the render thread: the console sets the convar on the main
@@ -542,8 +555,17 @@ SHADER_DRAW
 		}
 
 		// set fade constants in vsconsts 8 and 9
-		float flMaxDistance = params[MAXDISTANCE]->GetFloatValue();
-		float flStartFade = max( 1.f, flMaxDistance - params[FARFADEINTERVAL]->GetFloatValue() );
+		const bool bGuards = s_bSpriteCardGuards.load( std::memory_order_relaxed );
+		const float flMaxDistance = params[MAXDISTANCE]->GetFloatValue();
+		// dimhotepus: A negative interval put the fade start beyond $maxdistance with a negative
+		// factor: near particles hidden, far ones shown. As 0: a hard cut at $maxdistance.
+		const float flFarFadeInterval = params[FARFADEINTERVAL]->GetFloatValue();
+		const float flStartFade = max( 1.f, flMaxDistance - ( bGuards ? max( 0.f, flFarFadeInterval ) : flFarFadeInterval ) );
+		const float flFarFadeRange = flMaxDistance - flStartFade;
+		// dimhotepus: No range (interval 0, or $maxdistance 1) divided by 0: an infinite factor,
+		// NaN at the start distance (0 * inf). FLT_MAX cuts as hard, without the NaN. A negative
+		// range ($maxdistance below 1) keeps its factor, which never hides them, as before.
+		const float flFarFadeFactor = ( flFarFadeRange != 0.0f || !bGuards ) ? static_cast<float>( 1.0 / flFarFadeRange ) : FLT_MAX;
 
 		const bool bFog = !bDX8 && s_bSpriteCardFog.load( std::memory_order_relaxed );
 		// dimhotepus: VC0[7], read by the new vertex shaders: 1 fades alpha alone, where alpha is
@@ -559,7 +581,7 @@ SHADER_DRAW
 		// colour where the particle is transparent.
 		float VC0[8]={ params[MINSIZE]->GetFloatValue(), params[MAXSIZE]->GetFloatValue(),
 			params[STARTFADESIZE]->GetFloatValue(), params[ENDFADESIZE]->GetFloatValue(),
-			flStartFade, (float)(1.0/(flMaxDistance-flStartFade)),
+			flStartFade, flFarFadeFactor,
 			( bFog && !bPremultiplied ) ? 1.0f : 0.0f,
 			// dimhotepus: VC0[7] for ropes: their colour from gamma to linear (splinecard_vsxx.fxc).
 			( nSplineType ? s_bSplineCardGamma.load( std::memory_order_relaxed ) : bFadeFix ) ? 1.0f : 0.0f };
