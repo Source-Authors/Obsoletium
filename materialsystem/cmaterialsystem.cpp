@@ -3164,9 +3164,14 @@ void CMaterialSystem::BeginFrame( float frameTime )
 
 	// check debug vars. we will use these to setup g_nDebugVarsSignature so that materials will
 	// rebuild their draw lists when debug modes changed.
+	// dimhotepus: And mat_fastspecular as the shaders read it (g_config, updated
+	// apart from this): VertexLitGeneric keeps its envmap tint, which it zeroes,
+	// in the semi static commands, so the change showed only after a reload.
+	// mat_fastnobump as 0 / 1 (all the config keeps), 2 and up hit that bit.
 	g_nDebugVarsSignature = ( 
 		(mat_specular.GetInt() != 0 ) + ( mat_normalmaps.GetInt() << 1 ) +
-		( mat_fullbright.GetInt() << 2 ) + (mat_fastnobump.GetInt() << 4 ) ) << 24;
+		( mat_fullbright.GetInt() << 2 ) + ( ( mat_fastnobump.GetInt() != 0 ) << 4 ) +
+		( ( g_config.bShowSpecular ? 1 : 0 ) << 5 ) ) << 24;
 	
 	
 	Assert( m_bGeneratedConfig );

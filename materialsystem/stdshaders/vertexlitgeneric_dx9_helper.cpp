@@ -1589,6 +1589,18 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 				{
 					pContextData->m_SemiStaticCmdsOut.BindStandardTexture( SHADER_SAMPLER2, TEXTURE_GREY );
 				}
+
+				// dimhotepus: Self illum of $selfillummask and $selfillum_envmapmask_alpha
+				// glowed in the lighting only view: a black mask, an envmap mask with alpha
+				// 0 (mat_fullbright 2 already zeroes the envmap tint, so its rgb is unused).
+				if ( bHasSelfIllumMask )
+				{
+					pContextData->m_SemiStaticCmdsOut.BindStandardTexture( SHADER_SAMPLER11, TEXTURE_BLACK );
+				}
+				if ( hasSelfIllumInEnvMapMask && bHasEnvmapMask )
+				{
+					pContextData->m_SemiStaticCmdsOut.BindStandardTexture( SHADER_SAMPLER4, TEXTURE_GREY_ALPHA_ZERO );
+				}
 			}
 			
 			if ( bHasBump || bHasDiffuseWarp )

@@ -87,6 +87,15 @@ void InitParamsSkin_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar**
 		SET_FLAGS( MATERIAL_VAR_NO_DEBUG_OVERRIDE );
 	}
 
+	// dimhotepus: mat_specular 0 drops the envmap, as InitParamsVertexLitGeneric_DX9
+	// does. Only $basemapalphaphongmask 1 materials come here, the others take that
+	// rule there.
+	if ( !g_pConfig->UseSpecular() && ( info.m_nEnvmap != -1 ) && params[info.m_nEnvmap]->IsDefined() &&
+		params[info.m_nBaseTexture]->IsDefined() )
+	{
+		params[info.m_nEnvmap]->SetUndefined();
+	}
+
 	// Lots of reasons to want tangent space, since we bind a flat normal map in many cases where we don't have a bump map
 	bool bBump = (info.m_nBumpmap != -1) && g_pConfig->UseBumpmapping() && params[info.m_nBumpmap]->IsDefined();
 	bool bEnvMap = (info.m_nEnvmap != -1) && params[info.m_nEnvmap]->IsDefined();
@@ -867,7 +876,8 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 					vEnvMapFresnel_SelfIllumMask[0] = params[info.m_nEnvmapFresnel]->GetFloatValue();
 
 				// Handle mat_fullbright 2 (diffuse lighting only with 50% gamma space basetexture)
-				if( bLightingOnly )
+				// dimhotepus: and mat_fastspecular 0, as VertexLitGeneric's envmap tint.
+				if( bLightingOnly || !g_pConfig->bShowSpecular )
 				{
 					vEnvMapTint_MaskControl[0] = vEnvMapTint_MaskControl[1] = vEnvMapTint_MaskControl[2] = 0.0f;
 				}
@@ -969,6 +979,12 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 			if ( hasDetailTexture )
 			{
 				pShaderAPI->BindStandardTexture( SHADER_SAMPLER13, TEXTURE_GREY );
+			}
+
+			// dimhotepus: $selfillummask glowed in the lighting only view.
+			if ( bHasSelfIllumMask )
+			{
+				pShaderAPI->BindStandardTexture( SHADER_SAMPLER14, TEXTURE_BLACK );
 			}
 
 			// turn off specularity
