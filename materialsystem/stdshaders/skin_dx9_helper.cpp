@@ -566,8 +566,19 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 		}
 		else if ( bHasBumpWrinkle )
 		{
-			pShader->BindTexture( SHADER_SAMPLER9, info.m_nBaseTexture, info.m_nBaseTextureFrame );
-			pShader->BindTexture( SHADER_SAMPLER10, info.m_nBaseTexture, info.m_nBaseTextureFrame );
+			// dimhotepus: s0 stands in for the color wrinkles, so flexing keeps it.
+			// Without $basetexture that is the white s0 gets: binding the unset
+			// $basetexture gave the error texture.
+			if ( bHasBaseTexture )
+			{
+				pShader->BindTexture( SHADER_SAMPLER9, info.m_nBaseTexture, info.m_nBaseTextureFrame );
+				pShader->BindTexture( SHADER_SAMPLER10, info.m_nBaseTexture, info.m_nBaseTextureFrame );
+			}
+			else
+			{
+				pShaderAPI->BindStandardTexture( SHADER_SAMPLER9, TEXTURE_WHITE );
+				pShaderAPI->BindStandardTexture( SHADER_SAMPLER10, TEXTURE_WHITE );
+			}
 		}
 
 		if( bHasDiffuseWarp && bHasPhong )
@@ -610,16 +621,26 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 			}
 			else if ( bHasBaseTextureWrinkle )
 			{
-				pShader->BindTexture( SHADER_SAMPLER11, info.m_nBumpmap, info.m_nBumpFrame );
-				pShader->BindTexture( SHADER_SAMPLER12, info.m_nBumpmap, info.m_nBumpFrame );
+				// dimhotepus: s3 stands in for the normal wrinkles, so flexing keeps it.
+				// Without $bumpmap that is the flat normal s3 gets: binding the unset
+				// $bumpmap gave the error texture.
+				if ( bHasBump )
+				{
+					pShader->BindTexture( SHADER_SAMPLER11, info.m_nBumpmap, info.m_nBumpFrame );
+					pShader->BindTexture( SHADER_SAMPLER12, info.m_nBumpmap, info.m_nBumpFrame );
+				}
+				else
+				{
+					pShaderAPI->BindStandardTexture( SHADER_SAMPLER11, TEXTURE_NORMALMAP_FLAT );
+					pShaderAPI->BindStandardTexture( SHADER_SAMPLER12, TEXTURE_NORMALMAP_FLAT );
+				}
 			}
 		}
 		else
 		{
-			if( bHasBump )
-			{
-				pShaderAPI->BindStandardTexture( SHADER_SAMPLER3, TEXTURE_NORMALMAP_FLAT );
-			}
+			// dimhotepus: Flat without $bumpmap too: s3 kept the previous draw's
+			// texture, which the pixel shader reads unless it takes FASTPATH_NOBUMP.
+			pShaderAPI->BindStandardTexture( SHADER_SAMPLER3, TEXTURE_NORMALMAP_FLAT );
 			if ( bHasBaseTextureWrinkle || bHasBumpWrinkle )
 			{
 				pShaderAPI->BindStandardTexture( SHADER_SAMPLER11, TEXTURE_NORMALMAP_FLAT );
