@@ -693,9 +693,15 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 				( resolvedFeatures.m_nDetailBlendMode == kDetailBlendModeMod2x ||
 				  resolvedFeatures.m_nDetailBlendMode == kDetailBlendModeAdditive );
 
+			// dimhotepus: $nodiffusebumplighting keeps the bump map for the envmap
+			// only, the base pass lights flat (non-bumped lightmap). The flashlight is
+			// diffuse light too: it lit the bumps on surfaces that look flat otherwise.
+			const bool bFlashlightBump = hasBump &&
+				( params[info.m_nNoDiffuseBumpLighting]->GetIntValue() == 0 );
+
 			// !!speed!! do this in the caller so we don't build struct every time
 			CBaseVSShader::DrawFlashlight_dx90_Vars_t vars;
-			vars.m_bBump = hasBump;
+			vars.m_bBump = bFlashlightBump;
 			vars.m_nBumpmapVar = info.m_nBumpmap;
 			vars.m_nBumpmapFrame = info.m_nBumpFrame;
 			vars.m_nBumpTransform = bumpTransforms.m_nBumpTransformVar;
