@@ -314,7 +314,25 @@ BEGIN_VS_SHADER( Water_DX90,
 			// Refraction tint
 			if( bRefraction )
 			{
-				SetPixelShaderConstantGammaToLinear( 1, REFRACTTINT );
+				// dimhotepus: w 1: the $blurrefract path multiplies the refraction, with its
+				// alpha (the water depth), by the tint. A "[r g b]" $refracttint has w 0,
+				// so that water lost its fog and, by the depth fade, its reflection.
+				float refractTint[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+				IMaterialVar *pRefractTint = params[REFRACTTINT];
+				if ( pRefractTint->GetType() == MATERIAL_VAR_TYPE_VECTOR )
+				{
+					pRefractTint->GetVecValue( refractTint, 3 );
+				}
+				else
+				{
+					refractTint[0] = refractTint[1] = refractTint[2] = pRefractTint->GetFloatValue();
+				}
+				for ( int i = 0; i < 3; ++i )
+				{
+					// As SetPixelShaderConstantGammaToLinear: over 1 is kept as overbright.
+					refractTint[i] = refractTint[i] > 1.0f ? refractTint[i] : GammaToLinear( refractTint[i] );
+				}
+				pShaderAPI->SetPixelShaderConstant( 1, refractTint, 1 );
 			}
 			// Reflection tint
 			if( bReflection )
@@ -371,14 +389,12 @@ BEGIN_VS_SHADER( Water_DX90,
 			{ 
 				params[FOGSTART]->GetFloatValue(), 
 				params[FOGEND]->GetFloatValue() - params[FOGSTART]->GetFloatValue(), 
+				// dimhotepus: Water overbright 1. Only the $blurrefract path reads it, and it
+				// multiplied the reflection by 4 for integer HDR on top of the 4 the
+				// reflect tint has (above): 16x.
 				1.0f, 
 				0.0f 
 			};
-			if (g_pHardwareConfig->GetHDRType() == HDR_TYPE_INTEGER )
-			{
-				// water overbright factor
-				c7[2] = 4.0;
-			}
 			pShaderAPI->SetPixelShaderConstant( 7, c7, 1 );
 
 			pShaderAPI->SetPixelShaderFogParams( 8 );
