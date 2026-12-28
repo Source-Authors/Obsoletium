@@ -1194,7 +1194,9 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 			}
 			else
 			{
-				if ( bHasBump )
+				// dimhotepus: Also $lightwarptexture without $bumpmap: it draws with the bump
+				// shader, which reads s3, and s3 kept the previous draw's texture.
+				if ( bHasBump || bHasDiffuseWarp )
 				{
 					pContextData->m_SemiStaticCmdsOut.BindStandardTexture( SHADER_SAMPLER3, TEXTURE_NORMALMAP_FLAT );
 				}
