@@ -87,7 +87,7 @@ static void OnSpriteCardFogChanged( IConVar *pVar, [[maybe_unused]] const char *
 
 static ConVar mat_spritecard_fog( "mat_spritecard_fog", "1", FCVAR_NONE,
 	"SpriteCard particles: 1 fogs them as the world (alpha blended ones to the fog colour, "
-	"additive ones to black; not with $nofog), 0 leaves them unfogged as before (Valve). Materials "
+	"additive ones to black; not with $nofog), 0 leaves them unfogged as before. Materials "
 	"loaded while it is 0 fog after they reload. Needs the new shaders.",
 	OnSpriteCardFogChanged );
 
@@ -112,9 +112,23 @@ static void OnSpriteCardFadeChanged( IConVar *pVar, [[maybe_unused]] const char 
 static ConVar mat_spritecard_fade( "mat_spritecard_fade", "1", FCVAR_NONE,
 	"SpriteCard particles: 1 fades them out by alpha alone where alpha is their opacity, when "
 	"they get too big on screen ($startfadesize / $endfadesize), far away ($maxdistance) or "
-	"close with z aligned orientation; 0 fades colour and alpha as before (Valve, alpha blended "
+	"close with z aligned orientation; 0 fades colour and alpha as before (alpha blended "
 	"particles went dark, additive ones faded quadratically). Needs the new shaders.",
 	OnSpriteCardFadeChanged );
+
+// dimhotepus: mat_splinecard_gamma for the render thread, as mat_spritecard_fog.
+static std::atomic_bool s_bSplineCardGamma{ true };
+
+static void OnSplineCardGammaChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bSplineCardGamma.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_splinecard_gamma( "mat_splinecard_gamma", "1", FCVAR_NONE,
+	"SpriteCard ropes ($splinetype): 1 takes their colour from gamma to linear as SpriteCard "
+	"particles take theirs, 0 uses it as linear, as before (too bright). Needs the new shaders.",
+	OnSplineCardGammaChanged );
 
 static ConVar mat_spritecard_maxlum2( "mat_spritecard_maxlum2", "1", FCVAR_NONE,
 	"SpriteCard $dualsequence: 1 blends the second sequence's frames by max luminance when "
@@ -546,7 +560,9 @@ SHADER_DRAW
 		float VC0[8]={ params[MINSIZE]->GetFloatValue(), params[MAXSIZE]->GetFloatValue(),
 			params[STARTFADESIZE]->GetFloatValue(), params[ENDFADESIZE]->GetFloatValue(),
 			flStartFade, (float)(1.0/(flMaxDistance-flStartFade)),
-			( bFog && !bPremultiplied ) ? 1.0f : 0.0f, bFadeFix ? 1.0f : 0.0f };
+			( bFog && !bPremultiplied ) ? 1.0f : 0.0f,
+			// dimhotepus: VC0[7] for ropes: their colour from gamma to linear (splinecard_vsxx.fxc).
+			( nSplineType ? s_bSplineCardGamma.load( std::memory_order_relaxed ) : bFadeFix ) ? 1.0f : 0.0f };
 
 		pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_8, VC0, ssize(VC0)/4 );
 
