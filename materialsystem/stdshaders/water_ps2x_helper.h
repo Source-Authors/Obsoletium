@@ -144,7 +144,8 @@ void DrawWater( in DrawWater_params_t i,
 	vRefractColor *= (1.0/sumweights);
 	vReflectColor *= i.fReflectOverbright;
 	vReflectColor *= i.vReflectTint;
-	vRefractColor *= i.vRefractTint;
+	// dimhotepus: rgb only: the alpha is the water depth, read for fog below.
+	vRefractColor.rgb *= i.vRefractTint.rgb;
 #	if ABOVEWATER
 		// Don't mess with this in the underwater case since we don't really have
 		// depth values there.
@@ -154,6 +155,8 @@ void DrawWater( in DrawWater_params_t i,
 #else
 	vReflectColor *= i.vReflectTint;
 	float4 vRefractColor = tex2D( RefractSampler, vRefractTexCoord );
+	// dimhotepus: $refracttint, as the BLURRY_REFRACT path: it was ignored here.
+	vRefractColor.rgb *= i.vRefractTint.rgb;
 	// get the depth value from the refracted sample to be used for fog.
 #	if ABOVEWATER
 	// Don't mess with this in the underwater case since we don't really have
