@@ -2045,7 +2045,9 @@ void CBaseVSShader::DrawFlashlight_dx90( IMaterialVar** params, IShaderDynamicAP
 		{
 			if ( !bLightingOnly )
 			{
-				BindTexture( SHADER_SAMPLER8, vars.m_nDetailVar );
+				// dimhotepus: The frame the base pass draws, else an animated $detail
+				// showed frame 0 under the flashlight.
+				BindTexture( SHADER_SAMPLER8, vars.m_nDetailVar, vars.m_nDetailFrame );
 			}
 			else
 			{

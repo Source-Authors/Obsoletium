@@ -717,6 +717,7 @@ void DrawLightmappedGeneric_DX9_Internal(CBaseVSShader *pShader, IMaterialVar** 
 			vars.m_nAlphaTestReference = info.m_nAlphaTestReference;
 			vars.m_bSSBump = hasSSBump;
 			vars.m_nDetailVar = bFlashlightDetail ? info.m_nDetail : -1;
+			vars.m_nDetailFrame = info.m_nDetailFrame;
 			vars.m_nDetailScale = info.m_nDetailScale;
 			vars.m_nDetailTextureCombineMode = info.m_nDetailTextureCombineMode;
 			vars.m_nDetailBlendMode = bFlashlightDetail ? resolvedFeatures.m_nDetailBlendMode : -1;

@@ -318,6 +318,9 @@ public:
 		// dimhotepus: The transform $bumpmap2 is drawn with, not always $bumptransform2.
 		int m_nBump2Transform;
 		int m_nDetailVar;
+		// dimhotepus: $detailframe, the frame the base pass draws $detail with
+		// (AnimatedTexture). -1 (default) draws frame 0.
+		int m_nDetailFrame;
 		int m_nDetailScale;
 		int m_nDetailTextureCombineMode;
 		// dimhotepus: The $detailblendmode to draw, 0 or 1. -1 (default) reads
