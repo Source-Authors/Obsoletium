@@ -291,6 +291,12 @@ float4 main( PS_INPUT i ) : COLOR
 
 	float3 diffuseComponent = albedo * diffuseLighting;
 
+	// dimhotepus: Detail modes 5 / 6 add the detail after lighting, as self-illum,
+	// like the non bump shader. This one never did: the detail did nothing in those
+	// modes. Not in the PC flashlight pass, which draws the whole model additively.
+#if DETAILTEXTURE && ( !FLASHLIGHT || defined( _X360 ) )
+	diffuseComponent = TextureCombinePostLighting( diffuseComponent, detailColor, DETAIL_BLEND_MODE, g_DetailBlendFactor );
+#endif
 
 #if !FLASHLIGHT || defined ( _X360 )
 	if ( bSelfIllum )

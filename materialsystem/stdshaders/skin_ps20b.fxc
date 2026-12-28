@@ -336,7 +336,10 @@ float4 main( PS_INPUT i ) : COLOR
 		diffuseComponent = max( 0.0f, diffuseComponent );
 	}
 
-#if DETAILTEXTURE
+	// dimhotepus: Detail modes 5 / 6 add the detail after lighting, as self-illum.
+	// Not in the flashlight pass (its own additive pass on every platform here): it
+	// draws the whole model, so the detail was added again wherever it lit it.
+#if DETAILTEXTURE && !FLASHLIGHT
 	diffuseComponent = TextureCombinePostLighting( diffuseComponent, detailColor, 
 		DETAIL_BLEND_MODE, g_SelfIllumTint_and_DetailBlendFactor.w );
 #endif

@@ -413,7 +413,10 @@ float4 main( PS_INPUT i ) : COLOR
 
 	float3 diffuseComponent = albedo * diffuseLighting;
 
-#if DETAILTEXTURE
+	// dimhotepus: Detail modes 5 / 6 add the detail after lighting, as self-illum.
+	// Not in the PC flashlight pass: it draws the whole model additively, so the
+	// detail was added again wherever the flashlight touched the model.
+#if DETAILTEXTURE && ( !FLASHLIGHT || defined( _X360 ) )
 	diffuseComponent = 
 		TextureCombinePostLighting( diffuseComponent, detailColor, DETAIL_BLEND_MODE, g_DetailBlendFactor );
 #endif
