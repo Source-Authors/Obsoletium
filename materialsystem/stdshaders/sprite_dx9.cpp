@@ -52,8 +52,24 @@ static void OnSpriteFrameBlendChanged( IConVar *pVar, [[maybe_unused]] const cha
 static ConVar mat_sprite_frameblend( "mat_sprite_frameblend", "1", FCVAR_NONE,
 	"Sprites in kRenderTransAddFrameBlend (vortigaunt blast, plasma flames): 1 blends each "
 	"frame into the next (the client passes the fraction of the frame) with linear weights "
-	"for $nosrgb 0, 0 steps whole frames as before.",
+	"for $nosrgb 0, 0 steps whole frames as before (Valve).",
 	OnSpriteFrameBlendChanged );
+
+// dimhotepus: mat_sprite_alphaadd_twosided for the thread that takes snapshots, as
+// mat_sprite_frameblend.
+static std::atomic_bool s_bSpriteAlphaAddTwoSided{ true };
+
+static void OnSpriteAlphaAddTwoSidedChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bSpriteAlphaAddTwoSided.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_sprite_alphaadd_twosided( "mat_sprite_alphaadd_twosided", "1", FCVAR_NONE,
+	"Sprites in kRenderTransAlphaAdd: 1 draws the additive second pass two sided as the first, "
+	"0 culls it as before (Valve, oriented sprites seen from behind lost it). Applies as materials "
+	"load (mat_reloadallmaterials).",
+	OnSpriteAlphaAddTwoSidedChanged );
 
 DEFINE_FALLBACK_SHADER( Sprite, Sprite_DX9 )
 
@@ -374,6 +390,13 @@ BEGIN_VS_SHADER( Sprite_DX9,
 			SHADOW_STATE
 			{
 				SetInitialShadowState();
+				// dimhotepus: SetInitialShadowState turned culling back on (unless $nocull),
+				// which SHADER_DRAW turns off for every pass: this pass alone went missing when
+				// the quad faced away (oriented sprites seen from behind).
+				if ( s_bSpriteAlphaAddTwoSided.load( std::memory_order_relaxed ) )
+				{
+					pShaderShadow->EnableCulling( false );
+				}
 				pShaderShadow->EnableDepthWrites( false );
 				pShaderShadow->EnableBlending( true );
 				pShaderShadow->BlendFunc( SHADER_BLEND_ONE_MINUS_SRC_ALPHA, SHADER_BLEND_ONE );
