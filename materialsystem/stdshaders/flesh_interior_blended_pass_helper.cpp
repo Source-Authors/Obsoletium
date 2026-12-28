@@ -122,6 +122,7 @@
 #include "mathlib/vmatrix.h"
 #include "convar.h"
 #include "flesh_interior_blended_pass_helper.h"
+#include "blended_pass_fog_helper.h"
 
 // Auto generated inc files
 #ifdef STDSHADER_DX11
@@ -251,6 +252,10 @@ void DrawFleshInteriorBlendedPass( CBaseVSShader *pShader, IMaterialVar** params
 		pShader->EnableAlphaBlending( SHADER_BLEND_SRC_ALPHA, SHADER_BLEND_ONE_MINUS_SRC_ALPHA );
 		pShaderShadow->EnableAlphaTest( true );
 		pShaderShadow->AlphaFunc( SHADER_ALPHAFUNC_GREATER, 0.0f );
+
+		// dimhotepus: The layer drew without fog over the fogged base pass. Blended, so it
+		// fogs to the fog color (blended_pass_fog_helper.h).
+		pShader->FogToFogColor();
 	}
 	DYNAMIC_STATE
 	{
@@ -401,6 +406,8 @@ void DrawFleshInteriorBlendedPass( CBaseVSShader *pShader, IMaterialVar** params
 		float vPsConst5[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		vPsConst5[0] = IS_PARAM_DEFINED( info.m_nflGlossBrightness ) ? params[info.m_nflGlossBrightness]->GetFloatValue() : kDefaultGlossBrightness;
 		pShaderAPI->SetPixelShaderConstant( 5, vPsConst5, 1 );
+
+		SetBlendedPassFogConstants( pShaderAPI, params );
 	}
 	pShader->Draw();
 }

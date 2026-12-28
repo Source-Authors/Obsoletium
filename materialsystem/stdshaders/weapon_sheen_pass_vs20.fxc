@@ -47,6 +47,9 @@ struct VS_INPUT
 struct VS_OUTPUT
 {
     float4 vProjPosition		: POSITION;		// Projection-space position
+#if !defined( _X360 )
+	float  fog					: FOG;
+#endif
 	float3 vWorldNormal			: TEXCOORD0;	// World-space normal
 	float3 vProjPosForRefract	: TEXCOORD1;
 	float3 vWorldViewVector		: TEXCOORD2;
@@ -54,7 +57,8 @@ struct VS_OUTPUT
 	float3x3 mTangentSpaceTranspose : TEXCOORD3;
 	//	     second row				: TEXCOORD4;
 	//	     third row				: TEXCOORD5;
-	float2 vTexCoord0				: TEXCOORD6;
+	// dimhotepus: zw: world z and projection z for the pixel shader's fog.
+	float4 vTexCoord0				: TEXCOORD6;
 
 	float4 vModelSpacePos				: TEXCOORD7;
 };
@@ -106,6 +110,13 @@ VS_OUTPUT main( const VS_INPUT i )
 	float4 vProjPosition = mul( float4( vWorldPosition, 1.0f ), cViewProj );
 	o.vProjPosition = vProjPosition;
 
+	// dimhotepus: Fog as the base pass (vertexlit_and_unlit_generic_vs20.fxc). Only hardware
+	// fog (DX9 with r_pixelfog 0, range fog) uses it: height fog is always per pixel.
+	const float flProjPosZ = dot( float4( vWorldPosition, 1.0f ), cViewProjZ );
+#if !defined( _X360 )
+	o.fog = CalcFog( vWorldPosition, float3( vProjPosition.xy, flProjPosZ ), FOGTYPE_RANGE );
+#endif
+
 	// Map projected position to the refraction texture
 	float2 vRefractPos;
 	vRefractPos.x = vProjPosition.x;
@@ -125,6 +136,7 @@ VS_OUTPUT main( const VS_INPUT i )
 	// Texture coordinates
 	o.vTexCoord0.x = dot( i.vTexCoord0.xy, cBaseTexCoordTransform[0] );
 	o.vTexCoord0.y = dot( i.vTexCoord0.xy, cBaseTexCoordTransform[1] );
+	o.vTexCoord0.zw = float2( vWorldPosition.z, flProjPosZ );
 
 	// model space 
 	o.vModelSpacePos = float4( i.vPos.xyz, 0) ;

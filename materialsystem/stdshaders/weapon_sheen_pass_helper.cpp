@@ -7,6 +7,7 @@
 #include "BaseVSShader.h"
 #include "mathlib/vmatrix.h"
 #include "weapon_sheen_pass_helper.h"
+#include "blended_pass_fog_helper.h"
 #include "convar.h"
 
 // Auto generated inc files
@@ -203,6 +204,10 @@ void DrawWeaponSheenPass( CBaseVSShader *pShader, IMaterialVar** params, IShader
 
 		// !!! We need to turn this back on because EnableAlphaBlending() above disables it!
 		pShaderShadow->EnableDepthWrites( true );
+
+		// dimhotepus: The sheen drew without fog over the fogged base pass. Blended, so it
+		// fogs to the fog color (blended_pass_fog_helper.h).
+		pShader->FogToFogColor();
 	}
 	DYNAMIC_STATE
 	{
@@ -312,6 +317,8 @@ void DrawWeaponSheenPass( CBaseVSShader *pShader, IMaterialVar** params, IShader
 		VMatrix mViewProj = mView * mProj;
 		mViewProj = mViewProj.Transpose3x3();
 		pShaderAPI->SetPixelShaderConstant( 0, mViewProj.m[0], 2 );
+
+		SetBlendedPassFogConstants( pShaderAPI, params );
 	}
 	pShader->Draw();
 }

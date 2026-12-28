@@ -3,6 +3,7 @@
 // STATIC: "CONVERT_TO_SRGB" "0..1"	[ps20b] [ps50][= g_pHardwareConfig->NeedsShaderSRGBConversion()] [PC]
 // STATIC: "CONVERT_TO_SRGB" "0..0"	[= 0] [XBOX]
 #include "common_vertexlitgeneric_dx9.h"
+#include "blended_pass_fog_fxc.h"
 
 // Texture Samplers ===============================================================================
 sampler g_tBaseSampler		: register( s0 );
@@ -23,7 +24,7 @@ const float g_flGlossBrightness : register( c5 );
 // Interpolated values ============================================================================
 struct PS_INPUT
 {
-	float2 vTexCoord0 : TEXCOORD0;
+	float4 vTexCoord0 : TEXCOORD0; // zw: world z, projection z
 	float2 flDistanceToEffectCenter_flFresnelEffect	: TEXCOORD1;
 	float4 vNoiseTexCoord		: TEXCOORD2;
 	float3 vTangentViewVector	: TEXCOORD3;
@@ -123,5 +124,9 @@ float4 main( PS_INPUT i ) : COLOR
 	result.a = flOpacity;
 	//result.a = 1.0f;
 	
-	return FinalOutput( result, 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_LINEAR );
+	// dimhotepus: Fog after the tone map scale, as FinalOutput: the layer blends over the
+	// fogged base pass, so it fogs to the same fog color.
+	result.rgb *= LINEAR_LIGHT_SCALE;
+	result.rgb = BlendedPassFog( result.rgb, BlendedPassFogFactor( i.vTexCoord0.z, i.vTexCoord0.w ) );
+	return FinalOutput( result, 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_NONE );
 }

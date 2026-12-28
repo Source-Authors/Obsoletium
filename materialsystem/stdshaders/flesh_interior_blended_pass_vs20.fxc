@@ -47,7 +47,11 @@ struct VS_INPUT
 struct VS_OUTPUT
 {
     float4 vProjPosition		: POSITION;		// Projection-space position
-	float2 vTexCoord0			: TEXCOORD0;
+#if !defined( _X360 )
+	float  fog					: FOG;
+#endif
+	// dimhotepus: zw: world z and projection z for the pixel shader's fog.
+	float4 vTexCoord0			: TEXCOORD0;
 	float2 flDistanceToEffectCenter_flFresnelEffect	: TEXCOORD1;
 	float4 vNoiseTexCoord		: TEXCOORD2;
 	float3 vTangentViewVector	: TEXCOORD3;
@@ -82,8 +86,17 @@ VS_OUTPUT main( const VS_INPUT i )
 	float4 vProjPosition = mul( float4( vWorldPosition, 1.0f ), cViewProj );
 	o.vProjPosition = vProjPosition;
 
+	// dimhotepus: Fog as the base pass (vertexlit_and_unlit_generic_vs20.fxc). Only hardware
+	// fog (DX9 with r_pixelfog 0, range fog) uses it: height fog is always per pixel, so range
+	// fog even with DOWATERFOG saves the vertex shader the unused water fog.
+	const float flProjPosZ = dot( float4( vWorldPosition, 1.0f ), cViewProjZ );
+#if !defined( _X360 )
+	o.fog = CalcFog( vWorldPosition, float3( vProjPosition.xy, flProjPosZ ), FOGTYPE_RANGE );
+#endif
+
 	// Pass through tex coords
 	o.vTexCoord0.xy = i.vTexCoord0.xy;
+	o.vTexCoord0.zw = float2( vWorldPosition.z, flProjPosZ );
 
 	// Store the closest effect intensity
 	o.flDistanceToEffectCenter_flFresnelEffect.x = 9999.0f; // A very large distance

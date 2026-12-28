@@ -5,6 +5,7 @@
 // STATIC: "CONVERT_TO_SRGB" "0..1"	[ps30][= g_pHardwareConfig->NeedsShaderSRGBConversion()] [PC]
 // STATIC: "CONVERT_TO_SRGB" "0..0"	[= 0] [XBOX]
 #include "common_vertexlitgeneric_dx9.h"
+#include "blended_pass_fog_fxc.h"
 
 // Texture Samplers ===============================================================================
 sampler g_tBaseSampler		: register( s0 );
@@ -22,7 +23,7 @@ const float3 g_cSelfIllumTint : register( c2 );
 // Interpolated values ============================================================================
 struct PS_INPUT
 {
-	float2 vTexCoord0 : TEXCOORD0;
+	float4 vTexCoord0 : TEXCOORD0; // zw: world z, projection z
 };
 
 // Main ===========================================================================================
@@ -47,5 +48,8 @@ float4 main( PS_INPUT i ) : COLOR
 	// Set alpha to 0.0f so it doesn't change dest alpha (I should probably disable dest alpha writes)
 	result.a = 0.0f;
 
-	return FinalOutput( result, 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_LINEAR );
+	// dimhotepus: Fog (to black: the pass is additive) after the tone map scale, as FinalOutput.
+	result.rgb *= LINEAR_LIGHT_SCALE;
+	result.rgb = BlendedPassFog( result.rgb, BlendedPassFogFactor( i.vTexCoord0.z, i.vTexCoord0.w ) );
+	return FinalOutput( result, 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_NONE );
 }

@@ -87,6 +87,7 @@
 #include "BaseVSShader.h"
 #include "mathlib/vmatrix.h"
 #include "emissive_scroll_blended_pass_helper.h"
+#include "blended_pass_fog_helper.h"
 #include "convar.h"
 
 // Auto generated inc files
@@ -207,6 +208,10 @@ void DrawEmissiveScrollBlendedPass( CBaseVSShader *pShader, IMaterialVar** param
 		// Blending
 		pShader->EnableAlphaBlending( SHADER_BLEND_ONE, SHADER_BLEND_ONE );
 		pShaderShadow->EnableAlphaWrites( false );
+
+		// dimhotepus: The glow drew without fog: it shone through it. Additive, so it fogs
+		// to black (blended_pass_fog_helper.h).
+		pShader->FogToBlack();
 	}
 	DYNAMIC_STATE
 	{
@@ -304,6 +309,8 @@ void DrawEmissiveScrollBlendedPass( CBaseVSShader *pShader, IMaterialVar** param
 
 		// Self illum tint
 		pShaderAPI->SetPixelShaderConstant( 2, IS_PARAM_DEFINED( info.m_nEmissiveTint ) ? params[info.m_nEmissiveTint]->GetVecValue() : kDefaultEmissiveTint, 1 );
+
+		SetBlendedPassFogConstants( pShaderAPI, params );
 	}
 	pShader->Draw();
 }
