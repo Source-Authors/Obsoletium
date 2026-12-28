@@ -1587,7 +1587,10 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 				}
 				if ( bHasDetailTexture )
 				{
-					pContextData->m_SemiStaticCmdsOut.BindStandardTexture( SHADER_SAMPLER2, TEXTURE_GREY );
+					// dimhotepus: The base texture's stand-in, alpha too: $detailblendmode 4 takes
+					// its alpha from the detail whatever the blend factor (0 below).
+					pContextData->m_SemiStaticCmdsOut.BindStandardTexture( SHADER_SAMPLER2,
+						( bHasBaseTexture && bHasSelfIllum && !hasSelfIllumInEnvMapMask ) ? TEXTURE_GREY_ALPHA_ZERO : TEXTURE_GREY );
 				}
 
 				// dimhotepus: Self illum of $selfillummask and $selfillum_envmapmask_alpha
@@ -1613,13 +1616,17 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 			// $selfillumtint, -1, and SetPixelShaderConstant_W writes nothing then: the pixel
 			// shader blended the detail by whatever c4.w the previous draw left. xyz, the
 			// self-illum tint, is unused without $selfillumtint; 1 is its default.
+			// dimhotepus: mat_fullbright 2 draws the detail with blend factor 0, which leaves
+			// the albedo as is in every $detailblendmode. The grey stand-in kept modes 1, 5
+			// and 6 adding light (5 / 6 glowed), 7 doubling it, 8 darkening and $detailtint.
+			const float fDetailBlendFactor = ( bLightingOnly && bHasDetailTexture ) ? 0.0f : fBlendFactor;
 			if ( info.m_nSelfIllumTint != -1 )
 			{
-				pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant_W( 4, info.m_nSelfIllumTint, fBlendFactor );
+				pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant_W( 4, info.m_nSelfIllumTint, fDetailBlendFactor );
 			}
 			else
 			{
-				pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant4( 4, 1.0f, 1.0f, 1.0f, fBlendFactor );
+				pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant4( 4, 1.0f, 1.0f, 1.0f, fDetailBlendFactor );
 			}
 			pContextData->m_SemiStaticCmdsOut.SetAmbientCubeDynamicStateVertexShader();
 			pContextData->m_SemiStaticCmdsOut.End();

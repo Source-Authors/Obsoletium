@@ -813,7 +813,10 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 		}
 
 		pShader->SetModulationPixelShaderDynamicState_LinearColorSpace( 1 );
-		pShader->SetPixelShaderConstant_W( PSREG_SELFILLUMTINT, info.m_nSelfIllumTint, fBlendFactor );
+		// dimhotepus: mat_fullbright 2 draws the detail with blend factor 0, which leaves the
+		// albedo as is in every $detailblendmode (see VertexLitGeneric).
+		const float fDetailBlendFactor = ( bLightingOnly && hasDetailTexture ) ? 0.0f : fBlendFactor;
+		pShader->SetPixelShaderConstant_W( PSREG_SELFILLUMTINT, info.m_nSelfIllumTint, fDetailBlendFactor );
 		bool bInvertPhongMask = ( info.m_nInvertPhongMask != -1 ) && ( params[info.m_nInvertPhongMask]->GetIntValue() != 0 );
 		float fInvertPhongMask = bInvertPhongMask ? 1 : 0;
 
@@ -978,7 +981,10 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 			// DETAILTEXTURE
 			if ( hasDetailTexture )
 			{
-				pShaderAPI->BindStandardTexture( SHADER_SAMPLER13, TEXTURE_GREY );
+				// dimhotepus: The base texture's stand-in, alpha too: $detailblendmode 4 takes
+				// its alpha from the detail whatever the blend factor (0 above).
+				pShaderAPI->BindStandardTexture( SHADER_SAMPLER13,
+					( bHasSelfIllum && !bHasFlashlight ) ? TEXTURE_GREY_ALPHA_ZERO : TEXTURE_GREY );
 			}
 
 			// dimhotepus: $selfillummask glowed in the lighting only view.
