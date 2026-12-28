@@ -31,6 +31,19 @@
 static ConVar r_waterforceexpensive( "r_waterforceexpensive", "0", FCVAR_ARCHIVE );
 #endif
 
+// dimhotepus: $fogend - $fogstart and $cheapwaterenddistance - start are divisors in
+// the shaders: 0 gave inf / NaN (no underwater fog, NaN cheap water alpha), less than 0
+// inverted them. Floor them, so an empty range is a step at its start.
+constexpr float kMinWaterRange = 1.0e-3f;
+[[nodiscard]] static constexpr float WaterRange( float flStart, float flEnd )
+{
+	const float flRange = flEnd - flStart;
+	return flRange > kMinWaterRange ? flRange : kMinWaterRange;
+}
+static_assert( WaterRange( 0.0f, 800.0f ) == 800.0f, "A valid range must stay." );
+static_assert( WaterRange( 100.0f, 100.0f ) == kMinWaterRange && WaterRange( 200.0f, 100.0f ) == kMinWaterRange,
+	"Empty and inverted ranges must be positive." );
+
 DEFINE_FALLBACK_SHADER( Water, Water_DX9_HDR )
 
 BEGIN_VS_SHADER( Water_DX90, 
@@ -260,10 +273,11 @@ BEGIN_VS_SHADER( Water_DX90,
 #endif
 				SET_STATIC_PIXEL_SHADER_COMBO( REFLECT,  bReflection );
 				SET_STATIC_PIXEL_SHADER_COMBO( REFRACT,  bRefraction );
-				SET_STATIC_PIXEL_SHADER_COMBO( ABOVEWATER,  params[ABOVEWATER]->GetIntValue() );
+				SET_STATIC_PIXEL_SHADER_COMBO( ABOVEWATER,  params[ABOVEWATER]->GetIntValue() != 0 );
 				SET_STATIC_PIXEL_SHADER_COMBO( MULTITEXTURE,fabs(Scroll1.x) > 0.0);
 				SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE, params[BASETEXTURE]->IsTexture() );
-				SET_STATIC_PIXEL_SHADER_COMBO( BLURRY_REFRACT, params[BLURREFRACT]->GetIntValue() );
+				// dimhotepus: != 0 for these bools: other values picked combos out of 0..1.
+				SET_STATIC_PIXEL_SHADER_COMBO( BLURRY_REFRACT, params[BLURREFRACT]->GetIntValue() != 0 );
 				SET_STATIC_PIXEL_SHADER_COMBO( NORMAL_DECODE_MODE, (int) NORMAL_DECODE_NONE );
 #ifdef STDSHADER_DX11
 				SET_STATIC_PIXEL_SHADER( water_ps50 );
@@ -276,7 +290,7 @@ BEGIN_VS_SHADER( Water_DX90,
 				DECLARE_STATIC_PIXEL_SHADER( water_ps20 );
 				SET_STATIC_PIXEL_SHADER_COMBO( REFLECT,  bReflection );
 				SET_STATIC_PIXEL_SHADER_COMBO( REFRACT,  bRefraction );
-				SET_STATIC_PIXEL_SHADER_COMBO( ABOVEWATER,  params[ABOVEWATER]->GetIntValue() );
+				SET_STATIC_PIXEL_SHADER_COMBO( ABOVEWATER,  params[ABOVEWATER]->GetIntValue() != 0 );
 				SET_STATIC_PIXEL_SHADER_COMBO( MULTITEXTURE,fabs(Scroll1.x) > 0.0);
 				SET_STATIC_PIXEL_SHADER_COMBO( BASETEXTURE, params[BASETEXTURE]->IsTexture() );
 				SET_STATIC_PIXEL_SHADER_COMBO( NORMAL_DECODE_MODE, (int) NORMAL_DECODE_NONE );
@@ -388,7 +402,7 @@ BEGIN_VS_SHADER( Water_DX90,
 			float c7[4] = 
 			{ 
 				params[FOGSTART]->GetFloatValue(), 
-				params[FOGEND]->GetFloatValue() - params[FOGSTART]->GetFloatValue(), 
+				WaterRange( params[FOGSTART]->GetFloatValue(), params[FOGEND]->GetFloatValue() ), 
 				// dimhotepus: Water overbright 1. Only the $blurrefract path reads it, and it
 				// multiplied the reflection by 4 for integer HDR on top of the 4 the
 				// reflect tint has (above): 16x.
@@ -533,14 +547,15 @@ BEGIN_VS_SHADER( Water_DX90,
 
 			SetPixelShaderConstant( 0, FOGCOLOR );
 
-			float cheapWaterStartDistance = params[CHEAPWATERSTARTDISTANCE]->GetFloatValue();
-			float cheapWaterEndDistance = params[CHEAPWATERENDDISTANCE]->GetFloatValue();
+			const float cheapWaterStartDistance = params[CHEAPWATERSTARTDISTANCE]->GetFloatValue();
+			const float cheapWaterEndDistance = params[CHEAPWATERENDDISTANCE]->GetFloatValue();
+			const float cheapWaterRange = WaterRange( cheapWaterStartDistance, cheapWaterEndDistance );
 			float cheapWaterParams[4] = 
 			{
 				(float)(cheapWaterStartDistance * VSHADER_VECT_SCALE),
 				(float)(cheapWaterEndDistance * VSHADER_VECT_SCALE),
-				(float)(PSHADER_VECT_SCALE / ( cheapWaterEndDistance - cheapWaterStartDistance )),
-				cheapWaterStartDistance / ( cheapWaterEndDistance - cheapWaterStartDistance ),
+				(float)(PSHADER_VECT_SCALE / cheapWaterRange),
+				cheapWaterStartDistance / cheapWaterRange,
 			};
 			pShaderAPI->SetPixelShaderConstant( 1, cheapWaterParams );
 
