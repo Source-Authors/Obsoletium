@@ -233,14 +233,18 @@ float4 main( PS_INPUT i ) : COLOR
 	// tangent space: with the world space normal the reflection followed the surface,
 	// not the view.
 	float3 reflectVect = CalcReflectionVectorUnnormalized( worldSpaceNormal, -i.vWorldViewVector );
-	float3 specularLighting = texCUBE( EnvmapSampler, reflectVect );
+	// dimhotepus: ENV_MAP_SCALE as in every other envmap shader: integer HDR loads float16
+	// envmaps at 1 / 16 (16 in integer HDR, else 1).
+	float3 specularLighting = ENV_MAP_SCALE * texCUBE( EnvmapSampler, reflectVect ).rgb;
 	specularLighting *= specularFactor;
 	specularLighting *= g_EnvmapTint;
 	float3 specularLightingSquared = specularLighting * specularLighting;
 	specularLighting = lerp( specularLighting, specularLightingSquared, g_EnvmapContrast );
 	float3 greyScale = dot( specularLighting, float3( 0.299f, 0.587f, 0.114f ) );
 	specularLighting = lerp( greyScale, specularLighting, g_EnvmapSaturation );
-	result += specularLighting;
+	// dimhotepus: The refraction comes from the frame buffer, already tone mapped
+	// (TONEMAP_SCALE_NONE below), the envmap does not: scale it as TONEMAP_SCALE_LINEAR would.
+	result += specularLighting * LINEAR_LIGHT_SCALE;
 #endif
 
 #if COLORMODULATE

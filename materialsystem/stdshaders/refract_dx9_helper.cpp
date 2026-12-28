@@ -184,7 +184,9 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 		{
 			// envmap
 			pShaderShadow->EnableTexture( SHADER_SAMPLER4, true );
-			pShaderShadow->EnableSRGBRead( SHADER_SAMPLER4, true );
+			// dimhotepus: HDR envmaps hold linear values: sRGB read only without HDR, as in
+			// LightmappedGeneric and VertexLitGeneric.
+			pShaderShadow->EnableSRGBRead( SHADER_SAMPLER4, g_pHardwareConfig->GetHDRType() == HDR_TYPE_NONE );
 		}
 		if( bRefractTintTexture )
 		{
