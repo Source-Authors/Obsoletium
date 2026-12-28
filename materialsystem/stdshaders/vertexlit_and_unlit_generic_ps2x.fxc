@@ -494,7 +494,16 @@ float4 main( PS_INPUT i ) : COLOR
 		vScreenPos.x = i.projPos.x;
 		vScreenPos.y = -i.projPos.y;
 		vScreenPos = (vScreenPos + i.projPos.w) * 0.5f;	
-		alpha *= DepthFeathering( DepthSampler, vScreenPos / i.projPos.w, i.projPos.w - i.projPos.z, i.projPos.w, g_DepthFeatheringConstants );
+		// dimhotepus: Dest alpha holds projPos.z on PC (FinalOutput writes it), so the
+		// particle depth is projPos.z too, as in SpriteCard. w - z is the X360
+		// reversed-Z form: on PC it is about the near plane, so the particle never
+		// softened where it met geometry, and faded when the scene was near the camera.
+#if defined( _X360 )
+		const float flSpriteProjZ = i.projPos.w - i.projPos.z;
+#else
+		const float flSpriteProjZ = i.projPos.z;
+#endif
+		alpha *= DepthFeathering( DepthSampler, vScreenPos / i.projPos.w, flSpriteProjZ, i.projPos.w, g_DepthFeatheringConstants );
 	}
 #	endif
 
