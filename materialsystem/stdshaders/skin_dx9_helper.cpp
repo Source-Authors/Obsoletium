@@ -867,6 +867,17 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 			}
 		}
 
+		// dimhotepus: -1 means "1 + 149 * red of the exponent map", which is the white
+		// dummy without $phongexponenttexture: 150. The fast path reads no map and
+		// clamped -1 to exponent 0, so pow( L.R, 0 ) = 1 lit the whole side, and
+		// pow( 0, 0 ) is NaN with IEEE math (DX11: black). Send 150 itself, as the
+		// other path computes it (same value there).
+		constexpr float kWhiteExponentMapSpecExponent = 1.0f + 149.0f * 1.0f;
+		if ( vEyePos_SpecExponent[3] < 0.0f && !( bHasSpecularExponentTexture && bHasPhong ) )
+		{
+			vEyePos_SpecExponent[3] = kWhiteExponentMapSpecExponent;
+		}
+
 		// Get the tint parameter
 		if ( (info.m_nPhongTint != -1) && params[info.m_nPhongTint]->IsDefined() )
 		{
