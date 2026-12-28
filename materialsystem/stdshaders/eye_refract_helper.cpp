@@ -485,11 +485,17 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 
 
 extern ConVar r_flashlight_version2;
+bool IsEyeRefractFlashlightOnlyPass( CBaseVSShader *pShader, IMaterialVar** params )
+{
+	// The 360 and r_flashlight_version2 draw the base pass in flashlight mode too.
+	return pShader->UsingFlashlight( params ) && !IsX360() && !r_flashlight_version2.GetInt();
+}
+
 void Draw_Eyes_Refract( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynamicAPI *pShaderAPI,
 	IShaderShadow* pShaderShadow, Eye_Refract_Vars_t &info, VertexCompressionType_t vertexCompression )
 {
-	bool bHasFlashlight = pShader->UsingFlashlight( params );
-	if( bHasFlashlight && ( IsX360() || r_flashlight_version2.GetInt() ) )
+	const bool bHasFlashlight = pShader->UsingFlashlight( params );
+	if( bHasFlashlight && !IsEyeRefractFlashlightOnlyPass( pShader, params ) )
 	{
 		Draw_Eyes_Refract_Internal( pShader, params, pShaderAPI, pShaderShadow, false, info, vertexCompression );
 		if ( pShaderShadow )

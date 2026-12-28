@@ -65,5 +65,8 @@ void InitParams_Eyes_Refract( CBaseVSShader *pShader, IMaterialVar** params, con
 void Init_Eyes_Refract( CBaseVSShader *pShader, IMaterialVar** params, Eye_Refract_Vars_t &info );
 void Draw_Eyes_Refract( CBaseVSShader *pShader, IMaterialVar** params, IShaderDynamicAPI *pShaderAPI,
 					    IShaderShadow* pShaderShadow, Eye_Refract_Vars_t &info, VertexCompressionType_t vertexCompression );
+// dimhotepus: True when Draw_Eyes_Refract draws only the additive flashlight pass (PC), so
+// passes drawn after it (emissive scroll) know they would add their color a second time.
+[[nodiscard]] bool IsEyeRefractFlashlightOnlyPass( CBaseVSShader *pShader, IMaterialVar** params );
 
 #endif // EYES_DX8_DX9_HELPER_H

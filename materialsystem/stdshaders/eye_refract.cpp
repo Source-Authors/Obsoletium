@@ -195,6 +195,11 @@ BEGIN_VS_SHADER( EyeRefract_dx9, "Help for Eyes" )
 
 	SHADER_DRAW
 	{
+		// dimhotepus: On PC the flashlight pass of the eye only adds the light. The emissive
+		// scroll pass (additive) drew again in it: the glow doubled while a flashlight was on.
+		// Snapshot and draw agree: UsingFlashlight is the snapshot's flashlight modulation.
+		const bool bFlashlightOnlyPass = IsEyeRefractFlashlightOnlyPass( this, params );
+
 		// Skip the standard rendering if cloak pass is fully opaque
 		bool bDrawStandardEye = true;
 		if ( params[CLOAKPASSENABLED]->GetIntValue() && ( pShaderShadow == NULL ) ) // && not snapshotting
@@ -238,7 +243,7 @@ BEGIN_VS_SHADER( EyeRefract_dx9, "Help for Eyes" )
 		}
 
 		// Emissive Scroll Pass
-		if ( params[EMISSIVEBLENDENABLED]->GetIntValue() )
+		if ( params[EMISSIVEBLENDENABLED]->GetIntValue() && !bFlashlightOnlyPass )
 		{
 			// If ( snapshotting ) or ( we need to draw this frame )
 			if ( ( pShaderShadow != NULL ) || ( params[EMISSIVEBLENDSTRENGTH]->GetFloatValue() > 0.0f ) )
