@@ -344,17 +344,33 @@ float4 main( PS_INPUT i ) : COLOR
 	{
 #if ( BUMPMAP2 == 1 )
 		{
-	#if ( BUMPMASK == 1 ) || BUMPMAP_OWN_TEXCOORDS
-			float2 b2TexCoord = bumpmap2TexCoord;
-	#else
-			float2 b2TexCoord = bumpmapTexCoord;
-	#endif
-
 			float4 vNormal2;
+	#if !SEAMLESS
+		#if ( BUMPMASK == 1 ) || BUMPMAP_OWN_TEXCOORDS
+			float2 b2TexCoord = bumpmap2TexCoord;
+		#else
+			float2 b2TexCoord = bumpmapTexCoord;
+		#endif
+
 			if ( BUMPMAP == 2 )
 				vNormal2 = tex2D( BumpmapSampler2, b2TexCoord );
 			else
 				vNormal2 = DecompressNormal( BumpmapSampler2, b2TexCoord, NORMAL_DECODE_MODE, AlphaMapSampler2 );		// Bump 2 coords
+	#else
+		#if ( NORMAL_DECODE_MODE != NORM_DECODE_NONE )
+		#error "$seamless_scale decodes $bumpmap2 as $bumpmap: NORM_DECODE_NONE only."
+		#endif
+			// dimhotepus: The three planar projections with the $seamless_scale
+			// weights, as $bumpmap (GetBaseTextureAndNormal) and the flashlight.
+			// TEXCOORD1.xy is not written with $seamless_scale, so $bumpmap2 was
+			// one texel at (0, 0): one normal over the whole $basetexture2 area.
+			vNormal2 = i.vertexColor.r * tex2D( BumpmapSampler2, i.SeamlessTexCoord.zy ) +
+				i.vertexColor.g * tex2D( BumpmapSampler2, i.SeamlessTexCoord.xz ) +
+				i.vertexColor.b * tex2D( BumpmapSampler2, i.SeamlessTexCoord.xy );
+		#if ( BUMPMAP == 1 )	// not ssbump
+			vNormal2.xyz = vNormal2.xyz * 2.0f - 1.0f;
+		#endif
+	#endif
 
 	#if ( BUMPMASK == 1 )
 			float3 vNormal1 = DecompressNormal( BumpmapSampler, i.detailOrBumpAndEnvmapMaskTexCoord.xy, NORMALMASK_DECODE_MODE, AlphaMapSampler );
