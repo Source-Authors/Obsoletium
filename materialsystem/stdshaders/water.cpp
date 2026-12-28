@@ -530,7 +530,17 @@ BEGIN_VS_SHADER( Water_DX90,
 
 			if( g_pConfig->bShowSpecular )
 			{
-				SetPixelShaderConstant( 2, REFLECTTINT, REFLECTBLENDFACTOR );
+				// dimhotepus: Linear where watercheap_ps2x takes its HDR branch (it makes
+				// $fogcolor linear there): sRGB write is on and the envmap is linear, so a
+				// gamma $reflecttint was too bright ( 0.7 acted as 0.7, not 0.45 ).
+				if ( ( g_pHardwareConfig->GetHDRType() != HDR_TYPE_NONE ) && IsHDREnabled() )
+				{
+					SetPixelShaderConstantGammaToLinear( 2, REFLECTTINT, REFLECTBLENDFACTOR );
+				}
+				else
+				{
+					SetPixelShaderConstant( 2, REFLECTTINT, REFLECTBLENDFACTOR );
+				}
 			}
 			else
 			{
