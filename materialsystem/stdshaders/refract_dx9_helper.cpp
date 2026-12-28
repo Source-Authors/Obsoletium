@@ -38,7 +38,8 @@ static void OnRefractFogOnceChanged( IConVar *pVar, [[maybe_unused]] const char 
 static ConVar mat_refract_fog_once( "mat_refract_fog_once", "1", FCVAR_NONE,
 	"Refract: 1 fogs only the reflection; what is seen through the surface comes from the "
 	"frame buffer copy, which is fogged already. 0 fogs that a second time, as before (Valve). "
-	"No effect where DX9 fogs in hardware (r_pixelfog 0) or with shaders built before it.",
+	"$basetexture sources and $additive keep the full fog. No effect where DX9 fogs in "
+	"hardware (r_pixelfog 0) or with shaders built before it.",
 	OnRefractFogOnceChanged );
 
 // FIXME: doesn't support fresnel!
@@ -104,12 +105,10 @@ void InitParamsRefract_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVa
 		DevWarning( "Material %s: no $normalmap, refraction drawn without distortion.\n", pName );
 	}
 
-	// dimhotepus: The frame buffer copy is sampled only without $basetexture (s2): only then
-	// ask the engine to make the copy for this material.
-	if ( !params[info.m_nBaseTexture]->IsDefined() )
-	{
-		SET_FLAGS2( MATERIAL_VAR2_NEEDS_POWER_OF_TWO_FRAME_BUFFER_TEXTURE );
-	}
+	// dimhotepus: Also with $basetexture, which does not sample the copy: the client uses this
+	// flag for more than the copy. It skips such materials in water views (drawn at 1/4 tone
+	// map scale in integer HDR) and picks the screen overlay path by it.
+	SET_FLAGS2( MATERIAL_VAR2_NEEDS_POWER_OF_TWO_FRAME_BUFFER_TEXTURE );
 }
 
 void InitRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, Refract_DX9_Vars_t &info )
@@ -149,6 +148,7 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 	bool bColorModulate = ( ( info.m_nVertexColorModulate != -1 ) && ( params[info.m_nVertexColorModulate]->GetIntValue() ) );
 	bool bWriteZ = params[info.m_nNoWriteZ]->GetIntValue() == 0;
 	const bool bHasNormalMap = params[info.m_nNormalMap]->IsTexture();
+	const bool bHasBaseTexture = params[info.m_nBaseTexture]->IsTexture();
 
 	if( blurAmount < 0 )
 	{
@@ -300,7 +300,7 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 	{
 		pShaderAPI->SetDefaultState();
 
-		if ( params[info.m_nBaseTexture]->IsTexture() )
+		if ( bHasBaseTexture )
 		{
 			pShader->BindTexture( SHADER_SAMPLER2, info.m_nBaseTexture, info.m_nFrame );
 		}
@@ -384,10 +384,12 @@ void DrawRefract_DX9( CBaseVSShader *pShader, IMaterialVar** params, IShaderDyna
 		pShader->SetPixelShaderConstant( 3, info.m_nEnvmapSaturation );
 		// dimhotepus: No shift without $normalmap; the flat stand-in is 127 / 255, not 0.5.
 		const float flRefractAmount = bHasNormalMap ? params[info.m_nRefractAmount]->GetFloatValue() : 0.0f;
-		// dimhotepus: c5.z 0: fog only the reflection, 1: the refraction too. Additive materials
-		// keep 1: there the refraction is light added on top, which the fog fades.
-		const float flFogRefraction =
-			( s_bRefractFogOnce.load( std::memory_order_relaxed ) && !IS_FLAG_SET( MATERIAL_VAR_ADDITIVE ) ) ? 0.0f : 1.0f;
+		// dimhotepus: c5.z 0: fog only the reflection, 1: the refraction too. Only the frame buffer
+		// copy is fogged already; a $basetexture source (_rt_Camera) is not, it is fogged here.
+		// Additive materials keep 1 too: there the refraction is light added on top, which the
+		// fog fades.
+		const float flFogRefraction = ( s_bRefractFogOnce.load( std::memory_order_relaxed ) &&
+			!bHasBaseTexture && !IS_FLAG_SET( MATERIAL_VAR_ADDITIVE ) ) ? 0.0f : 1.0f;
 		// dimhotepus: c5.w and vertex shader constant 5 held the time, which neither shader reads.
 		const float c5[4] = { flRefractAmount, flRefractAmount, flFogRefraction, 0.0f };
 		pShaderAPI->SetPixelShaderConstant( 5, c5, 1 );
