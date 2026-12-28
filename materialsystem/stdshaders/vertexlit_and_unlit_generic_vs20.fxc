@@ -237,9 +237,10 @@ VS_OUTPUT main( const VS_INPUT v )
 #endif
 
 #if LIGHTING_PREVIEW
-	// dimhotepus: Fix float3 -> float downcast warnings.
-	float dot=(0.5+0.5*worldNormal*float3(0.7071,0.7071,0)).x;
-	o.color.xyz=float3(dot,dot,dot);
+	// dimhotepus: The pixel shader lights the preview itself and never reads this
+	// (it was one normal component, not a dot). A constant keeps the vertex
+	// lighting above unused, so the preview shader does not compute it.
+	o.color.xyz = float3( 1.0f, 1.0f, 1.0f );
 #endif
 
 #if defined ( _X360 ) && FLASHLIGHT
