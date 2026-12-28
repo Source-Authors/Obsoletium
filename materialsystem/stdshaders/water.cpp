@@ -646,7 +646,8 @@ BEGIN_VS_SHADER( Water_DX90,
 		Draw();
 	}
 
-	SHADER_DRAW
+	// dimhotepus: The water passes. SHADER_DRAW below skips them in the flashlight pass.
+	inline void DrawWaterPasses( IMaterialVar **params, IShaderShadow* pShaderShadow, IShaderDynamicAPI* pShaderAPI )
 	{
 		// TODO: fit the cheap water stuff into the water shader so that we don't have to do
 		// 2 passes.
@@ -696,6 +697,20 @@ BEGIN_VS_SHADER( Water_DX90,
 			// We are likely here because of the tools. . . draw something so that 
 			// we won't go into wireframe-land.
 			Draw();
+		}
+	}
+
+	SHADER_DRAW
+	{
+		// dimhotepus: Water has no flashlight lighting. World water gets no flashlight pass
+		// (vbsp gives %compilewater SURF_NOSHADOWS), but the engine draws one on brush entity
+		// water (func_water_analog): the water drew itself again in the flashlight cone, an
+		// extra draw, and a double blend where the blended cheap pass is its only pass. On PC
+		// flashlight mode is that additive pass: take none (0 passes, as mat_supportflashlight 0).
+		// The 360 draws the whole scene in flashlight mode (see LightmappedGeneric's !IsX360()).
+		if ( !UsingFlashlight( params ) || IsX360() )
+		{
+			DrawWaterPasses( params, pShaderShadow, pShaderAPI );
 		}
 	}
 END_SHADER
