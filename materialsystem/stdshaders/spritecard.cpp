@@ -6,8 +6,10 @@
 // $NoKeywords: $
 //===========================================================================//
 
+#include <atomic>
 #include "BaseVSShader.h"
 #include "convar.h"
+#include "blended_pass_fog_helper.h"
 
 // STDSHADER_DX9_DLL_EXPORT
 #include "spritecard_ps20.inc"
@@ -71,6 +73,23 @@ int GetDefaultDepthFeatheringValue( void ) //Allow the command-line to go agains
 
 	return iRetVal;
 }
+
+// dimhotepus: mat_spritecard_fog for the render thread: the console sets the convar on the main
+// thread, its plain int is not safe to read from another thread.
+static std::atomic_bool s_bSpriteCardFog{ true };
+static_assert( std::atomic_bool::is_always_lock_free, "Read on the render thread every draw." );
+
+static void OnSpriteCardFogChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bSpriteCardFog.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_spritecard_fog( "mat_spritecard_fog", "1", FCVAR_NONE,
+	"SpriteCard particles: 1 fogs them as the world (alpha blended ones to the fog colour, "
+	"additive ones to black; not with $nofog), 0 leaves them unfogged as before (Valve). Materials "
+	"loaded while it is 0 fog after they reload. Needs the new shaders.",
+	OnSpriteCardFogChanged );
 
 
 #ifdef STDSHADER_DX9_DLL_EXPORT
@@ -211,11 +230,14 @@ SHADER_DRAW
 	bool bDepthBlend = (! bDX8 ) && ( params[DEPTHBLEND]->GetIntValue() != 0 );
 	bool bAdditive2ndTexture = params[ADDBASETEXTURE2]->GetFloatValue() != 0.0;
 	int nSplineType = params[SPLINETYPE]->GetIntValue();
+	// dimhotepus: ONE:INVSRCALPHA blending, colour premultiplied by alpha (the shader does it
+	// for $addbasetexture2 and $addself, the texture for $addoverblend).
+	const bool bPremultiplied = bAdditive2ndTexture || params[ADDOVERBLEND]->GetIntValue() != 0 ||
+		params[ADDSELF]->GetFloatValue() != 0.0f;
 
 	SHADOW_STATE
 	{
 		bool bSecondSequence = params[DUALSEQUENCE]->GetIntValue() != 0;
-		bool bAddOverBlend = params[ADDOVERBLEND]->GetIntValue() != 0;
 		bool bExtractGreenAlpha = (! bDX8 ) && ( params[EXTRACTGREENALPHA]->GetIntValue() != 0 );
 		bool bBlendFrames = (! bDX8 ) && ( params[BLENDFRAMES]->GetIntValue() != 0 );
 		if ( nSplineType )
@@ -258,7 +280,7 @@ SHADER_DRAW
 
 		pShaderShadow->AlphaFunc( SHADER_ALPHAFUNC_GREATER, 0.01f );
 
-		if ( bAdditive2ndTexture || bAddOverBlend || bAddSelf )
+		if ( bPremultiplied )
 		{
 			EnableAlphaBlending( SHADER_BLEND_ONE, SHADER_BLEND_ONE_MINUS_SRC_ALPHA );
 		}
@@ -271,6 +293,23 @@ SHADER_DRAW
 			else
 			{
 				EnableAlphaBlending( SHADER_BLEND_SRC_ALPHA, SHADER_BLEND_ONE_MINUS_SRC_ALPHA );
+			}
+		}
+
+		// dimhotepus: Fog: SpriteCard set none, particles stayed unfogged. The fog mode gives the
+		// pixel shader its fog parameters and colour (black for additive blending), and $nofog
+		// keeps it off. Premultiplied blending takes the fog colour times alpha in the shader.
+		// Only when mat_spritecard_fog is on: hardware fog (DirectX 9, r_pixelfog 0) uses the
+		// vertex shader's fog, which shaders built before do not write.
+		if ( !bDX8 && s_bSpriteCardFog.load( std::memory_order_relaxed ) )
+		{
+			if ( !bPremultiplied && IS_FLAG_SET( MATERIAL_VAR_ADDITIVE ) )
+			{
+				FogToBlack();
+			}
+			else
+			{
+				FogToFogColor();
 			}
 		}
 
@@ -453,10 +492,14 @@ SHADER_DRAW
 		float flMaxDistance = params[MAXDISTANCE]->GetFloatValue();
 		float flStartFade = max( 1.f, flMaxDistance - params[FARFADEINTERVAL]->GetFloatValue() );
 
+		const bool bFog = !bDX8 && s_bSpriteCardFog.load( std::memory_order_relaxed );
+		// dimhotepus: VC0[6], read by the new vertex shaders: hardware fog (DirectX 9,
+		// r_pixelfog 0) 1 on, 0 off. Off for premultiplied blending, where it would add the fog
+		// colour where the particle is transparent.
 		float VC0[8]={ params[MINSIZE]->GetFloatValue(), params[MAXSIZE]->GetFloatValue(),
 			params[STARTFADESIZE]->GetFloatValue(), params[ENDFADESIZE]->GetFloatValue(),
 			flStartFade, (float)(1.0/(flMaxDistance-flStartFade)),
-			0,0 };
+			( bFog && !bPremultiplied ) ? 1.0f : 0.0f, 0 };
 
 		pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_8, VC0, ssize(VC0)/4 );
 
@@ -474,6 +517,20 @@ SHADER_DRAW
 		}
 
 		pShaderAPI->SetPixelShaderConstant( 0, C0, ssize(C0)/4 );
+
+		// dimhotepus: Fog for the new pixel shaders, as the blended passes over VertexLitGeneric
+		// fog (blended_pass_fog_fxc.h), and c1: x 1 on, y 1 premultiplied (fog colour times alpha).
+		SetConstantFogRegisters( pShaderAPI );
+		const float vFogControl[4] = { bFog ? 1.0f : 0.0f, bPremultiplied ? 1.0f : 0.0f, 0.0f, 0.0f };
+		pShaderAPI->SetPixelShaderConstant( 1, vFogControl, 1 );
+#if !defined( STDSHADER_DX11 )
+		if ( bFog )
+		{
+			static std::atomic_bool s_bWarned{ false };
+			WarnHardwareFogNeedsNewShaders( pShaderAPI, params, s_bWarned,
+				"r_pixelfog 0: SpriteCard particles need shaders built with their fog fix; older shaders draw them fully fogged (mat_spritecard_fog 0, then mat_reloadallmaterials, avoids it).\n" );
+		}
+#endif
 
 		if ( g_pHardwareConfig->GetDXSupportLevel() < 90 )
 		{

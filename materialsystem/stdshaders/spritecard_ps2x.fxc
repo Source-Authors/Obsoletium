@@ -17,9 +17,13 @@
 
 #define HDRTYPE HDR_TYPE_NONE
 #include "common_ps_fxc.h"
+#include "blended_pass_fog_fxc.h"
 
 const float4 g_Parameters	: register( c0 );
 const float4 g_DepthFeatheringConstants : register( c2 );
+// dimhotepus: Fog (mat_spritecard_fog). x: 1 on; y: 1 for premultiplied blending, where the fog
+// colour is weighted by alpha.
+const float4 g_FogControl	: register( c1 );
 
 #define fAdditiveBlendWeight		g_Parameters.x
 #define fOverbrightFactor			g_Parameters.y
@@ -27,7 +31,7 @@ const float4 g_DepthFeatheringConstants : register( c2 );
 
 struct PS_INPUT
 {
-	float2 texCoord0		: TEXCOORD0;
+	float4 texCoord0		: TEXCOORD0;	// dimhotepus: z world z for height fog
 	float2 texCoord1		: TEXCOORD1;
 	float4 argbcolor		: COLOR;
 	float4 blendfactor0		: TEXCOORD2;
@@ -64,7 +68,7 @@ float4 main( PS_INPUT i ) : COLOR
 	int nSequenceBlendMode  = SEQUENCE_BLEND_MODE;
 
 	// Sample frames from texture 0
-	float4 baseTex0 = tex2D( BaseTextureSampler, i.texCoord0 );
+	float4 baseTex0 = tex2D( BaseTextureSampler, i.texCoord0.xy );
 
 	float4 baseTex1 = tex2D( BaseTextureSampler, i.texCoord1 );
 
@@ -185,6 +189,20 @@ float4 main( PS_INPUT i ) : COLOR
 #endif
 	}
 
+#if defined( SHADER_MODEL_PS_2_0 )
 	return FinalOutput( blended_rgb, 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_LINEAR );
+#else
+	// dimhotepus: Fog, which SpriteCard never applied, after the tone map scale as FinalOutput
+	// fogs, with the blended passes' fog (blended_pass_fog_fxc.h). The fog colour comes from the
+	// fog mode SpriteCard sets (black for additive blending, no fog with $nofog); premultiplied
+	// blending takes it times alpha. Range fog squared as BlendedPassFog does it.
+	// g_FogControl.x 0: as before.
+	blended_rgb.rgb *= LINEAR_LIGHT_SCALE;
+	const float flFogFactor = BlendedPassFogFactor( i.texCoord0.z, i.vScreenPos.z );
+	const float flFog = g_FogControl.x * lerp( flFogFactor * flFogFactor, flFogFactor, g_vBlendedPassEyePos_FogType.w );
+	const float3 vFogColor = g_LinearFogColor.rgb * lerp( 1.0f, blended_rgb.a, g_FogControl.y );
+	blended_rgb.rgb = lerp( blended_rgb.rgb, vFogColor, flFog );
+	return FinalOutput( blended_rgb, 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_NONE );
+#endif
 }
 

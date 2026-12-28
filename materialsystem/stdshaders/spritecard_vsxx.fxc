@@ -34,6 +34,16 @@ const float4 ViewportTransformScaled : register(SHADER_SPECIFIC_CONST_10);
 // alpha fade w/ distance
 #define START_FAR_FADE  ( SizeParms2.x )
 #define FAR_FADE_FACTOR ( SizeParms2.y )	   // alpha = 1-min(1,max(0, (dist-start_fade)*factor))
+// dimhotepus: hardware fog (DirectX 9, r_pixelfog 0): 1 on, 0 off (mat_spritecard_fog,
+// premultiplied blending).
+#define HARDWARE_FOG_SCALE ( SizeParms2.z )
+
+// dimhotepus: Hardware fog output, DirectX 9 only (SM5 has none).
+#if !defined( _X360 ) && !defined( SHADER_MODEL_SM5 ) && !defined( SHADER_MODEL_VS_1_1 )
+#define OUTPUT_HARDWARE_FOG 1
+#else
+#define OUTPUT_HARDWARE_FOG 0
+#endif
 
 // Define stuff for instancing on 360
 #if ( defined( _X360 ) && defined( SHADER_MODEL_VS_2_0 ) )
@@ -68,7 +78,7 @@ struct VS_OUTPUT
 {
     float4 projPos			: POSITION;	
 
-	float2 texCoord0		: TEXCOORD0;
+	float4 texCoord0		: TEXCOORD0;	// dimhotepus: z world z for height fog
 	float2 texCoord1		: TEXCOORD1;
 	float4 argbcolor		: COLOR;
 	float4 blendfactor0		: TEXCOORD2;
@@ -85,6 +95,9 @@ struct VS_OUTPUT
 	float4 vScreenPos_ReverseZ		: TEXCOORD7;
 #else
 	float4 vScreenPos		: TEXCOORD7;
+#endif
+#if OUTPUT_HARDWARE_FOG
+	float fog				: FOG;
 #endif
 };
 
@@ -228,6 +241,9 @@ VS_OUTPUT main( CONST_PC VS_INPUT v
 
 	rad=min(rad, MAXIMUM_SIZE_FACTOR * l);
 
+	// dimhotepus: World z of this corner, for height fog.
+	float flWorldZ = worldPos.z;
+
 #if ORIENTATION == 0
 	// Screen-aligned case
 	float3 viewPos;
@@ -239,6 +255,8 @@ VS_OUTPUT main( CONST_PC VS_INPUT v
  	disp.x=tmpx;
 
 	viewPos.xyz += disp * rad;
+	// dimhotepus: The offset back in model space: the model view rotation transposed.
+	flWorldZ += mul( ( float3x3 )cModelView, disp * rad ).z;
 
 	projPos  = mul( float4(viewPos, 1.0f), cProj );
 #endif
@@ -264,12 +282,14 @@ VS_OUTPUT main( CONST_PC VS_INPUT v
 #endif
 
 	}
+	flWorldZ = worldPos.z;
 	projPos  = mul( float4(worldPos, 1.0f), cViewProj );
 #endif
 
 #if ORIENTATION == 2
 	// aligned with z plane case - easy
 	float3 wpos=v.vPos+RADIUS*float3( y1,x1,0);
+	flWorldZ = mul4x3( float4( wpos, 1.0f ), cModel[0] ).z;
 	projPos  = mul( float4(wpos, 1.0f), cModelViewProj );
 #endif
 
@@ -277,6 +297,7 @@ VS_OUTPUT main( CONST_PC VS_INPUT v
 	o.projPos		= projPos;
 	o.texCoord0.x	= lerp( v.vTexCoord0.z, v.vTexCoord0.x, v.vCornerID.x );
 	o.texCoord0.y	= lerp( v.vTexCoord0.w, v.vTexCoord0.y, v.vCornerID.y );
+	o.texCoord0.zw	= float2( flWorldZ, 0.0f );
 	o.texCoord1.x	= lerp( v.vTexCoord1.z, v.vTexCoord1.x, v.vCornerID.x );
 	o.texCoord1.y	= lerp( v.vTexCoord1.w, v.vTexCoord1.y, v.vCornerID.y );
 	o.texCoord2.x	= lerp( v.vTexCoord2.z, v.vTexCoord2.x, v.vCornerID.x );
@@ -341,6 +362,10 @@ VS_OUTPUT main( CONST_PC VS_INPUT v
 #endif
 
 	o.argbcolor = tint;
+#if OUTPUT_HARDWARE_FOG
+	// dimhotepus: 1 is no fog.
+	o.fog = lerp( 1.0f, CalcFog( worldPos, projPos.xyz, FOGTYPE_RANGE ), HARDWARE_FOG_SCALE );
+#endif
 	return o;
 }
 
