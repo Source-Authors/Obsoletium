@@ -1194,7 +1194,18 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 				pContextData->m_SemiStaticCmdsOut.SetPixelShaderStateAmbientLightCube( 5 );
 				pContextData->m_SemiStaticCmdsOut.CommitPixelShaderLighting( 13 );
 			}
-			pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant_W( 4, info.m_nSelfIllumTint, fBlendFactor );
+			// dimhotepus: c4.w is $detailblendfactor. UnlitGeneric (and Wireframe) has no
+			// $selfillumtint, -1, and SetPixelShaderConstant_W writes nothing then: the pixel
+			// shader blended the detail by whatever c4.w the previous draw left. xyz, the
+			// self-illum tint, is unused without $selfillumtint; 1 is its default.
+			if ( info.m_nSelfIllumTint != -1 )
+			{
+				pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant_W( 4, info.m_nSelfIllumTint, fBlendFactor );
+			}
+			else
+			{
+				pContextData->m_SemiStaticCmdsOut.SetPixelShaderConstant4( 4, 1.0f, 1.0f, 1.0f, fBlendFactor );
+			}
 			pContextData->m_SemiStaticCmdsOut.SetAmbientCubeDynamicStateVertexShader();
 			pContextData->m_SemiStaticCmdsOut.End();
 		}
