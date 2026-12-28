@@ -39,7 +39,20 @@ using namespace DirectX;
 
 namespace s1::shaderapidx11 {
 
-static ConVar r_pixelfog("r_pixelfog", "1");
+// dimhotepus: D3D11 has no fixed function fog, so the pixel shader fogs every fog mode
+// (ShouldUsePixelFogForMode). The ConVar stays for configs that set it, and says so.
+static void OnPixelFogChanged( IConVar *pConVar, const char *, float )
+{
+  const ConVarRef var( pConVar );
+  if ( !var.GetBool() )
+  {
+    Warning( "r_pixelfog 0 has no effect with DirectX 11: it has no hardware fog, so fog stays per pixel.\n" );
+  }
+}
+
+static ConVar r_pixelfog( "r_pixelfog", "1", FCVAR_NONE,
+  "Prefer pixel fog to hardware fog (DirectX 9). DirectX 11 always uses pixel fog.",
+  OnPixelFogChanged );
 
 #define MAX_LIGHTS 4
 
@@ -988,26 +1001,18 @@ int CShaderAPIDx11::GetPixelFogCombo1( bool bSupportsRadial )
 
 bool CShaderAPIDx11::ShouldUsePixelFogForMode( MaterialFogMode_t fogMode )
 {
-	if( fogMode == MATERIAL_FOG_NONE )
-		return false;
-
-	if( IsPosix() ) // Always use pixel fog on Posix
-		return true;
-
-	if( g_pHardwareConfig->Caps().m_nDXSupportLevel < 90 ) //pixel fog not available until at least ps2.0
-		return false;
-
-	switch( m_SceneFogMode )
+	// dimhotepus: D3D11 has no fixed function fog to fall back on, so r_pixelfog 0 (prefer
+	// hardware fog) turned linear fog off for every shader. Callers pass m_SceneFogMode or
+	// MATERIAL_FOG_NONE, so the mode passed decides.
+	switch( fogMode )
 	{
 		case MATERIAL_FOG_LINEAR:
-			return (g_pHardwareConfig->SupportsPixelShaders_2_b() && //lightmappedgeneric_ps20.fxc can't handle the instruction count
-						r_pixelfog.GetBool()); //use pixel fog if preferred
-
 		case MATERIAL_FOG_LINEAR_BELOW_FOG_Z:
 			return true;
-	};
 
-	return false;
+		default:
+			return false;
+	}
 }
 
 //-----------------------------------------------------------------------------
