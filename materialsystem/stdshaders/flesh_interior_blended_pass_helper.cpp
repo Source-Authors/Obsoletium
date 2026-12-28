@@ -136,6 +136,18 @@
 #include "flesh_interior_blended_pass_ps20b.inc"
 #endif
 
+// dimhotepus: The pixel shader gets 1 / $fleshborderwidth: 0 gave inf - inf (NaN, the
+// flesh could cover the whole model) and less than 0 inverted the border mask. Floor it, so
+// 0 is a hairline border; NaN floors too.
+constexpr float kMinFleshBorderWidth = 1.0e-3f;
+[[nodiscard]] static constexpr float FleshBorderWidth( float flBorderWidth )
+{
+	return flBorderWidth > kMinFleshBorderWidth ? flBorderWidth : kMinFleshBorderWidth;
+}
+static_assert( FleshBorderWidth( 0.3f ) == 0.3f, "A valid border width must stay." );
+static_assert( FleshBorderWidth( 0.0f ) == kMinFleshBorderWidth && FleshBorderWidth( -1.0f ) == kMinFleshBorderWidth,
+	"Zero and negative border widths must be positive." );
+
 void InitParamsFleshInteriorBlendedPass( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, FleshInteriorBlendedPassVars_t &info )
 {
 	SET_FLAGS2( MATERIAL_VAR2_SUPPORTS_HW_SKINNING );
@@ -359,7 +371,7 @@ void DrawFleshInteriorBlendedPass( CBaseVSShader *pShader, IMaterialVar** params
 		// Border width
 		float vPsConst1[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		vPsConst1[0] = IS_PARAM_DEFINED( info.m_nflBorderWidth ) ? params[info.m_nflBorderWidth]->GetFloatValue() : kDefaultBorderWidth;
-		vPsConst1[0] = 1.0f / vPsConst1[0]; // ( 1.0f / g_flBorderWidthFromVmt )
+		vPsConst1[0] = 1.0f / FleshBorderWidth( vPsConst1[0] ); // ( 1.0f / g_flBorderWidthFromVmt )
 		vPsConst1[1] = vPsConst1[0] - 1.0f; // ( 1.0f / g_flBorderWidthFromVmt ) - 1.0f
 		pShaderAPI->SetPixelShaderConstant( 1, vPsConst1, 1 );
 
