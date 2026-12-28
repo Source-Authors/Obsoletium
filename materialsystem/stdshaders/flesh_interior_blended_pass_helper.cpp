@@ -151,6 +151,10 @@ static_assert( FleshBorderWidth( 0.0f ) == kMinFleshBorderWidth && FleshBorderWi
 void InitParamsFleshInteriorBlendedPass( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, FleshInteriorBlendedPassVars_t &info )
 {
 	SET_FLAGS2( MATERIAL_VAR2_SUPPORTS_HW_SKINNING );
+	// dimhotepus: The vertex shader builds its tangent space from TANGENT. Studiorender's
+	// dynamic meshes (software skinning or lighting, software flex) carry and skin tangents
+	// only for materials that ask, and without $bumpmap nothing else here did.
+	SET_FLAGS2( MATERIAL_VAR2_NEEDS_TANGENT_SPACES );
 
 	SET_PARAM_STRING_IF_NOT_DEFINED( info.m_nFleshCubeTexture, "env_cubemap" ); // Default to in-game env map
 	SET_PARAM_FLOAT_IF_NOT_DEFINED( info.m_nflBorderNoiseScale, kDefaultBorderNoiseScale );
@@ -191,7 +195,8 @@ void DrawFleshInteriorBlendedPass( CBaseVSShader *pShader, IMaterialVar** params
 		// Set stream format (note that this shader supports compression)
 		unsigned int flags = VERTEX_POSITION | VERTEX_NORMAL | VERTEX_FORMAT_COMPRESSED;
 		int nTexCoordCount = 1;
-		int userDataSize = 0;
+		// dimhotepus: 4: the tangent (TANGENT, user data), see NEEDS_TANGENT_SPACES above.
+		constexpr int userDataSize = 4;
 		pShaderShadow->VertexShaderVertexFormat( flags, nTexCoordCount, NULL, userDataSize );
 
 		bool bUseStaticControlFlow = g_pHardwareConfig->SupportsStaticControlFlow();
