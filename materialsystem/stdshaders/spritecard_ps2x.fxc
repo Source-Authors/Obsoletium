@@ -21,9 +21,11 @@
 
 const float4 g_Parameters	: register( c0 );
 const float4 g_DepthFeatheringConstants : register( c2 );
-// dimhotepus: Fog (mat_spritecard_fog). x: 1 on; y: 1 for premultiplied blending, where the fog
-// colour is weighted by alpha.
-const float4 g_FogControl	: register( c1 );
+// dimhotepus: x: 1 fog on (mat_spritecard_fog); y: 1 for premultiplied blending, where the fog
+// colour is weighted by alpha. With MAXLUMFRAMEBLEND2: z 1 blends the second sequence by max
+// luminance, 0 lerps (mat_spritecard_maxlum2 picks which material parameter counts); w 1 weights
+// it by the second sequence's frame blend, 0 by the first's as before.
+const float4 g_Control		: register( c1 );
 
 #define fAdditiveBlendWeight		g_Parameters.x
 #define fOverbrightFactor			g_Parameters.y
@@ -110,13 +112,14 @@ float4 main( PS_INPUT i ) : COLOR
 		if ( bMaxLumFrameBlend2 )
 		{
 			// blend between animation frames based upon max luminance
-			float tlum0 = dot( float3(.3, .59, .11), baseTex0.rgb * (1-i.blendfactor0.x));
-			float tlum1 = dot( float3(.3, .59, .11), baseTex1.rgb *    i.blendfactor0.x);
+			// dimhotepus: Weighted by the second sequence's frame blend (blendfactor0.z), as the lerp
+			// above; it took the first's (.x). Only when c1.z asks for it (mat_spritecard_maxlum2).
+			const float flBlend2 = lerp( i.blendfactor0.x, i.blendfactor0.z, g_Control.w );
+			float tlum0 = dot( float3(.3, .59, .11), baseTex0.rgb * (1-flBlend2));
+			float tlum1 = dot( float3(.3, .59, .11), baseTex1.rgb *    flBlend2);
 
-			if ( tlum0 > tlum1 )
-				rgb2 = baseTex0;
-			else
-				rgb2 = baseTex1;
+			const float4 vMaxLum = ( tlum0 > tlum1 ) ? baseTex0 : baseTex1;
+			rgb2 = ( g_Control.z != 0.0f ) ? vMaxLum : rgb2;
 		}
 
 		if ( nSequenceBlendMode == COMBINE_MODE_AVERAGE )
@@ -196,11 +199,11 @@ float4 main( PS_INPUT i ) : COLOR
 	// fogs, with the blended passes' fog (blended_pass_fog_fxc.h). The fog colour comes from the
 	// fog mode SpriteCard sets (black for additive blending, no fog with $nofog); premultiplied
 	// blending takes it times alpha. Range fog squared as BlendedPassFog does it.
-	// g_FogControl.x 0: as before.
+	// g_Control.x 0: as before.
 	blended_rgb.rgb *= LINEAR_LIGHT_SCALE;
 	const float flFogFactor = BlendedPassFogFactor( i.texCoord0.z, i.vScreenPos.z );
-	const float flFog = g_FogControl.x * lerp( flFogFactor * flFogFactor, flFogFactor, g_vBlendedPassEyePos_FogType.w );
-	const float3 vFogColor = g_LinearFogColor.rgb * lerp( 1.0f, blended_rgb.a, g_FogControl.y );
+	const float flFog = g_Control.x * lerp( flFogFactor * flFogFactor, flFogFactor, g_vBlendedPassEyePos_FogType.w );
+	const float3 vFogColor = g_LinearFogColor.rgb * lerp( 1.0f, blended_rgb.a, g_Control.y );
 	blended_rgb.rgb = lerp( blended_rgb.rgb, vFogColor, flFog );
 	return FinalOutput( blended_rgb, 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_NONE );
 #endif

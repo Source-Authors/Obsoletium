@@ -91,6 +91,22 @@ static ConVar mat_spritecard_fog( "mat_spritecard_fog", "1", FCVAR_NONE,
 	"loaded while it is 0 fog after they reload. Needs the new shaders.",
 	OnSpriteCardFogChanged );
 
+// dimhotepus: mat_spritecard_maxlum2 for the render thread, as mat_spritecard_fog.
+static std::atomic_bool s_bSpriteCardMaxLum2{ true };
+
+static void OnSpriteCardMaxLum2Changed( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bSpriteCardMaxLum2.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_spritecard_maxlum2( "mat_spritecard_maxlum2", "1", FCVAR_NONE,
+	"SpriteCard $dualsequence: 1 blends the second sequence's frames by max luminance when "
+	"$maxlumframeblend2 asks for it, weighted by that sequence's frame blend; 0 as before (Valve), "
+	"when $maxlumframeblend1 decided it with the first sequence's weights. Materials loaded "
+	"while it is 0 follow it after they reload. Needs the new shaders.",
+	OnSpriteCardMaxLum2Changed );
+
 
 #ifdef STDSHADER_DX9_DLL_EXPORT
 BEGIN_VS_SHADER_FLAGS( Spritecard, "Help for Spritecard", SHADER_NOT_EDITABLE )
@@ -238,6 +254,13 @@ SHADER_DRAW
 	SHADOW_STATE
 	{
 		bool bSecondSequence = params[DUALSEQUENCE]->GetIntValue() != 0;
+		// dimhotepus: MAXLUMFRAMEBLEND2 was set from $maxlumframeblend1, so $maxlumframeblend2 did
+		// nothing. With mat_spritecard_maxlum2 the variant is on for either, and c1.z picks which
+		// one counts; 0: $maxlumframeblend1 alone, as before. != 0: values above 1 picked another
+		// variant.
+		const bool bMaxLumFrameBlend1 = params[MAXLUMFRAMEBLEND1]->GetIntValue() != 0;
+		const bool bMaxLumFrameBlend2 = bSecondSequence && ( bMaxLumFrameBlend1 ||
+			( s_bSpriteCardMaxLum2.load( std::memory_order_relaxed ) && params[MAXLUMFRAMEBLEND2]->GetIntValue() != 0 ) );
 		bool bExtractGreenAlpha = (! bDX8 ) && ( params[EXTRACTGREENALPHA]->GetIntValue() != 0 );
 		bool bBlendFrames = (! bDX8 ) && ( params[BLENDFRAMES]->GetIntValue() != 0 );
 		if ( nSplineType )
@@ -415,8 +438,8 @@ SHADER_DRAW
 				SET_STATIC_PIXEL_SHADER_COMBO( ANIMBLEND, bBlendFrames );
 				SET_STATIC_PIXEL_SHADER_COMBO( DUALSEQUENCE, bSecondSequence );
 				SET_STATIC_PIXEL_SHADER_COMBO( SEQUENCE_BLEND_MODE, bSecondSequence ? params[SEQUENCE_BLEND_MODE]->GetIntValue() : 0 );
-				SET_STATIC_PIXEL_SHADER_COMBO( MAXLUMFRAMEBLEND1, params[MAXLUMFRAMEBLEND1]->GetIntValue() );
-				SET_STATIC_PIXEL_SHADER_COMBO( MAXLUMFRAMEBLEND2, bSecondSequence? params[MAXLUMFRAMEBLEND1]->GetIntValue() : 0 );
+				SET_STATIC_PIXEL_SHADER_COMBO( MAXLUMFRAMEBLEND1, bMaxLumFrameBlend1 );
+				SET_STATIC_PIXEL_SHADER_COMBO( MAXLUMFRAMEBLEND2, bMaxLumFrameBlend2 );
 				SET_STATIC_PIXEL_SHADER_COMBO( COLORRAMP, bUseRampTexture );
 				SET_STATIC_PIXEL_SHADER_COMBO( EXTRACTGREENALPHA, bExtractGreenAlpha );
 				SET_STATIC_PIXEL_SHADER_COMBO( DEPTHBLEND, bDepthBlend );
@@ -434,8 +457,8 @@ SHADER_DRAW
 				SET_STATIC_PIXEL_SHADER_COMBO( ADDSELF, bAddSelf );
 				SET_STATIC_PIXEL_SHADER_COMBO( ANIMBLEND, bBlendFrames );
 				SET_STATIC_PIXEL_SHADER_COMBO( SEQUENCE_BLEND_MODE, bSecondSequence ? params[SEQUENCE_BLEND_MODE]->GetIntValue() : 0 );
-				SET_STATIC_PIXEL_SHADER_COMBO( MAXLUMFRAMEBLEND1, params[MAXLUMFRAMEBLEND1]->GetIntValue() );
-				SET_STATIC_PIXEL_SHADER_COMBO( MAXLUMFRAMEBLEND2, bSecondSequence? params[MAXLUMFRAMEBLEND1]->GetIntValue() : 0 );
+				SET_STATIC_PIXEL_SHADER_COMBO( MAXLUMFRAMEBLEND1, bMaxLumFrameBlend1 );
+				SET_STATIC_PIXEL_SHADER_COMBO( MAXLUMFRAMEBLEND2, bMaxLumFrameBlend2 );
 				SET_STATIC_PIXEL_SHADER_COMBO( COLORRAMP, bUseRampTexture );
 				SET_STATIC_PIXEL_SHADER_COMBO( EXTRACTGREENALPHA, bExtractGreenAlpha );
 				SET_STATIC_PIXEL_SHADER( spritecard_ps20 );
@@ -521,8 +544,14 @@ SHADER_DRAW
 		// dimhotepus: Fog for the new pixel shaders, as the blended passes over VertexLitGeneric
 		// fog (blended_pass_fog_fxc.h), and c1: x 1 on, y 1 premultiplied (fog colour times alpha).
 		SetConstantFogRegisters( pShaderAPI );
-		const float vFogControl[4] = { bFog ? 1.0f : 0.0f, bPremultiplied ? 1.0f : 0.0f, 0.0f, 0.0f };
-		pShaderAPI->SetPixelShaderConstant( 1, vFogControl, 1 );
+		// dimhotepus: c1.z 1 blends the second sequence by max luminance (MAXLUMFRAMEBLEND2 on), as
+		// $maxlumframeblend2 says (mat_spritecard_maxlum2) or $maxlumframeblend1 did; c1.w 1 weights
+		// by the second sequence's frame blend, 0 by the first's as before.
+		const bool bMaxLum2Fix = s_bSpriteCardMaxLum2.load( std::memory_order_relaxed );
+		const bool bMaxLum2 = params[bMaxLum2Fix ? MAXLUMFRAMEBLEND2 : MAXLUMFRAMEBLEND1]->GetIntValue() != 0;
+		const float vControl[4] = { bFog ? 1.0f : 0.0f, bPremultiplied ? 1.0f : 0.0f,
+			bMaxLum2 ? 1.0f : 0.0f, bMaxLum2Fix ? 1.0f : 0.0f };
+		pShaderAPI->SetPixelShaderConstant( 1, vControl, 1 );
 #if !defined( STDSHADER_DX11 )
 		if ( bFog )
 		{
