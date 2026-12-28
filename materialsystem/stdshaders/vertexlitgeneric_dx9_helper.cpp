@@ -112,6 +112,16 @@ void InitParamsVertexLitGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** para
 		params[info.m_nSelfIllumTint]->SetVecValue( 1.0f, 1.0f, 1.0f );
 	}
 
+	// dimhotepus: ( 0 1 1 ): no bias, brightness 1, exponent 1, what InitParamsSkin_DX9
+	// and the draw time fallbacks meant. InitParamsSkin_DX9 runs only for
+	// $basemapalphaphongmask 1 (WantsSkinShader sees no textures before they load), and
+	// IsDefined is true at draw time: the VEC4 type default ( 0 0 0 0 ) gave brightness
+	// 0, so $selfillumfresnel turned the self-illuminated area black.
+	if ( ( info.m_nSelfIllumFresnelMinMaxExp != -1 ) && ( !params[info.m_nSelfIllumFresnelMinMaxExp]->IsDefined() ) )
+	{
+		params[info.m_nSelfIllumFresnelMinMaxExp]->SetVecValue( 0.0f, 1.0f, 1.0f );
+	}
+
 
 	if ( WantsSkinShader( params, info ) )
 	{
