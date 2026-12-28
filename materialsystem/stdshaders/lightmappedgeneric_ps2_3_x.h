@@ -320,7 +320,12 @@ float4 main( PS_INPUT i ) : COLOR
 
 	if( bBaseTexture2 )
 	{
-#if (SELFILLUM == 0) && (PIXELFOGTYPE != PIXEL_FOG_TYPE_HEIGHT) && (FANCY_BLENDING)
+		// dimhotepus: Also with $selfillum and under height fog (water fog volumes:
+		// underwater, seen through the water surface). There the blend was the
+		// plain vertex alpha one and $maskedblending a 50/50 mix. Nothing needed
+		// that: the vertex shader writes TEXCOORD3.zw and the C++ binds the texture
+		// in every combo.
+#if FANCY_BLENDING
 		float4 modt=tex2D(BlendModulationSampler,i.lightmapTexCoord3.zw);
 #if MASKEDBLENDING
 		// FXC is unable to optimize this, despite blendfactor=0.5 above
