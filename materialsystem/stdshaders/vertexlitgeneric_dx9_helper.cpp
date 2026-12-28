@@ -49,7 +49,21 @@
 static ConVar mat_fullbright( "mat_fullbright","0", FCVAR_CHEAT );
 static ConVar r_lightwarpidentity( "r_lightwarpidentity","0", FCVAR_CHEAT );
 
-static inline bool WantsSkinShader( IMaterialVar** params, const VertexLitGeneric_DX9_Vars_t &info )
+// dimhotepus: How WantsSkinShader tests texture variables: Loaded once SHADER_INIT
+// loaded them (a name that fails to load becomes the error texture, still a texture),
+// Named before that, while they hold names.
+enum class SkinTextures
+{
+	Loaded,
+	Named
+};
+
+[[nodiscard]] static inline bool IsSkinTextureSet( IMaterialVar *pVar, SkinTextures textures )
+{
+	return textures == SkinTextures::Loaded ? pVar->IsTexture() : pVar->IsDefined();
+}
+
+static inline bool WantsSkinShader( IMaterialVar** params, const VertexLitGeneric_DX9_Vars_t &info, SkinTextures textures )
 {
 	if ( info.m_nPhong == -1)								// Don't use skin without Phong
 		return false;
@@ -57,7 +71,7 @@ static inline bool WantsSkinShader( IMaterialVar** params, const VertexLitGeneri
 	if ( params[info.m_nPhong]->GetIntValue() == 0 )		// Don't use skin without Phong turned on
 		return false;
 
-	if ( ( info.m_nDiffuseWarpTexture != -1 ) && params[info.m_nDiffuseWarpTexture]->IsTexture() ) // If there's Phong and diffuse warp do skin
+	if ( ( info.m_nDiffuseWarpTexture != -1 ) && IsSkinTextureSet( params[info.m_nDiffuseWarpTexture], textures ) ) // If there's Phong and diffuse warp do skin
 		return true;
 
 	if ( ( info.m_nBaseMapAlphaPhongMask != -1 ) && params[info.m_nBaseMapAlphaPhongMask]->GetIntValue() != 1 )
@@ -65,11 +79,19 @@ static inline bool WantsSkinShader( IMaterialVar** params, const VertexLitGeneri
 		if ( info.m_nBumpmap == -1 )						// Don't use without a bump map
 			return false;
 
-		if ( !params[info.m_nBumpmap]->IsTexture() )		// Don't use if the texture isn't specified
+		if ( !IsSkinTextureSet( params[info.m_nBumpmap], textures ) )		// Don't use if the texture isn't specified
 			return false;
 	}
 
 	return true;
+}
+
+// dimhotepus: Whether DrawVertexLitGeneric_DX9 draws with Skin. SHADER_INIT asks too,
+// on texture names, so InitSkin_DX9 loads exactly the materials Skin draws.
+[[nodiscard]] static inline bool DrawsWithSkinShader( IMaterialVar** params, const VertexLitGeneric_DX9_Vars_t &info, SkinTextures textures )
+{
+	return WantsSkinShader( params, info, textures ) && g_pHardwareConfig->SupportsPixelShaders_2_b() &&
+		g_pConfig->UseBumpmapping() && g_pConfig->UsePhong();
 }
 
 //-----------------------------------------------------------------------------
@@ -161,7 +183,10 @@ void InitParamsVertexLitGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** para
 	}
 
 
-	if ( WantsSkinShader( params, info ) )
+	// dimhotepus: Loaded as before, though nothing is loaded yet: only
+	// $basemapalphaphongmask 1 materials take InitParamsSkin_DX9 here. The others keep
+	// the defaults and envmap mask rules below, which Valve's content was made with.
+	if ( WantsSkinShader( params, info, SkinTextures::Loaded ) )
 	{
 		if ( !g_pHardwareConfig->SupportsPixelShaders_2_b() || !g_pConfig->UsePhong() )
 		{
@@ -302,10 +327,13 @@ void InitVertexLitGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, bo
 	//		bNeedsSkinBecauseOfDetail = true;
 	//}
 
-	if ( bNeedsSkinBecauseOfDetail || 
-		 ( info.m_nPhong != -1 && 
-		   params[info.m_nPhong]->GetIntValue() && 
-		 g_pHardwareConfig->SupportsPixelShaders_2_b() ) )
+	// dimhotepus: Load for the shader DrawVertexLitGeneric_DX9 draws with. This took
+	// InitSkin_DX9 for any $phong 1 on ps_2_b, so $phong without $bumpmap,
+	// $lightwarptexture or $basemapalphaphongmask (or with mat_phong 0 / mat_bumpmap 0)
+	// drew with VertexLitGeneric loaded as Skin: $envmapmask never loaded (unmasked
+	// envmap) and $envmapsphere loaded as a cube map.
+	if ( bNeedsSkinBecauseOfDetail ||
+		 DrawsWithSkinShader( params, info, SkinTextures::Named ) )
 	{
 		InitSkin_DX9( pShader, params, info );
 		return;
@@ -1586,7 +1614,7 @@ void DrawVertexLitGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, IS
 	IShaderShadow* pShaderShadow, bool bVertexLitGeneric, VertexLitGeneric_DX9_Vars_t &info, VertexCompressionType_t vertexCompression,
 								CBasePerMaterialContextData **pContextDataPtr )
 {
-	if ( WantsSkinShader( params, info ) && g_pHardwareConfig->SupportsPixelShaders_2_b() && g_pConfig->UseBumpmapping() && g_pConfig->UsePhong() )
+	if ( DrawsWithSkinShader( params, info, SkinTextures::Loaded ) )
 	{
 		DrawSkin_DX9( pShader, params, pShaderAPI, pShaderShadow, info, vertexCompression, pContextDataPtr );
 		return;
