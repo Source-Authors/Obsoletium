@@ -68,7 +68,11 @@
 const float4 g_EnvmapTint_TintReplaceFactor		: register( c0 );
 const float4 g_DiffuseModulation				: register( c1 );
 const float4 g_EnvmapContrast_ShadowTweaks		: register( c2 );
-const float3 g_EnvmapSaturation					: register( c3 );
+// dimhotepus: w is the $selfillummask control the C++ already sets (as for the
+// non-bump shader): 1 with a mask, 0 without.
+const float4 g_EnvmapSaturation_SelfIllumMask	: register( c3 );
+#define g_EnvmapSaturation			g_EnvmapSaturation_SelfIllumMask.xyz
+#define g_SelfIllumMaskControl		g_EnvmapSaturation_SelfIllumMask.w
 const float4 g_SelfIllumTint_and_BlendFactor	: register( c4 );
 #define g_SelfIllumTint ( g_SelfIllumTint_and_BlendFactor.rgb)
 #define g_DetailBlendFactor (g_SelfIllumTint_and_BlendFactor.w)
@@ -106,6 +110,7 @@ sampler RandRotSampler						: register( s6 );	// RandomRotation sampler
 sampler FlashlightSampler					: register( s7 );
 SHADOW_DEPTH_SAMPLER_DECLARE( ShadowDepthSampler, 8 );	// Flashlight shadow depth map sampler
 sampler DiffuseWarpSampler					: register( s9 );	// Lighting warp sampler (1D texture for diffuse lighting modification)
+sampler SelfIllumMaskSampler				: register( s11 );	// selfillummask
 
 struct PS_INPUT
 {
@@ -317,8 +322,13 @@ float4 main( PS_INPUT i ) : COLOR
 				diffuseComponent = lerp( diffuseComponent, selfIllumComponent, baseColor.a * saturate( flSelfIllumFresnel ) );
 			#endif
 		#else
+			// dimhotepus: Blend by $selfillummask like the non-bump shader and Skin, not
+			// by base alpha only: an opaque base made the whole model self-illuminated.
+			// Without a mask s11 is black and c3.w is 0, so this stays base alpha.
+			float3 vSelfIllumMask = tex2D( SelfIllumMaskSampler, i.baseTexCoord2_tangentSpaceVertToEyeVectorXY.xy ).xyz;
+			vSelfIllumMask = lerp( baseColor.aaa, vSelfIllumMask, g_SelfIllumMaskControl );
 			float3 selfIllumComponent = g_SelfIllumTint * albedo;
-			diffuseComponent = lerp( diffuseComponent, selfIllumComponent, baseColor.a );
+			diffuseComponent = lerp( diffuseComponent, selfIllumComponent, vSelfIllumMask );
 		#endif
 	}
 #endif
