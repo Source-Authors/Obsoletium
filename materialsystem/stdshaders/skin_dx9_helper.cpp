@@ -271,6 +271,17 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 	bool hasDetailTexture = ( info.m_nDetail != -1 ) && params[info.m_nDetail]->IsTexture();
 	int nDetailBlendMode = ( hasDetailTexture && info.m_nDetailTextureCombineMode != -1 ) ? params[info.m_nDetailTextureCombineMode]->GetIntValue() : 0;
 
+	// dimhotepus: skin_ps20b takes $detailblendmode 0..6. A mode past that ran the
+	// static combo index into the next combos (detail off and rim light on, or no
+	// pixel shader): draw without the detail.
+	constexpr int kMaxSkinDetailBlendMode = 6;
+	if ( hasDetailTexture && !IsDetailBlendModeSupported( params[info.m_nDetail], nDetailBlendMode,
+			kMaxSkinDetailBlendMode, "with $phong" ) )
+	{
+		hasDetailTexture = false;
+		nDetailBlendMode = 0;
+	}
+
 	bool bBlendTintByBaseAlpha = IsBoolSet( info.m_nBlendTintByBaseAlpha, params ) && !bHasSelfIllum;	// Pixel shader can't do both BLENDTINTBYBASEALPHA and SELFILLUM, so let selfillum win
 
 	float flTintReplacementAmount = GetFloatParam( info.m_nTintReplacesBaseColor, params );

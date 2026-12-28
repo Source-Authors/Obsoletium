@@ -140,5 +140,13 @@ void DrawVertexLitGeneric_DX9( CBaseVSShader *pShader, IMaterialVar** params, IS
 							   CBasePerMaterialContextData **pContextDataPtr
 	);
 
+// dimhotepus: Whether a pixel shader whose DETAIL_BLEND_MODE static combo is
+// 0..nMaxDetailBlendMode takes $detailblendmode nDetailBlendMode. A mode past that
+// ran the static combo index into the next combos: a wrong or no pixel shader. If
+// not, warns once per material (pszWhere names the shader) and the caller draws
+// without $detail.
+[[nodiscard]] bool IsDetailBlendModeSupported( IMaterialVar *pDetailVar, int nDetailBlendMode,
+	int nMaxDetailBlendMode, const char *pszWhere );
+
 
 #endif // VERTEXLITGENERIC_DX9_HELPER_H

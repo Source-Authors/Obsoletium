@@ -39,6 +39,9 @@
 
 #include "commandbuilder.h"
 #include "convar.h"
+#include "materialsystem/imaterial.h"
+#include "tier0/threadtools.h"
+#include "tier1/utlsymbol.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
@@ -67,6 +70,41 @@ static inline bool WantsSkinShader( IMaterialVar** params, const VertexLitGeneri
 	}
 
 	return true;
+}
+
+//-----------------------------------------------------------------------------
+// $detailblendmode out of a pixel shader's range, see the header.
+//-----------------------------------------------------------------------------
+bool IsDetailBlendModeSupported( IMaterialVar *pDetailVar, int nDetailBlendMode,
+	int nMaxDetailBlendMode, const char *pszWhere )
+{
+	if ( nDetailBlendMode >= 0 && nDetailBlendMode <= nMaxDetailBlendMode )
+		return true;
+
+	// dimhotepus: Every snapshot and draw of the material asks, on the main and the
+	// material system threads: warn once per material name.
+	static CThreadFastMutex s_WarnedMutex;
+	static CUtlSymbolTable s_WarnedMaterials( 0, 32, true );
+
+	const IMaterial *pMaterial = pDetailVar ? pDetailVar->GetOwningMaterial() : nullptr;
+	const char *pszMaterial = pMaterial ? pMaterial->GetName() : "(unknown)";
+
+	bool bFirstTime;
+	{
+		AUTO_LOCK( s_WarnedMutex );
+		bFirstTime = !s_WarnedMaterials.Find( pszMaterial ).IsValid();
+		if ( bFirstTime )
+		{
+			s_WarnedMaterials.AddString( pszMaterial );
+		}
+	}
+
+	if ( bFirstTime )
+	{
+		Warning( "Material %s: $detailblendmode %d is not supported %s (0..%d), drawing without $detail.\n",
+			pszMaterial, nDetailBlendMode, pszWhere, nMaxDetailBlendMode );
+	}
+	return false;
 }
 
 int g_nSnapShots;
@@ -425,8 +463,26 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 		{
 			nDetailBlendMode = 5;								// skip fancy threshold blending if ps2.0
 		}
-		if ( ( nDetailBlendMode == 3 ) || ( nDetailBlendMode == 8 ) || ( nDetailBlendMode == 9 ) )
-			nDetailTranslucencyTexture = info.m_nDetail;
+
+		// dimhotepus: vertexlit_and_unlit_generic_bump_ps2x takes $detailblendmode 0..6,
+		// vertexlit_and_unlit_generic_ps2x 0..9. Decided without the flashlight (which
+		// turns lightwarp off), so all passes of a material draw the detail, or none.
+		constexpr int kMaxDetailBlendModeBump = 6;
+		constexpr int kMaxDetailBlendMode = 9;
+		const bool bBumpShader = bHasBump || ( hasDiffuseLighting &&
+			( info.m_nDiffuseWarpTexture != -1 ) && params[info.m_nDiffuseWarpTexture]->IsTexture() );
+		if ( IsDetailBlendModeSupported( params[info.m_nDetail], nDetailBlendMode,
+				bBumpShader ? kMaxDetailBlendModeBump : kMaxDetailBlendMode,
+				bBumpShader ? "with $bumpmap or $lightwarptexture" : "by VertexLitGeneric / UnlitGeneric" ) )
+		{
+			if ( ( nDetailBlendMode == 3 ) || ( nDetailBlendMode == 8 ) || ( nDetailBlendMode == 9 ) )
+				nDetailTranslucencyTexture = info.m_nDetail;
+		}
+		else
+		{
+			bHasDetailTexture = false;
+			nDetailBlendMode = 0;
+		}
 	}
 
 	bool bBlendTintByBaseAlpha = IsBoolSet( info.m_nBlendTintByBaseAlpha, params );
