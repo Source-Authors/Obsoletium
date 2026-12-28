@@ -253,8 +253,9 @@ BEGIN_VS_SHADER( VertexLitGeneric, "Help for VertexLitGeneric" )
 				return true;
 			// else, not cloaking this frame, so check flag2 in case the base material still needs it
 		}
-		if ( params[SHEENPASSENABLED]->GetIntValue() ) // If material supports weapon sheen
-			return true;
+		// dimhotepus: No frame buffer copy for the weapon sheen: weapon_sheen_pass_ps2x.fxc reads
+		// only the bump, sheen and mask maps. Asking for it copied the frame buffer for every
+		// sheen viewmodel and translucent model, and left translucent ones out of water views.
 
 		// Check flag2 if not drawing cloak pass
 		return IS_FLAG2_SET( MATERIAL_VAR2_NEEDS_POWER_OF_TWO_FRAME_BUFFER_TEXTURE ); 

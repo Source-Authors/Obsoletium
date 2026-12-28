@@ -177,8 +177,8 @@ void DrawWeaponSheenPass( CBaseVSShader *pShader, IMaterialVar** params, IShader
 #endif
 
 		// Textures
-		pShaderShadow->EnableTexture( SHADER_SAMPLER0, true ); // Refraction texture
-		pShaderShadow->EnableSRGBRead( SHADER_SAMPLER0, true );
+		// dimhotepus: No refraction texture in sampler 0: the pixel shader never reads it, and
+		// the material asks for no frame buffer copy (NeedsPowerOfTwoFrameBufferTexture).
 		if ( bBumpMapping )
 		{
 			pShaderShadow->EnableTexture( SHADER_SAMPLER1, true ); // Bump
@@ -274,7 +274,6 @@ void DrawWeaponSheenPass( CBaseVSShader *pShader, IMaterialVar** params, IShader
 #endif
 
 		// Bind textures
-		pShaderAPI->BindStandardTexture( SHADER_SAMPLER0, TEXTURE_FRAME_BUFFER_FULL_TEXTURE_0 ); // Refraction Map
 		if ( bBumpMapping )
 		{
 			pShader->BindTexture( SHADER_SAMPLER1, info.m_nBumpmap, info.m_nBumpFrame );
