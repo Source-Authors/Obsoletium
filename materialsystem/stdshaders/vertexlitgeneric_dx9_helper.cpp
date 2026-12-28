@@ -463,7 +463,11 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 	bool hasDiffuseLighting = bVertexLitGeneric;
 /*^*/ // 	printf("\t\t[%d] bVertexLitGeneric\n",(int)bVertexLitGeneric);
 
-	if ( IS_FLAG_SET(MATERIAL_VAR_ENVMAPSPHERE) )
+	// dimhotepus: X360 only, where the flashlight is lit in the base pass. On PC the
+	// flashlight is a pass of its own, with the envmap off: turned off, it drew the
+	// base pass again, so translucent / additive $envmapsphere blended twice and
+	// opaque painted over its decals (studiorender draws them before the flashlight).
+	if ( IsX360() && IS_FLAG_SET(MATERIAL_VAR_ENVMAPSPHERE) )
 	{
 		bHasFlashlight = false;
 	}
