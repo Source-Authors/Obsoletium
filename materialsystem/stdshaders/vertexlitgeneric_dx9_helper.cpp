@@ -533,7 +533,11 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 
 	
 	bool bHasVertexColor = bVertexLitGeneric ? false : IS_FLAG_SET( MATERIAL_VAR_VERTEXCOLOR );
-	bool bHasVertexAlpha = bVertexLitGeneric ? false : IS_FLAG_SET( MATERIAL_VAR_VERTEXALPHA );
+	// dimhotepus: $vertexalphatest (UnlitGeneric) brings the vertex alpha too. It was set
+	// in the snapshot only: the vertex color was streamed, but the draw sent
+	// g_fVertexAlpha 0, so the pixel shader never applied the vertex alpha.
+	const bool bVertexAlphaTest = ( info.m_nVertexAlphaTest != -1 ) && ( params[info.m_nVertexAlphaTest]->GetIntValue() > 0 );
+	const bool bHasVertexAlpha = ( bVertexLitGeneric ? false : IS_FLAG_SET( MATERIAL_VAR_VERTEXALPHA ) ) || bVertexAlphaTest;
 /*^*/ // 	printf("\t\t[%d] bHasVertexColor\n",(int)bHasVertexColor);
 /*^*/ // 	printf("\t\t[%d] bHasVertexAlpha\n",(int)bHasVertexAlpha);
 	
@@ -560,11 +564,6 @@ static void DrawVertexLitGeneric_DX9_Internal( CBaseVSShader *pShader, IMaterial
 			bool hasNormalMapAlphaEnvmapMask = IS_FLAG_SET( MATERIAL_VAR_NORMALMAPALPHAENVMAPMASK );
 			
 			
-			if ( info.m_nVertexAlphaTest != -1 && params[info.m_nVertexAlphaTest]->GetIntValue() > 0 )
-			{
-				bHasVertexAlpha = true;
-			}
-
 			// look at color and alphamod stuff.
 			// Unlit generic never uses the flashlight
 			if ( bHasSelfIllumFresnel )
