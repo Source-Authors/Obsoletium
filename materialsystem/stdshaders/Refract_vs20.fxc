@@ -107,14 +107,15 @@ VS_OUTPUT main( const VS_INPUT v )
 	o.vRefractXYW = float3(vRefractPos.x, vRefractPos.y, vProjPos.w);
 
 	// Compute fog based on the position
-	float3 vWorldPos = mul( v.vPos, cModel[0] );
-	o.fogFactorW = CalcFog( vWorldPos, vProjPos, FOGTYPE_RANGE );
+	o.fogFactorW = CalcFog( worldPos, vProjPos, FOGTYPE_RANGE );
 #if !defined( _X360 )
 	o.vFog = o.fogFactorW;
 #endif
 
 	// Eye vector
-	float3 vWorldEyeVect = normalize( cEyePos - vWorldPos );
+	// dimhotepus: From the skinned position. mul( v.vPos, cModel[0] ) was the position bone 0
+	// alone gives the vertex: wrong on skinned models for vertices of other bones.
+	float3 vWorldEyeVect = normalize( cEyePos - worldPos );
 	o.vWorldViewVector.xyz = -vWorldEyeVect.xyz;
 
 	// Transform to the tangent space

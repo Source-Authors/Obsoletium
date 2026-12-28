@@ -229,7 +229,10 @@ float4 main( PS_INPUT i ) : COLOR
 
 	float3 worldSpaceNormal = Vec3TangentToWorld( vNormal.xyz, i.vWorldNormal, i.vWorldTangent, i.vWorldBinormal );
 
-	float3 reflectVect = CalcReflectionVectorUnnormalized( worldSpaceNormal, i.vTangentVertToEyeVector );
+	// dimhotepus: The world space vertex to eye vector. vTangentVertToEyeVector is in
+	// tangent space: with the world space normal the reflection followed the surface,
+	// not the view.
+	float3 reflectVect = CalcReflectionVectorUnnormalized( worldSpaceNormal, -i.vWorldViewVector );
 	float3 specularLighting = texCUBE( EnvmapSampler, reflectVect );
 	specularLighting *= specularFactor;
 	specularLighting *= g_EnvmapTint;
