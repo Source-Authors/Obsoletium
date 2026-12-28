@@ -1433,6 +1433,11 @@ bool CShaderAPIDx11::IsRenderTarget0Multisampled() {
   return GetRenderTargetInfo(0, rt) && rt.m_nSamples > 1;
 }
 
+bool CShaderAPIDx11::IsAlphaToCoverageOn() {
+  return m_DynamicState.m_bAlphaToCoverage &&
+         g_pShaderDeviceDx11->IsAAEnabled() && IsRenderTarget0Multisampled();
+}
+
 void CShaderAPIDx11::CommitPipelineState(const ShadowState_t &shadow) {
   const CSnapshotTableDx11::CurrentState_t &overrides =
       m_SnapshotTable.CurrentState();
@@ -1463,8 +1468,7 @@ void CShaderAPIDx11::CommitPipelineState(const ShadowState_t &shadow) {
     // dimhotepus: Only while the bound target is multisampled.  On a single
     // sampled target A2C drops alpha below 0.5, so $alphatestreference 0.3
     // fences lost wires in water reflections, refractions and RT cameras.
-    in.m_bAlphaToCoverage = m_DynamicState.m_bAlphaToCoverage && msaa &&
-                            IsRenderTarget0Multisampled();
+    in.m_bAlphaToCoverage = IsAlphaToCoverageOn();
 
     const StateKey key = MakeBlendKey(in);
     ID3D11BlendState *state;
@@ -1631,8 +1635,12 @@ void CShaderAPIDx11::CommitConstants(const ShadowState_t &shadow) {
   auto context = g_pShaderDeviceDx11->Context();
 
   // Alpha test, see FinalOutput in common_ps_fxc.h.
+  // dimhotepus: Not while alpha goes to coverage. D3D9 vendor A2C (NVIDIA ATOC,
+  // AMD A2M) turns the alpha test into coverage, the reference plays no part.
+  // Clipping below it as well cut off the lower half of the edge ramp: fences
+  // and foliage got harder, thinner edges than with D3D9.
   float alpha_test[4];
-  if (shadow.m_AlphaTestEnable) {
+  if (shadow.m_AlphaTestEnable && !IsAlphaToCoverageOn()) {
     alpha_test[0] = shadow.m_AlphaRef / 255.0f;
     float less = 0, equal = 0, greater = 0;
     switch (shadow.m_AlphaFunc) {

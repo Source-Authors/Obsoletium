@@ -896,7 +896,9 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   int GetMatrixStack(MaterialMatrixMode_t mode) const;
   [[nodiscard]] bool MatrixIsChanging(TransformType_t transform = TRANSFORM_IS_GENERAL);
   void UpdateMatrixTransform(TransformType_t transform = TRANSFORM_IS_GENERAL);
+
   // dimhotepus: UpdateMatrixTransform without device calls.
+
   void MarkMatrixTransformChanged(TransformType_t transform);
   const DirectX::XMMATRIX &GetProjectionMatrix();
   const DirectX::XMMATRIX &GetTransform(int i);
@@ -946,6 +948,10 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   // dimhotepus: Whether render target 0 (its depth target when drawing depth
   // only) is multisampled: alpha to coverage is only on then.
   [[nodiscard]] bool IsRenderTarget0Multisampled();
+  // dimhotepus: Whether this draw converts alpha to coverage: the snapshot asks
+  // (alpha test, no blending), mat_alphacoverage, MSAA and a multisampled target.
+  // The blend state and the alpha test constants both go by it.
+  [[nodiscard]] bool IsAlphaToCoverageOn();
   void CommitTextures(const ShadowState_t &shadow);
   // Unbinds every shader resource before outputs change: D3D11 refuses a
   // resource bound as input and output at once (warns and unbinds it).
