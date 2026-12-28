@@ -424,6 +424,14 @@ BEGIN_VS_SHADER( VertexLitGeneric, "Help for VertexLitGeneric" )
 
 	SHADER_DRAW
 	{
+		// dimhotepus: On PC the flashlight is a pass of its own that only adds the
+		// light (X360 draws it in the base pass). Sheen, emissive scroll and flesh
+		// interior draw in the base pass only: emissive (additive) doubled under the
+		// flashlight, sheen and flesh (blended) were applied twice. The cloak pass
+		// stays: drawn again, it hides the added light where the model is cloaked.
+		// Snapshot and draw agree: UsingFlashlight is the snapshot's flashlight modulation.
+		const bool bFlashlightOnlyPass = !IsX360() && UsingFlashlight( params );
+
 		// Skip the standard rendering if cloak pass is fully opaque
 		bool bDrawStandardPass = true;
 		if ( params[CLOAKPASSENABLED]->GetIntValue() && ( pShaderShadow == NULL ) ) // && not snapshotting
@@ -451,7 +459,7 @@ BEGIN_VS_SHADER( VertexLitGeneric, "Help for VertexLitGeneric" )
 
 		// Weapon sheen pass 
 		// only if doing standard as well (don't do it if cloaked)
-		if ( params[SHEENPASSENABLED]->GetIntValue() )
+		if ( params[SHEENPASSENABLED]->GetIntValue() && !bFlashlightOnlyPass )
 		{
 			WeaponSheenPassVars_t info;
 			SetupVarsWeaponSheenPass( info );
@@ -484,7 +492,7 @@ BEGIN_VS_SHADER( VertexLitGeneric, "Help for VertexLitGeneric" )
 		}
 
 		// Emissive Scroll Pass
-		if ( params[EMISSIVEBLENDENABLED]->GetIntValue() )
+		if ( params[EMISSIVEBLENDENABLED]->GetIntValue() && !bFlashlightOnlyPass )
 		{
 			// If ( snapshotting ) or ( we need to draw this frame )
 			if ( ( pShaderShadow != NULL ) || ( params[EMISSIVEBLENDSTRENGTH]->GetFloatValue() > 0.0f ) )
@@ -501,7 +509,7 @@ BEGIN_VS_SHADER( VertexLitGeneric, "Help for VertexLitGeneric" )
 		}
 
 		// Flesh Interior Pass
-		if ( params[FLESHINTERIORENABLED]->GetIntValue() )
+		if ( params[FLESHINTERIORENABLED]->GetIntValue() && !bFlashlightOnlyPass )
 		{
 			// If ( snapshotting ) or ( we need to draw this frame )
 			if ( ( pShaderShadow != NULL ) || ( true ) )
