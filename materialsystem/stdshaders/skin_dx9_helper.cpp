@@ -294,7 +294,9 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 		bool bHasNormal = params[info.m_nBumpmap]->IsTexture();
 		bool bCanUseBaseAlphaPhongMaskFastPath = (info.m_nBaseMapAlphaPhongMask != -1) && ( params[info.m_nBaseMapAlphaPhongMask]->GetIntValue() != 0 );
 
-		if ( ! ( params[info.m_nBaseTexture]->GetTextureValue()->IsTranslucent() ) )
+		// dimhotepus: No $basetexture counts as opaque, as the error texture which
+		// GetTextureValue() returned for it did, without its "Invalid texture value".
+		if ( !bHasBaseTexture || !params[info.m_nBaseTexture]->GetTextureValue()->IsTranslucent() )
 			bCanUseBaseAlphaPhongMaskFastPath = true;
 		
 		pContextData->m_bFastPath =
@@ -319,10 +321,10 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 		int nShadowFilterMode = 0;
 		if( bHasFlashlight )
 		{
-			if (params[info.m_nBaseTexture]->IsTexture())
-			{
-				pShader->SetAdditiveBlendingShadowState( info.m_nBaseTexture, true );
-			}
+			// dimhotepus: Also without $basetexture. Blending was enabled below with the
+			// default ONE / ZERO, so the flashlight pass replaced the model: black outside
+			// the cone. Without a texture this goes by $alpha and vertex alpha.
+			pShader->SetAdditiveBlendingShadowState( info.m_nBaseTexture, true );
 
 			if( bIsAlphaTested )
 			{
@@ -341,10 +343,9 @@ void DrawSkin_DX9_Internal( CBaseVSShader *pShader, IMaterialVar** params, IShad
 		}
 		else // not flashlight pass
 		{
-			if (params[info.m_nBaseTexture]->IsTexture())
-			{
-				pShader->SetDefaultBlendingShadowState( info.m_nBaseTexture, true );
-			}
+			// dimhotepus: Also without $basetexture, so $alpha, vertex alpha and $additive
+			// blend, as EvaluateBlendRequirements above (alpha writes) already assumed.
+			pShader->SetDefaultBlendingShadowState( info.m_nBaseTexture, true );
 
 			if ( bHasEnvmap )
 			{
