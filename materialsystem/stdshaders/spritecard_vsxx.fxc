@@ -12,8 +12,17 @@
 
 #include "common_vs_fxc.h"
 
+#if ORIENTATION == 2
+// dimhotepus: Orientation 2's axes, in the registers orientation 0 takes for its matrices:
+// [0].xyz the texture's top, [1].xyz its left, [2].xyz the normal, from $orientationMatrix (the
+// particle system's orientation control point, mat_spritecard_orientation); [0].w 1 tilts the
+// texture's right toward the normal by the particle's yaw (orientation_type 3). X, Y, Z and 0
+// draw as before.
+const float4 cOrientationAxes[3]	: register(SHADER_SPECIFIC_CONST_0);
+#else
 const float4x3 cModelView			: register(SHADER_SPECIFIC_CONST_0);
 const float4x4 cProj				: register(SHADER_SPECIFIC_CONST_3);
+#endif
 
 #if ZOOM_ANIMATE_SEQ2
 const float4 ScaleParms             : register(SHADER_SPECIFIC_CONST_7);
@@ -295,7 +304,17 @@ VS_OUTPUT main( CONST_PC VS_INPUT v
 
 #if ORIENTATION == 2
 	// aligned with z plane case - easy
-	float3 wpos=v.vPos+RADIUS*float3( y1,x1,0);
+	// dimhotepus: In the control point's frame (cOrientationAxes); the yaw tilts the texture's
+	// right (minus its left) toward the normal, as the non-SpriteCard renderer turns its right
+	// about its up.
+	float3 vAxisLeft = cOrientationAxes[1].xyz;
+	if ( cOrientationAxes[0].w != 0.0f )
+	{
+		float2 scTilt;
+		sincos( YAW, scTilt.y, scTilt.x );
+		vAxisLeft = vAxisLeft * scTilt.x - cOrientationAxes[2].xyz * scTilt.y;
+	}
+	float3 wpos = v.vPos.xyz + RADIUS * ( y1 * cOrientationAxes[0].xyz + x1 * vAxisLeft );
 	flWorldZ = mul4x3( float4( wpos, 1.0f ), cModel[0] ).z;
 	projPos  = mul( float4(wpos, 1.0f), cModelViewProj );
 #endif

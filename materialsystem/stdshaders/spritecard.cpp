@@ -143,6 +143,23 @@ static ConVar mat_splinecard_gamma( "mat_splinecard_gamma", "1", FCVAR_NONE,
 	"particles take theirs, 0 uses it as linear, as before (too bright). Needs the new shaders.",
 	OnSplineCardGammaChanged );
 
+// dimhotepus: mat_spritecard_orientation for the render thread, as mat_spritecard_fog. Off by
+// default: shipped flat SpriteCard effects were tuned with the XY plane, so 1 is opt-in.
+static std::atomic_bool s_bSpriteCardOrientation{ false };
+
+static void OnSpriteCardOrientationChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bSpriteCardOrientation.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_spritecard_orientation( "mat_spritecard_orientation", "0", FCVAR_NONE,
+	"SpriteCard particles with orientation_type 2 / 3 (flat): 1 lays them in the particle "
+	"system's orientation control point, and type 3 tilts them by the particle's yaw, as other "
+	"materials do; 0 (Valve, default) as before (always in the world's XY plane, no yaw), which shipped "
+	"effects were made with. Needs the new shaders.",
+	OnSpriteCardOrientationChanged );
+
 static ConVar mat_spritecard_maxlum2( "mat_spritecard_maxlum2", "1", FCVAR_NONE,
 	"SpriteCard $dualsequence: 1 blends the second sequence's frames by max luminance when "
 	"$maxlumframeblend2 asks for it, weighted by that sequence's frame blend; 0 as before, "
@@ -181,6 +198,9 @@ SHADER_PARAM( USEINSTANCING, SHADER_PARAM_TYPE_BOOL, "1", "whether to use GPU ve
 SHADER_PARAM( SPLINETYPE, SHADER_PARAM_TYPE_INTEGER, "0", "spline type 0 = none,  1=ctamull rom")
 SHADER_PARAM( MAXDISTANCE, SHADER_PARAM_TYPE_FLOAT, "100000.0", "maximum distance to draw particles at")
 SHADER_PARAM( FARFADEINTERVAL, SHADER_PARAM_TYPE_FLOAT, "400.0", "interval over which to fade out far away particles")
+// dimhotepus: The particle renderer sets it (C_OP_RenderSprites, orientation_type 2 / 3): the
+// orientation control point's transform. SpriteCard had no such parameter, so it was dropped.
+SHADER_PARAM( ORIENTATIONMATRIX, SHADER_PARAM_TYPE_MATRIX, "center .5 .5 scale 1 1 rotate 0 translate 0 0", "orientation 2: the frame to lay the particles in (set by the particle renderer)" )
 END_SHADER_PARAMS
 
 SHADER_INIT_PARAMS()
@@ -544,6 +564,28 @@ SHADER_DRAW
 		{
 			LoadModelViewMatrixIntoVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0 );
 			LoadProjectionMatrixIntoVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_3 );
+		}
+		else if ( nOrientation == 2 && !bDX8 )
+		{
+			// dimhotepus: Orientation 2's frame for the new vertex shaders (cOrientationAxes): the
+			// rotation columns of $orientationMatrix (texture top, left, normal), and 1 in .w to
+			// tilt by the yaw for orientation_type 3, which clamps to 2 above. The vertex shader
+			// laid them in the world's XY plane, without yaw. mat_spritecard_orientation 0: X, Y,
+			// Z, as before.
+			float vAxes[3][4] = { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } };
+			if ( s_bSpriteCardOrientation.load( std::memory_order_relaxed ) )
+			{
+				const VMatrix &mat = params[ORIENTATIONMATRIX]->GetMatrixValue();
+				for ( int nAxis = 0; nAxis < 3; ++nAxis )
+				{
+					for ( int i = 0; i < 3; ++i )
+					{
+						vAxes[nAxis][i] = mat.m[i][nAxis];
+					}
+				}
+				vAxes[0][3] = ( params[ORIENTATION]->GetIntValue() == 3 ) ? 1.0f : 0.0f;
+			}
+			pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, vAxes[0], 3 );
 		}
 
 		if ( bZoomSeq2 )

@@ -1249,7 +1249,9 @@ void C_OP_RenderSprites::Render( IMatRenderContext *pRenderContext, CParticleCol
 		return;
 	}
 
-	if ( m_nOrientationType == 2 )
+	// dimhotepus: For type 3 too: SpriteCard lays both in this frame (mat_spritecard_orientation),
+	// and adds the yaw for 3. Materials without $orientationMatrix ignore it.
+	if ( m_nOrientationType == 2 || m_nOrientationType == 3 )
 	{
 		pVar = pMaterial->FindVarFast( "$orientationMatrix", &pCtx->m_nOrientationMatrixVarToken );
 		if ( pVar )
