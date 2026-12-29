@@ -25,6 +25,9 @@ sampler BaseTextureSampler			: register( s0 );
 
 const float4 g_FogParams				: register( PSREG_FOG_PARAMS );
 const float4 g_EyePos_SpecExponent		: register( PSREG_EYEPOS_SPEC_EXPONENT );
+// dimhotepus: y: 1 writes the water fog factor to dest alpha (mat_eyes_teeth_waterfog). x is
+// teeth_bump_ps2x.fxc's half-Lambert flag.
+const float4 g_vTeethControls			: register( PSREG_CONSTANT_00 );
 
 struct PS_INPUT
 {
@@ -44,5 +47,8 @@ float4 main( PS_INPUT i ) : COLOR
 	
 	
 	float fogFactor = CalcPixelFogFactor( PIXELFOGTYPE, g_FogParams, g_EyePos_SpecExponent.z, i.worldPos_projPosZ.z, i.worldPos_projPosZ.w );
+	// dimhotepus: Under water the water fog factor, as the face writes it: the water reads it
+	// back from its refraction texture. The texture alpha fogged the teeth by it instead.
+	result.a = ( g_vTeethControls.y != 0.0f ) ? fogFactor : result.a;
 	return FinalOutput( result, fogFactor, PIXELFOGTYPE, TONEMAP_SCALE_LINEAR, (WRITE_DEPTH_TO_DESTALPHA != 0), i.worldPos_projPosZ.w );
 }

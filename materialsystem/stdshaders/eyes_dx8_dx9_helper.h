@@ -55,4 +55,8 @@ void DrawEyes_DX8_DX9( bool bDX9, CBaseVSShader *pShader, IMaterialVar** params,
 // flashlight's distance attenuation to 1 as DoFlashlight does for the rest of the face.
 [[nodiscard]] bool EyesFlashlightAttenClamp();
 
+// dimhotepus: mat_eyes_teeth_waterfog, shared by Eyes and Teeth: true under water, where their
+// base pass writes the water fog factor to dest alpha as the face does.
+[[nodiscard]] bool EyesTeethWriteWaterFogToDestAlpha( IShaderDynamicAPI *pShaderAPI );
+
 #endif // EYES_DX8_DX9_HELPER_H

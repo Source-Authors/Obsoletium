@@ -16,7 +16,8 @@
 sampler BaseTextureSampler			: register( s0 );
 sampler IrisSampler					: register( s1 );
 sampler GlintSampler				: register( s2 );
-const float4 cEyeScalars			: register( c0 );	// { Dilation, ambient, x, x }
+// dimhotepus: z: 1 writes the water fog factor to dest alpha (mat_eyes_teeth_waterfog).
+const float4 cEyeScalars			: register( c0 );	// { Dilation, ambient, water fog, x }
 
 const float4 g_FogParams				: register( PSREG_FOG_PARAMS );
 const float4 g_EyePos_SpecExponent		: register( PSREG_EYEPOS_SPEC_EXPONENT );
@@ -71,5 +72,8 @@ float4 main( PS_INPUT i ) : COLOR
 #endif
 
 	float fogFactor = CalcPixelFogFactor( PIXELFOGTYPE, g_FogParams, g_EyePos_SpecExponent.z, i.worldPos_projPosZ.z, i.worldPos_projPosZ.w );
+	// dimhotepus: Under water the water fog factor, as the face writes it: the water reads it
+	// back from its refraction texture. The texture alpha (1 for most eyes) fogged the eye fully.
+	result.a = ( cEyeScalars.z != 0.0f ) ? fogFactor : result.a;
 	return FinalOutput( result, fogFactor, PIXELFOGTYPE, TONEMAP_SCALE_LINEAR, bWriteDepthToAlpha, i.worldPos_projPosZ.w  );
 }

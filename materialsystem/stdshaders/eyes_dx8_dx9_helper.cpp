@@ -72,6 +72,27 @@ bool EyesFlashlightAttenClamp()
 	return s_bEyesFlashlightAtten.load( std::memory_order_relaxed );
 }
 
+// dimhotepus: mat_eyes_teeth_waterfog for the render thread, as mat_eyes_flashlight_atten.
+static std::atomic_bool s_bEyesTeethWaterFog{ true };
+
+static void OnEyesTeethWaterFogChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyesTeethWaterFog.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_eyes_teeth_waterfog( "mat_eyes_teeth_waterfog", "1", FCVAR_NONE,
+	"Eyes and Teeth under water: 1 write the water fog factor to dest alpha as the face does "
+	"(the water reads it back to fog what it refracts); 0 as before (Valve, their texture alpha, 1 "
+	"for most: fully fogged spots on the face seen through the water). Needs the new shaders.",
+	OnEyesTeethWaterFogChanged );
+
+bool EyesTeethWriteWaterFogToDestAlpha( IShaderDynamicAPI *pShaderAPI )
+{
+	return pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z &&
+		s_bEyesTeethWaterFog.load( std::memory_order_relaxed );
+}
+
 // dimhotepus: mat_eyes_flashlight_normal for the render thread, as mat_eyes_flashlight_atten.
 static std::atomic_bool s_bEyesFlashlightNormal{ true };
 
@@ -624,8 +645,10 @@ static void DrawUsingVertexShader( bool bDX9, CBaseVSShader *pShader, IMaterialV
 				fGlintDamping *= SimpleSplineRemapVal( fGlintDamping, 0.0f, fDimGlint, 0.0f, 1.0f );
 
 			// Special constant for DX9 eyes: { Dilation, ambient, x, x };
-			// dimhotepus: Dilation per mat_eyes_dilation.
-			const float vPSConst[4] = { EyesDilation( params, info ), fGlintDamping, 0.0f, 0.0f };
+			// dimhotepus: Dilation per mat_eyes_dilation; z: 1 writes the water fog factor to
+			// dest alpha under water (mat_eyes_teeth_waterfog).
+			const float vPSConst[4] = { EyesDilation( params, info ), fGlintDamping,
+				EyesTeethWriteWaterFogToDestAlpha( pShaderAPI ) ? 1.0f : 0.0f, 0.0f };
 			pShaderAPI->SetPixelShaderConstant( 0, vPSConst, 1 );
 
 			pShaderAPI->SetPixelShaderFogParams( PSREG_FOG_PARAMS );

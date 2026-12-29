@@ -24,7 +24,8 @@ const float4 g_FogParams					: register( PSREG_FOG_PARAMS );
 const float4 g_EyePos_SpecExponent			: register( PSREG_EYEPOS_SPEC_EXPONENT );
 PixelShaderLightInfo cLightInfo[3]			: register( PSREG_LIGHT_INFO_ARRAY );			// 2 registers each - 6 registers total
 // dimhotepus: x: 1 lights the teeth with half-Lambert ($halflambert, mat_teeth_halflambert).
-const float4 g_vTeethHalfLambert			: register( PSREG_CONSTANT_00 );
+// y: 1 writes the water fog factor to dest alpha (mat_eyes_teeth_waterfog).
+const float4 g_vTeethControls			: register( PSREG_CONSTANT_00 );
 
 sampler BaseTextureSampler					: register( s0 );
 sampler BumpTextureSampler					: register( s1 );
@@ -75,7 +76,7 @@ float4 main( PS_INPUT i ) : COLOR
 	// Summation of diffuse illumination from all local lights
 	// dimhotepus: $halflambert as DirectX 8 Teeth and VertexLitGeneric honor it, always
 	// half-Lambert before.
-	const bool bHalfLambert = g_vTeethHalfLambert.x != 0.0f;
+	const bool bHalfLambert = g_vTeethControls.x != 0.0f;
 	float3 diffuseLighting = PixelShaderDoLighting(	i.worldPos_projPosZ.xyz, worldSpaceNormal,
 													float3( 0.0f, 0.0f, 0.0f ), false,
 													bAmbientLight, vLightAtten,
@@ -102,5 +103,8 @@ float4 main( PS_INPUT i ) : COLOR
 #endif
 
 	float fogFactor = CalcPixelFogFactor( PIXELFOGTYPE, g_FogParams, g_EyePos_SpecExponent.z, i.worldPos_projPosZ.z, i.worldPos_projPosZ.w );
-	return FinalOutput( float4(result, 1.0f), fogFactor, PIXELFOGTYPE, TONEMAP_SCALE_LINEAR, (WRITE_DEPTH_TO_DESTALPHA != 0), i.worldPos_projPosZ.w );
+	// dimhotepus: Under water the water fog factor, as the face writes it: the water reads it
+	// back from its refraction texture. 1 fogged the teeth fully.
+	const float flAlpha = ( g_vTeethControls.y != 0.0f ) ? fogFactor : 1.0f;
+	return FinalOutput( float4(result, flAlpha), fogFactor, PIXELFOGTYPE, TONEMAP_SCALE_LINEAR, (WRITE_DEPTH_TO_DESTALPHA != 0), i.worldPos_projPosZ.w );
 }

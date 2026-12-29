@@ -311,7 +311,10 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 
 			// dimhotepus: x: 1 for half-Lambert. Teeth without $bumpmap light in teeth_vs20.fxc
 			// (CONST_2), with $bumpmap in teeth_bump_ps2x.fxc (c0). With mat_teeth_halflambert 0
-			// each keeps its old fixed choice. Old shaders read neither register.
+			// each keeps its old fixed choice. PS c0.y: 1 writes the water fog factor to dest
+			// alpha under water (mat_eyes_teeth_waterfog), in both pixel shaders, for opaque
+			// teeth only: blending and alpha test use the alpha. Old shaders read none of these
+			// registers.
 			static_assert( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2 != VERTEX_SHADER_SHADER_SPECIFIC_CONST_0 &&
 				VERTEX_SHADER_SHADER_SPECIFIC_CONST_2 != VERTEX_SHADER_SHADER_SPECIFIC_CONST_1 &&
 				VERTEX_SHADER_SHADER_SPECIFIC_CONST_2 != VERTEX_SHADER_SHADER_SPECIFIC_CONST_6 &&
@@ -319,7 +322,7 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 				"CONST_2 must not alias teeth_vs20.fxc's lighting, intro or morph constants." );
 			static_assert( PSREG_CONSTANT_00 < PSREG_AMBIENT_CUBE && PSREG_CONSTANT_00 < PSREG_EYEPOS_SPEC_EXPONENT &&
 				PSREG_CONSTANT_00 < PSREG_FOG_PARAMS && PSREG_CONSTANT_00 < PSREG_LIGHT_INFO_ARRAY,
-				"c0 must not alias teeth_bump_ps2x.fxc's other constants." );
+				"c0 must not alias teeth_bump_ps2x.fxc's or teeth_ps2x.fxc's other constants." );
 			const bool bHalfLambert = s_bTeethHalfLambert.load( std::memory_order_relaxed ) ?
 				IS_FLAG_SET( MATERIAL_VAR_HALFLAMBERT ) : hasBump;
 			const float vHalfLambert[4] = { bHalfLambert ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };
@@ -327,10 +330,9 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 			{
 				pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, vHalfLambert, 1 );
 			}
-			else
-			{
-				pShaderAPI->SetPixelShaderConstant( PSREG_CONSTANT_00, vHalfLambert, 1 );
-			}
+			const float vTeethControls[4] = { vHalfLambert[0],
+				( bFullyOpaque && EyesTeethWriteWaterFogToDestAlpha( pShaderAPI ) ) ? 1.0f : 0.0f, 0.0f, 0.0f };
+			pShaderAPI->SetPixelShaderConstant( PSREG_CONSTANT_00, vTeethControls, 1 );
 
 			LightState_t lightState;
 			pShaderAPI->GetDX9LightState( &lightState );
