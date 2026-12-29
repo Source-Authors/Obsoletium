@@ -5,6 +5,7 @@
 #include "eye_refract_helper.h"
 #include "eyes_dx8_dx9_helper.h"
 
+#include <atomic>
 #include <limits>
 
 #include "cpp_shader_constant_register_map.h"
@@ -32,6 +33,23 @@
 #include "convar.h"
 
 static ConVar r_lightwarpidentity( "r_lightwarpidentity","0", FCVAR_CHEAT );
+
+// dimhotepus: mat_eyerefract_flashlight_iris for the render thread: the console sets the convar
+// on the main thread, its plain int is not safe to read from another thread.
+static std::atomic_bool s_bEyeRefractFlashlightIris{ true };
+static_assert( std::atomic_bool::is_always_lock_free, "Read on the render thread every draw." );
+
+static void OnEyeRefractFlashlightIrisChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyeRefractFlashlightIris.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_eyerefract_flashlight_iris( "mat_eyerefract_flashlight_iris", "1", FCVAR_NONE,
+	"EyeRefract under a flashlight: 1 adds only the flashlight's light to the iris; 0 as before "
+	"(the additive flashlight pass also added the base pass's ambient iris highlight a second "
+	"time, on the whole iris while the eye was in the flashlight's frustum).",
+	OnEyeRefractFlashlightIrisChanged );
 
 void InitParams_Eyes_Refract( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, Eye_Refract_Vars_t &info )
 {
@@ -352,7 +370,9 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 		float vPSConst[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 		vPSConst[0] = IS_PARAM_DEFINED( info.m_nDilation ) ? params[info.m_nDilation]->GetFloatValue() : kDefaultDilation;
 		vPSConst[1] = IS_PARAM_DEFINED( info.m_nGlossiness ) ? params[info.m_nGlossiness]->GetFloatValue() : kDefaultGlossiness;
-		vPSConst[2] = fAverageAmbient;
+		// dimhotepus: The ambient iris highlight is the only user of c0.z: the base pass adds it, so
+		// the additive flashlight pass does not (mat_eyerefract_flashlight_iris).
+		vPSConst[2] = ( bDrawFlashlightAdditivePass && s_bEyeRefractFlashlightIris.load( std::memory_order_relaxed ) ) ? 0.0f : fAverageAmbient;
 		vPSConst[3] = IS_PARAM_DEFINED( info.m_nCorneaBumpStrength ) ? params[info.m_nCorneaBumpStrength]->GetFloatValue() : kDefaultCorneaBumpStrength;
 		pShaderAPI->SetPixelShaderConstant( 0, vPSConst, 1 );
 
