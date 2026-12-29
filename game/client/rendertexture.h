@@ -28,6 +28,18 @@ ITexture *GetSmallBuffer1( void );							// quarter-sized texture, same fmt as s
 
 ITexture *GetTeenyTexture(int which);						// tiny 32x32 texture, always 8888
 
+// dimhotepus: Float HDR only, NULL otherwise. The full-frame and water
+// targets are FP16 there, but the back buffer is 8-bit with gamma values;
+// copy it into these, as integer HDR copies it into 8-bit targets.
+ITexture *GetFullFrameLDRTexture( void );					// full frame, back buffer format
+ITexture *GetScreenEffectLDRTexture( void );				// 1024x1024 (picmip) RGBA8888, as _rt_WaterRefraction
+
+class IMatRenderContext;
+// dimhotepus: GetFullFrameLDRTexture() while the render target is 8-bit (the
+// back buffer), NULL while it is FP16 (_rt_FullFrameFB): the target to copy
+// it into instead of _rt_FullFrameFB1.
+ITexture *GetFullFrameLDRCopyTexture( IMatRenderContext *pRenderContext );
+
 void ReleaseRenderTargets( void );
 
 #endif // RENDERTARGETS_H

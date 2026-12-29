@@ -86,6 +86,9 @@ static CTextureReference g_TeenyFBTexture2;
 static CTextureReference g_FullFrameFBTexture0;
 static CTextureReference g_FullFrameFBTexture1;
 static CTextureReference g_FullFrameFBTexture2;
+// dimhotepus: 8-bit copy targets, float HDR only (CreateFullFrameLDRTexture).
+static CTextureReference g_FullFrameLDRTexture;
+static CTextureReference g_ScreenEffectLDRTexture;
 static CTextureReference g_FullFrameDepth;
 static CTextureReference g_ResolvedFullFrameDepth;
 
@@ -1180,6 +1183,37 @@ static ITexture *CreateFullFrameFBTexture( int textureIndex, int iExtraFlags = 0
 		rtFlags );
 }
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Float HDR makes _rt_FullFrameFB, _rt_FullFrameFB1 and
+// _rt_WaterRefraction FP16, but the back buffer stays 8-bit and holds gamma
+// values. A copy of it in an FP16 target keeps them, and shaders that read
+// the copy with the sRGB decode get them as linear (the decode does nothing
+// on FP16), so the picture is encoded twice. The client copies the back
+// buffer into these instead, which match the targets integer HDR uses
+// (client: rendertexture.h). They are only copy destinations: no depth.
+//-----------------------------------------------------------------------------
+static ITexture *CreateFullFrameLDRTexture( void )
+{
+	// _rt_FullFrameFB without the HDR flag.
+	return materials->CreateNamedRenderTargetTextureEx2(
+		"_rt_FullFrameLDR",
+		1, 1, RT_SIZE_FULL_FRAME_BUFFER, materials->GetBackBufferFormat(),
+		MATERIAL_RT_DEPTH_NONE,
+		TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT );
+}
+
+static ITexture *CreateScreenEffectLDRTexture( void )
+{
+	// _rt_WaterRefraction without the HDR flag: the episodic screen effects
+	// copy the screen into it, resampled to its size.
+	return materials->CreateNamedRenderTargetTextureEx2(
+		"_rt_ScreenEffectLDR",
+		1024, 1024, RT_SIZE_PICMIP,
+		IMAGE_FORMAT_RGBA8888,
+		MATERIAL_RT_DEPTH_NONE,
+		TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT );
+}
+
 static ITexture *CreateFullFrameDepthTexture( void )
 {
 	materials->AddTextureAlias( "_rt_FullFrameDepth", "_rt_PowerOfTwoFB" );
@@ -1247,6 +1281,14 @@ void InitWellKnownRenderTargets( void )
 	g_FullFrameFBTexture0.Init( CreateFullFrameFBTexture( 0 ) );
 	g_FullFrameFBTexture1.Init( CreateFullFrameFBTexture( 1 ) );
 
+	// dimhotepus: Only float HDR needs them, and EnableHDR re-creates the
+	// targets when the HDR type changes.
+	if ( g_pMaterialSystemHardwareConfig->GetHDRType() == HDR_TYPE_FLOAT )
+	{
+		g_FullFrameLDRTexture.Init( CreateFullFrameLDRTexture() );
+		g_ScreenEffectLDRTexture.Init( CreateScreenEffectLDRTexture() );
+	}
+
 	g_FullFrameDepth.Init( CreateFullFrameDepthTexture() );
 	g_ResolvedFullFrameDepth.Init( CreateResolvedFullFrameDepthTexture() );
 
@@ -1296,6 +1338,8 @@ void ShutdownWellKnownRenderTargets( void )
 	g_TeenyFBTexture2.Shutdown();
 	g_FullFrameFBTexture0.Shutdown();
 	g_FullFrameFBTexture1.Shutdown();
+	g_FullFrameLDRTexture.Shutdown();
+	g_ScreenEffectLDRTexture.Shutdown();
 
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 	pRenderContext->SetNonInteractiveTempFullscreenBuffer( NULL, MATERIAL_NON_INTERACTIVE_MODE_LEVEL_LOAD );

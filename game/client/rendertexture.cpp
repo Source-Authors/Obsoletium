@@ -9,7 +9,9 @@
 #include "materialsystem/imesh.h"
 #include "materialsystem/itexture.h"
 #include "materialsystem/MaterialSystemUtil.h"
+#include "materialsystem/imaterialsystemhardwareconfig.h"
 #include "tier1/strtools.h"
+#include "tier2/tier2.h"
 #include "rendertexture.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
@@ -243,6 +245,53 @@ ITexture *GetTeenyTexture( int which )
 	return s_TeenyTextures[which];
 }
 
+//=============================================================================
+// dimhotepus: 8-bit copy targets for float HDR
+//=============================================================================
+static CTextureReference s_pFullFrameLDRTexture;
+static CTextureReference s_pScreenEffectLDRTexture;
+
+static ITexture *GetFloatHDRCopyTexture( CTextureReference &texture, const char *pName )
+{
+	// The engine makes them only for float HDR (InitWellKnownRenderTargets).
+	// When the HDR type changes, EnableHDR releases the render targets, which
+	// drops this reference (ReleaseRenderTargets).
+	if ( g_pMaterialSystemHardwareConfig->GetHDRType() != HDR_TYPE_FLOAT )
+		return NULL;
+
+	if ( !texture )
+	{
+		ITexture *const pTexture = materials->FindTexture( pName, TEXTURE_GROUP_RENDER_TARGET, false );
+		// An engine without them: the caller keeps its FP16 target.
+		if ( IsErrorTexture( pTexture ) )
+			return NULL;
+
+		texture.Init( pTexture );
+		AddReleaseFunc();
+	}
+
+	return texture;
+}
+
+ITexture *GetFullFrameLDRTexture( void )
+{
+	return GetFloatHDRCopyTexture( s_pFullFrameLDRTexture, "_rt_FullFrameLDR" );
+}
+
+ITexture *GetScreenEffectLDRTexture( void )
+{
+	return GetFloatHDRCopyTexture( s_pScreenEffectLDRTexture, "_rt_ScreenEffectLDR" );
+}
+
+ITexture *GetFullFrameLDRCopyTexture( IMatRenderContext *pRenderContext )
+{
+	ITexture *const pTarget = pRenderContext->GetRenderTarget();
+	if ( pTarget && ImageLoader::IsFloatFormat( pTarget->GetImageFormat() ) )
+		return NULL;
+
+	return GetFullFrameLDRTexture();
+}
+
 void ReleaseRenderTargets( void )
 {
 	s_pPowerOfTwoFrameBufferTexture.Shutdown();
@@ -252,6 +301,8 @@ void ReleaseRenderTargets( void )
 	s_pQuarterSizedFB0.Shutdown();
 	s_pQuarterSizedFB1.Shutdown();
 	s_pFullFrameDepthTexture.Shutdown();
+	s_pFullFrameLDRTexture.Shutdown();
+	s_pScreenEffectLDRTexture.Shutdown();
 
 	for (int i=0; i<MAX_FB_TEXTURES; ++i)
 		s_pFullFrameFrameBufferTexture[i].Shutdown();

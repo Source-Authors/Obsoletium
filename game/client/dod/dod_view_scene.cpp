@@ -116,6 +116,21 @@ void CDODViewRender::PerformStunEffect( const CViewSetup &view )
 	byte overlaycolor[4] = { 255, 255, 255, 255 };
 
 	CMatRenderContextPtr pRenderContext( materials );
+
+	// dimhotepus: Float HDR makes _rt_FullFrameFB1 FP16. The copy kept the
+	// gamma values of the 8-bit back buffer, and effects/stun read them as
+	// linear when it reads with the sRGB decode, as UnlitGeneric does. Copy
+	// into the 8-bit target there, as integer HDR copies into an 8-bit
+	// _rt_FullFrameFB1; float HDR motion blur also overwrites _rt_FullFrameFB1
+	// each frame. $basetexture points at it only while drawing, so the
+	// material does not keep it alive on the next level.
+	ITexture *const pFullFrameFB1 = GetFullFrameFrameBufferTexture( 1 );
+	ITexture *const pLDRCopy = GetFullFrameLDRCopyTexture( pRenderContext );
+	ITexture *const pStunTexture = pLDRCopy ? pLDRCopy : pFullFrameFB1;
+
+	bool foundVar;
+	IMaterialVar* m_BaseTextureVar = pMaterial->FindVar( "$basetexture", &foundVar, false );
+
 	if ( pPlayer->m_flStunAlpha < pPlayer->m_flStunMaxAlpha )
 	{
 		// copy current screen content into texture buffer
@@ -127,11 +142,7 @@ void CDODViewRender::PerformStunEffect( const CViewSetup &view )
 
 		overlaycolor[3] = pPlayer->m_flStunAlpha;
 
-		m_pStunTexture = GetFullFrameFrameBufferTexture( 1 );
-
-		bool foundVar;
-
-		IMaterialVar* m_BaseTextureVar = pMaterial->FindVar( "$basetexture", &foundVar, false );
+		m_pStunTexture = pStunTexture;
 
 		Rect_t srcRect;
 		srcRect.x = view.x;
@@ -160,6 +171,14 @@ void CDODViewRender::PerformStunEffect( const CViewSetup &view )
 
 		overlaycolor[3] = flAlpha;
 
+		// dimhotepus: The copy stays in _rt_FullFrameLDR between frames, as in
+		// _rt_FullFrameFB1 in integer HDR. Not m_pStunTexture: after a level
+		// change the texture it points at may be gone.
+		if ( pLDRCopy && foundVar )
+		{
+			m_BaseTextureVar->SetTextureValue( pLDRCopy );
+		}
+
 		render->ViewDrawFade( overlaycolor, pMaterial );
 
 		// just do one pass for dxlevel < 80.
@@ -169,6 +188,17 @@ void CDODViewRender::PerformStunEffect( const CViewSetup &view )
 			render->ViewDrawFade( overlaycolor, pMaterial );
 			pRenderContext->DrawScreenSpaceQuad( pMaterial );
 		}
+	}
+
+	// dimhotepus: Back to _rt_FullFrameFB1, as integer HDR leaves them. The
+	// frame buffer copy slot holds no reference either.
+	if ( pLDRCopy )
+	{
+		if ( foundVar )
+		{
+			m_BaseTextureVar->SetTextureValue( pFullFrameFB1 );
+		}
+		pRenderContext->SetFrameBufferCopyTexture( pFullFrameFB1 );
 	}
 }
 

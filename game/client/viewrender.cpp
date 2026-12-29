@@ -953,6 +953,8 @@ CViewRender::CViewRender()
 }
 
 
+static void ShutdownFloatHDRIntro();
+
 //-----------------------------------------------------------------------------
 // Purpose: Called once per level change
 //-----------------------------------------------------------------------------
@@ -962,6 +964,7 @@ void CViewRender::LevelShutdown( void )
 	g_pScreenSpaceEffects->ShutdownScreenSpaceEffects();
 	// dimhotepus: TF2 backport. Reset view id on level shutdown.
 	g_CurrentViewID = VIEW_NONE;
+	ShutdownFloatHDRIntro();
 }
 
 
@@ -2231,10 +2234,37 @@ void CViewRender::RenderView( const CViewSetup &viewRender, int nClearFlags, int
 		UpscaleRect.width = viewRender.m_nUnscaledWidth;
 		UpscaleRect.height = viewRender.m_nUnscaledHeight;
 
-		pRenderContextUpscale->CopyRenderTargetToTextureEx( pFullFrameFB1, 0, &DownscaleRect, &DownscaleRect );
+		// dimhotepus: Float HDR makes _rt_FullFrameFB1 FP16. The copy kept the
+		// gamma values of the 8-bit back buffer, dev/upscale (UnlitGeneric) read
+		// them as linear and encoded them again: copy into the 8-bit target, as
+		// integer HDR copies into an 8-bit _rt_FullFrameFB1. $basetexture points
+		// at it only for this draw, so the material does not keep it alive. It
+		// goes back to _rt_FullFrameFB1 (dev/upscale.vmt), not to a value read
+		// here: with queued rendering the render thread owns the variable, and
+		// a read could return _rt_FullFrameLDR from the previous frame.
+		ITexture *pCopyTexture = pFullFrameFB1;
+		IMaterialVar *pBaseTextureVar = NULL;
+		if ( ITexture *const pLDRCopy = GetFullFrameLDRCopyTexture( pRenderContextUpscale ) )
+		{
+			bool bFound = false;
+			IMaterialVar *const pVar = pCopyMaterial->FindVar( "$basetexture", &bFound, false );
+			if ( bFound )
+			{
+				pBaseTextureVar = pVar;
+				pBaseTextureVar->SetTextureValue( pLDRCopy );
+				pCopyTexture = pLDRCopy;
+			}
+		}
+
+		pRenderContextUpscale->CopyRenderTargetToTextureEx( pCopyTexture, 0, &DownscaleRect, &DownscaleRect );
 		pRenderContextUpscale->DrawScreenSpaceRectangle( pCopyMaterial, UpscaleRect.x, UpscaleRect.y, UpscaleRect.width, UpscaleRect.height,
 			DownscaleRect.x, DownscaleRect.y, DownscaleRect.x+DownscaleRect.width-1, DownscaleRect.y+DownscaleRect.height-1, 
-			pFullFrameFB1->GetActualWidth(), pFullFrameFB1->GetActualHeight() );
+			pCopyTexture->GetActualWidth(), pCopyTexture->GetActualHeight() );
+
+		if ( pBaseTextureVar )
+		{
+			pBaseTextureVar->SetTextureValue( pFullFrameFB1 );
+		}
 
 		pCopyMaterial->DecrementReferenceCount();
 	}
@@ -2920,6 +2950,84 @@ void CViewRender::GetWaterLODParams( float &flCheapWaterStartDistance, float &fl
 }
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Float HDR intro (ViewDrawScene_Intro). The intro keeps two
+// scenes in the frame buffer copy slots 0 and 1 and mixes them with passes
+// into the render target, gamma values in and out (IntroScreenSpaceEffect
+// reads and writes without sRGB). Float HDR renders into _rt_FullFrameFB,
+// which is also slot 0: scene A was copied onto itself, scene B overwrote
+// it, the passes read the target they drew into, and the copies held linear
+// values the passes took as gamma.
+//
+// The scenes still draw into _rt_FullFrameFB, linear as in every float HDR
+// frame (refraction and water copies expect that). Each is encoded into the
+// 8-bit back buffer and copied from there into an 8-bit target, as integer
+// HDR copies: scene A into _rt_FullFrameLDR, scene B into the material
+// system's _rt_FullScreen (the freeze frame keeps that between frames, when
+// no intro is drawn; screenshots use it within their call). The passes,
+// glows and screen effects then draw into the back buffer as in integer
+// HDR, and the result is decoded into _rt_FullFrameFB for the float post
+// (exposure, bloom, resolve).
+//-----------------------------------------------------------------------------
+static CMaterialReference s_FloatHDRIntroDecode;
+
+static void ShutdownFloatHDRIntro()
+{
+	// Kept for one level at most: it keeps _rt_FullFrameLDR alive, which the
+	// next level does not have without float HDR.
+	s_FloatHDRIntroDecode.Shutdown();
+}
+
+// Makes the back buffer the render target at the view and draws the linear
+// scene in _rt_FullFrameFB into it encoded to sRGB, as the resolve does.
+static void PushBackBufferWithFloatHDRScene( IMatRenderContext *pRenderContext, const CViewSetup &viewSetup )
+{
+	ITexture *const pFullFrameFB = GetFullFrameFrameBufferTexture( 0 );
+	Assert( pRenderContext->GetRenderTarget() == pFullFrameFB );
+
+	pRenderContext->PushRenderTargetAndViewport( NULL, viewSetup.x, viewSetup.y, viewSetup.width, viewSetup.height );
+
+	// Linear to sRGB on write, no exposure: the scene has it.
+	IMaterial *const pEncodeMaterial = materials->FindMaterial( "dev/copyfullframefb_vanilla", TEXTURE_GROUP_OTHER, true );
+	pRenderContext->DrawScreenSpaceRectangle( pEncodeMaterial, 0, 0, viewSetup.width, viewSetup.height,
+		static_cast<float>( viewSetup.x ), static_cast<float>( viewSetup.y ),
+		static_cast<float>( viewSetup.x + viewSetup.width - 1 ), static_cast<float>( viewSetup.y + viewSetup.height - 1 ),
+		pFullFrameFB->GetActualWidth(), pFullFrameFB->GetActualHeight() );
+}
+
+// Copies the back buffer into pLDRCopy, makes _rt_FullFrameFB the render
+// target again and draws the copy into it decoded to linear.
+static void PopBackBufferIntoFloatHDRScene( IMatRenderContext *pRenderContext, const CViewSetup &viewSetup, ITexture *pLDRCopy )
+{
+	Rect_t rect{ viewSetup.x, viewSetup.y, viewSetup.width, viewSetup.height };
+	pRenderContext->CopyRenderTargetToTextureEx( pLDRCopy, 0, &rect, &rect );
+
+	pRenderContext->PopRenderTargetAndViewport();
+	Assert( pRenderContext->GetRenderTarget() == GetFullFrameFrameBufferTexture( 0 ) );
+
+	if ( !s_FloatHDRIntroDecode )
+	{
+		// sRGB read (screenspace_general enables it for 8-bit textures),
+		// linear write, no exposure (copy_fp_rt).
+		KeyValues *pVMTKeyValues = new KeyValues( "screenspace_general" );
+		pVMTKeyValues->SetString( "$pixshader", "copy_fp_rt_ps20" );
+		pVMTKeyValues->SetString( "$basetexture", "_rt_FullFrameLDR" );
+		pVMTKeyValues->SetInt( "$linearwrite", 1 );
+		s_FloatHDRIntroDecode.Init( "__floathdr_intro_decode", TEXTURE_GROUP_OTHER, pVMTKeyValues );
+	}
+
+	pRenderContext->DrawScreenSpaceRectangle( s_FloatHDRIntroDecode, 0, 0, viewSetup.width, viewSetup.height,
+		static_cast<float>( viewSetup.x ), static_cast<float>( viewSetup.y ),
+		static_cast<float>( viewSetup.x + viewSetup.width - 1 ), static_cast<float>( viewSetup.y + viewSetup.height - 1 ),
+		pLDRCopy->GetActualWidth(), pLDRCopy->GetActualHeight() );
+
+	// The slots back to _rt_FullFrameFB and _rt_FullFrameFB1, as integer HDR
+	// leaves them: they hold no reference, and _rt_FullFrameLDR goes away on
+	// a level without float HDR.
+	pRenderContext->SetFrameBufferCopyTexture( GetFullFrameFrameBufferTexture( 0 ), 0 );
+	pRenderContext->SetFrameBufferCopyTexture( GetFullFrameFrameBufferTexture( 1 ), 1 );
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: 
 // Input  : &view - 
 //			&introData - 
@@ -2940,6 +3048,12 @@ void CViewRender::ViewDrawScene_Intro( const CViewSetup &viewRender, int nClearF
 	// -----------------------------------------------------------------------
 	// Clear alpha to 255 so that masking with the vortigaunts (0) works properly.
 	pRenderContext->ClearColor4ub( 0, 0, 0, 255 );
+
+	// dimhotepus: Float HDR renders into _rt_FullFrameFB, which is also copy
+	// slot 0. NULL in integer HDR and LDR: there the target is the back buffer.
+	ITexture *const pFloatHDRCopy = pRenderContext->GetRenderTarget() == GetFullFrameFrameBufferTexture( 0 )
+		? GetFullFrameLDRTexture()
+		: NULL;
 	
 	// -----------------------------------------------------------------------
 	// Draw the primary scene and copy it to the first framebuffer texture
@@ -2990,7 +3104,21 @@ void CViewRender::ViewDrawScene_Intro( const CViewSetup &viewRender, int nClearF
 		pRenderContext->ClearBuffers( true, true );
 	}
 	Rect_t actualRect;
-	UpdateScreenEffectTexture( 0, viewRender.x, viewRender.y, viewRender.width, viewRender.height, false, &actualRect );
+	ITexture *pPassTexture = GetFullFrameFrameBufferTexture( 0 );
+	if ( pFloatHDRCopy )
+	{
+		// dimhotepus: Scene A goes to slot 0 through the back buffer.
+		PushBackBufferWithFloatHDRScene( pRenderContext, viewRender );
+		actualRect = Rect_t{ viewRender.x, viewRender.y, viewRender.width, viewRender.height };
+		pRenderContext->CopyRenderTargetToTextureEx( pFloatHDRCopy, 0, &actualRect, &actualRect );
+		pRenderContext->SetFrameBufferCopyTexture( pFloatHDRCopy, 0 );
+		pRenderContext->PopRenderTargetAndViewport();
+		pPassTexture = pFloatHDRCopy;
+	}
+	else
+	{
+		UpdateScreenEffectTexture( 0, viewRender.x, viewRender.y, viewRender.width, viewRender.height, false, &actualRect );
+	}
 
 	g_pClientShadowMgr->PreRender();
 
@@ -3016,7 +3144,33 @@ void CViewRender::ViewDrawScene_Intro( const CViewSetup &viewRender, int nClearF
 
 	DrawWorldAndEntities( true /* drawSkybox */, viewRender, VIEW_CLEAR_COLOR | VIEW_CLEAR_DEPTH  );
 
-	UpdateScreenEffectTexture( 1, viewRender.x, viewRender.y, viewRender.width, viewRender.height );
+	// dimhotepus: Scene B goes to slot 1 through the back buffer, which stays
+	// the render target until PopBackBufferIntoFloatHDRScene. The passes use
+	// one texture size for both slots. Not FP16 _rt_FullFrameFB1: on macOS
+	// they read the slots with the sRGB decode, which does nothing on FP16.
+	ITexture *pFloatHDRCopy1 = NULL;
+	if ( pFloatHDRCopy )
+	{
+		PushBackBufferWithFloatHDRScene( pRenderContext, viewRender );
+
+		ITexture *const pFullScreen = GetFullscreenTexture();
+		if ( !IsErrorTexture( pFullScreen ) &&
+			pFullScreen->GetActualWidth() == pFloatHDRCopy->GetActualWidth() &&
+			pFullScreen->GetActualHeight() == pFloatHDRCopy->GetActualHeight() )
+		{
+			pFloatHDRCopy1 = pFullScreen;
+		}
+	}
+
+	if ( pFloatHDRCopy1 )
+	{
+		pRenderContext->CopyRenderTargetToTextureEx( pFloatHDRCopy1, 0, &actualRect, &actualRect );
+		pRenderContext->SetFrameBufferCopyTexture( pFloatHDRCopy1, 1 );
+	}
+	else
+	{
+		UpdateScreenEffectTexture( 1, viewRender.x, viewRender.y, viewRender.width, viewRender.height );
+	}
 
 	// -----------------------------------------------------------------------
 	// Draw quads on the screen for each screenspace pass.
@@ -3054,10 +3208,9 @@ void CViewRender::ViewDrawScene_Intro( const CViewSetup &viewRender, int nClearF
 		pAlphaVar->SetFloatValue( pass.m_Alpha );
 		
 		// Draw a quad for this pass.
-		ITexture *pTexture = GetFullFrameFrameBufferTexture( 0 );
 		pRenderContext->DrawScreenSpaceRectangle( pOverlayMaterial, 0, 0, viewRender.width, viewRender.height,
 											actualRect.x, actualRect.y, actualRect.x+actualRect.width-1, actualRect.y+actualRect.height-1, 
-											pTexture->GetActualWidth(), pTexture->GetActualHeight() );
+											pPassTexture->GetActualWidth(), pPassTexture->GetActualHeight() );
 	}
 	
 	pRenderContext->MatrixMode( MATERIAL_VIEW );
@@ -3097,6 +3250,12 @@ void CViewRender::ViewDrawScene_Intro( const CViewSetup &viewRender, int nClearF
 	if ( r_flashlightdepthtexture.GetBool() )
 	{
 		g_pClientShadowMgr->UnlockAllShadowDepthTextures();
+	}
+
+	// dimhotepus: The float HDR post reads the picture in _rt_FullFrameFB.
+	if ( pFloatHDRCopy )
+	{
+		PopBackBufferIntoFloatHDRScene( pRenderContext, viewRender, pFloatHDRCopy );
 	}
 }
 

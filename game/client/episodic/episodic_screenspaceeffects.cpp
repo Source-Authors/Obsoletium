@@ -26,6 +26,37 @@
 #define STUN_TEXTURE "_rt_WaterRefraction"
 #endif
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Picks the texture an effect copies the screen into and points
+// its material at it. Float HDR makes STUN_TEXTURE FP16: the copy kept the
+// gamma values of the 8-bit back buffer, UnlitGeneric read them as linear
+// (the sRGB decode does nothing on FP16) and encoded them again, so the
+// effects were too bright and washed out. There they use the engine's 8-bit
+// target of the same size, as integer HDR reads an 8-bit STUN_TEXTURE.
+// Effects are initialized per level, and the HDR type is fixed for a level.
+//-----------------------------------------------------------------------------
+static void InitStunTexture( CMaterialReference &effectMaterial, CTextureReference &stunTexture )
+{
+	ITexture *const pLDRCopy = GetScreenEffectLDRTexture();
+	if ( pLDRCopy )
+	{
+		stunTexture.Init( pLDRCopy );
+	}
+	else
+	{
+		stunTexture.Init( STUN_TEXTURE, TEXTURE_GROUP_CLIENT_EFFECTS );
+	}
+
+	// The procedural material outlives the level with the $basetexture it was
+	// made with: set it every level.
+	bool bFound = false;
+	IMaterialVar *const pBaseTexture = effectMaterial->FindVar( "$basetexture", &bFound, false );
+	if ( bFound )
+	{
+		pBaseTexture->SetTextureValue( stunTexture );
+	}
+}
+
 
 //-----------------------------------------------------------------------------
 // Purpose:
@@ -39,7 +70,7 @@ void CStunEffect::Init( void )
 	KeyValues *pVMTKeyValues = new KeyValues( "UnlitGeneric" );
 	pVMTKeyValues->SetString( "$basetexture", STUN_TEXTURE );
 	m_EffectMaterial.Init( "__stuneffect", TEXTURE_GROUP_CLIENT_EFFECTS, pVMTKeyValues );
-	m_StunTexture.Init( STUN_TEXTURE, TEXTURE_GROUP_CLIENT_EFFECTS );
+	InitStunTexture( m_EffectMaterial, m_StunTexture );
 }
 
 void CStunEffect::Shutdown( void )
@@ -159,7 +190,7 @@ void CEP1IntroEffect::Init( void )
 	KeyValues *pVMTKeyValues = new KeyValues( "UnlitGeneric" );
 	pVMTKeyValues->SetString( "$basetexture", STUN_TEXTURE );
 	m_EffectMaterial.Init( "__ep1introeffect", TEXTURE_GROUP_CLIENT_EFFECTS, pVMTKeyValues );
-	m_StunTexture.Init( STUN_TEXTURE, TEXTURE_GROUP_CLIENT_EFFECTS );
+	InitStunTexture( m_EffectMaterial, m_StunTexture );
 }
 
 void CEP1IntroEffect::Shutdown( void ) 
@@ -323,7 +354,7 @@ void CEP2StunEffect::Init( void )
 	KeyValues *pVMTKeyValues = new KeyValues( "UnlitGeneric" );
 	pVMTKeyValues->SetString( "$basetexture", STUN_TEXTURE );
 	m_EffectMaterial.Init( "__ep2stuneffect", TEXTURE_GROUP_CLIENT_EFFECTS, pVMTKeyValues );
-	m_StunTexture.Init( STUN_TEXTURE, TEXTURE_GROUP_CLIENT_EFFECTS );
+	InitStunTexture( m_EffectMaterial, m_StunTexture );
 }
 
 void CEP2StunEffect::Shutdown( void ) 
