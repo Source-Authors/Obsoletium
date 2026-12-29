@@ -13,6 +13,8 @@
 #include "eyes_flashlight_vs11.inc"
 #include "eyes_flashlight_ps11.inc"
 
+#include <atomic>
+
 #ifdef STDSHADER_DX9_DLL_EXPORT
 
 #ifdef STDSHADER_DX11
@@ -45,6 +47,30 @@
 #endif
 
 ConVar r_flashlight_version2( "r_flashlight_version2", "0", FCVAR_CHEAT | FCVAR_DEVELOPMENTONLY );
+
+// dimhotepus: mat_eyes_flashlight_atten for the render thread: the console sets the convar on
+// the main thread, its plain int is not safe to read from another thread.
+static std::atomic_bool s_bEyesFlashlightAtten{ true };
+static_assert( std::atomic_bool::is_always_lock_free, "Read on the render thread every draw." );
+
+static void OnEyesFlashlightAttenChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyesFlashlightAtten.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_eyes_flashlight_atten( "mat_eyes_flashlight_atten", "1", FCVAR_NONE,
+	"Eyes, EyeRefract and Teeth under a flashlight: 1 clamps the distance attenuation to 1 as "
+	"the rest of the face gets it (EyeRefract also fades out over the last 40% of the "
+	"flashlight's range); 0 as before (Valve, closer than the attenuation's 1 point, 100 units for "
+	"the player's flashlight, eyes and teeth got up to 100 / distance times the light). Needs "
+	"the new shaders.",
+	OnEyesFlashlightAttenChanged );
+
+bool EyesFlashlightAttenClamp()
+{
+	return s_bEyesFlashlightAtten.load( std::memory_order_relaxed );
+}
 
 void InitParamsEyes_DX8_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, 
 							Eyes_DX8_DX9_Vars_t &info )
@@ -83,6 +109,27 @@ void InitEyes_DX8_DX9( CBaseVSShader *pShader, IMaterialVar** params, Eyes_DX8_D
 }
 
 #ifdef STDSHADER_DX9_DLL_EXPORT
+// dimhotepus: As CBaseVSShader::SetVertexShaderConstant( nRegister, nVar ), with w replaced.
+static void SetVertexShaderConstantVarW( IShaderDynamicAPI *pShaderAPI, IMaterialVar** params, int nRegister, int nVar, float flW )
+{
+	Assert( nVar != -1 );
+	if ( nVar == -1 )
+		return;
+
+	IMaterialVar *pVar = params[nVar];
+	float vValue[4];
+	if ( pVar->GetType() == MATERIAL_VAR_TYPE_VECTOR )
+	{
+		pVar->GetVecValue( vValue, 4 );
+	}
+	else
+	{
+		vValue[0] = vValue[1] = vValue[2] = vValue[3] = pVar->GetFloatValue();
+	}
+	vValue[3] = flW;
+	pShaderAPI->SetVertexShaderConstant( nRegister, vValue );
+}
+
 static void SetDepthFlashlightParams( CBaseVSShader *pShader, IShaderDynamicAPI *pShaderAPI, const VMatrix& worldToTexture, const FlashlightState_t& flashlightState ) 
 {
 	float atten[4], pos[4], tweaks[4];
@@ -351,7 +398,19 @@ static void DrawFlashlight( bool bDX9, CBaseVSShader *pShader,  [[maybe_unused]]
 		// This uses from VERTEX_SHADER_SHADER_SPECIFIC_CONST_0 to VERTEX_SHADER_SHADER_SPECIFIC_CONST_5
 		pShader->SetFlashlightVertexShaderConstants( false, -1, false, -1, false );
 
-		pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_6, info.m_nEyeOrigin );
+#ifdef STDSHADER_DX9_DLL_EXPORT
+		if ( bDX9 )
+		{
+			// dimhotepus: w: 1 clamps the attenuation (eyes_flashlight_vs20.fxc). The vs11
+			// shader below reads xyz only, old vs20 shaders do not read this register.
+			SetVertexShaderConstantVarW( pShaderAPI, params, VERTEX_SHADER_SHADER_SPECIFIC_CONST_6, info.m_nEyeOrigin,
+				EyesFlashlightAttenClamp() ? 1.0f : 0.0f );
+		}
+		else
+#endif
+		{
+			pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_6, info.m_nEyeOrigin );
+		}
 		pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_7, info.m_nEyeUp );
 		pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_8, info.m_nIrisU );
 		pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_9, info.m_nIrisV );

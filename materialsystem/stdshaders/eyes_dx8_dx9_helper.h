@@ -51,4 +51,8 @@ void InitEyes_DX8_DX9( CBaseVSShader *pShader, IMaterialVar** params, Eyes_DX8_D
 void DrawEyes_DX8_DX9( bool bDX9, CBaseVSShader *pShader, IMaterialVar** params, IShaderDynamicAPI *pShaderAPI,
 					  IShaderShadow* pShaderShadow, Eyes_DX8_DX9_Vars_t &info, VertexCompressionType_t vertexCompression );
 
+// dimhotepus: mat_eyes_flashlight_atten, shared by Eyes, EyeRefract and Teeth: clamp the
+// flashlight's distance attenuation to 1 as DoFlashlight does for the rest of the face.
+[[nodiscard]] bool EyesFlashlightAttenClamp();
+
 #endif // EYES_DX8_DX9_HELPER_H

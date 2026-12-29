@@ -27,6 +27,9 @@ const float4 cSpotlightProj2	:  register( SHADER_SPECIFIC_CONST_2 );
 const float4 cSpotlightProj3	:  register( SHADER_SPECIFIC_CONST_3 );
 const float4 cSpotlightProj4	:  register( SHADER_SPECIFIC_CONST_4 );
 const float4 cFlashlighAtten	:  register( SHADER_SPECIFIC_CONST_5 ); // const, linear, quadratic & farZ
+// dimhotepus: xyz eyeball origin, w: 1 clamps the distance attenuation to 1 as DoFlashlight
+// does for the rest of the face (mat_eyes_flashlight_atten), 0 as before.
+const float4 cEyeOrigin_AttenClamp	:  register( SHADER_SPECIFIC_CONST_6 );
 const float4 cIrisProjectionU	:  register( SHADER_SPECIFIC_CONST_8 );
 const float4 cIrisProjectionV	:  register( SHADER_SPECIFIC_CONST_9 );
 
@@ -134,7 +137,10 @@ VS_OUTPUT main( const VS_INPUT v )
 	float fFarZ = cFlashlighAtten.w;
 
 	float endFalloffFactor = RemapValClamped_01( flDist, fFarZ, 0.6 * fFarZ );
-	o.vertAtten.xyz = endFalloffFactor * dot( vDistAtten, cFlashlighAtten.xyz );
+	const float fDistAttenRaw = dot( vDistAtten, cFlashlighAtten.xyz );
+	// dimhotepus: Unclamped, closer than its 1 point the light got brighter than on the face.
+	const float fDistAtten = ( cEyeOrigin_AttenClamp.w != 0.0f ) ? saturate( fDistAttenRaw ) : fDistAttenRaw;
+	o.vertAtten.xyz = endFalloffFactor * fDistAtten;
 	
 	o.vertAtten *= dot( normalize( vWorldPosToLightVector ), worldNormal );
 

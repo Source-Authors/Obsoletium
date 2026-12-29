@@ -3,6 +3,9 @@
 #include "BaseVSShader.h"
 #include "mathlib/vmatrix.h"
 #include "eye_refract_helper.h"
+#include "eyes_dx8_dx9_helper.h"
+
+#include <limits>
 
 #include "cpp_shader_constant_register_map.h"
 
@@ -372,7 +375,20 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 		float fPixelFogType = pShaderAPI->GetPixelFogCombo() == 1 ? 1 : 0;
 
 		// Controls for lerp-style paths through shader code
-		float vShaderControls[4] = { fPixelFogType, 0, 0, 0 };
+		// dimhotepus: yzw: the flashlight's attenuation limit and far fade (bias, scale per unit of
+		// distance), as DoFlashlight does for the face (mat_eyes_flashlight_atten). Without the
+		// fix: no limit, fade 1 everywhere. Old shaders read x only.
+		float vShaderControls[4] = { fPixelFogType, std::numeric_limits<float>::max(), 1.0f, 0.0f };
+		if ( bDrawFlashlightAdditivePass && EyesFlashlightAttenClamp() )
+		{
+			vShaderControls[1] = 1.0f;
+			// RemapValClamped( dist, farZ, 0.6 farZ, 0, 1 ) = saturate( 2.5 - dist / ( 0.4 farZ ) ).
+			if ( flashlightState.m_FarZ > 0.0f )
+			{
+				vShaderControls[2] = 2.5f;
+				vShaderControls[3] = -1.0f / ( 0.4f * flashlightState.m_FarZ );
+			}
+		}
 		pShaderAPI->SetPixelShaderConstant( 10, vShaderControls, 1 );
 
 		if ( bDrawFlashlightAdditivePass == true )

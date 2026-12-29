@@ -6,6 +6,7 @@
 
 #include "BaseVSShader.h"
 #include "cpp_shader_constant_register_map.h"
+#include "eyes_dx8_dx9_helper.h"
 
 #include <atomic>
 
@@ -63,6 +64,21 @@ static void OnTeethFlashlightFogChanged( IConVar *pVar, [[maybe_unused]] const c
 	const ConVarRef var( pVar );
 	s_bTeethFlashlightFog.store( var.GetBool(), std::memory_order_relaxed );
 }
+
+// dimhotepus: mat_teeth_flashlight_scale for the render thread, as mat_teeth_flashlight_fog.
+static std::atomic<float> s_flTeethFlashlightScale{ 0.35f };
+static_assert( std::atomic<float>::is_always_lock_free, "Read on the render thread every draw." );
+
+static void OnTeethFlashlightScaleChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_flTeethFlashlightScale.store( var.GetFloat(), std::memory_order_relaxed );
+}
+
+static ConVar mat_teeth_flashlight_scale( "mat_teeth_flashlight_scale", "0.35", FCVAR_NONE,
+	"Teeth: brightness of the flashlight on them (0.35 as before, 1 as on other surfaces). "
+	"Needs the new shaders.",
+	true, 0.0f, true, 4.0f, OnTeethFlashlightScaleChanged );
 
 static ConVar mat_teeth_flashlight_fog( "mat_teeth_flashlight_fog", "1", FCVAR_NONE,
 	"Teeth: 1 fogs the additive flashlight pass to black, as other flashlight passes do; 0 fogs "
@@ -576,6 +592,17 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 			params[FORWARD]->GetVecValue( lighting.Base(), 3 );
 			lighting[3] = params[ILLUMFACTOR]->GetFloatValue();
 			pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_8, lighting.Base() );
+
+			// dimhotepus: x: 1 clamps the attenuation (mat_eyes_flashlight_atten), y: the light's
+			// scale relative to the 0.35 teeth_flashlight_ps2x.fxc applies. Old shaders do not
+			// read this register; vs30 morphing uses CONST_6 and CONST_7.
+			constexpr float kPixelShaderScale = 0.35f;
+			static_assert( VERTEX_SHADER_SHADER_SPECIFIC_CONST_10 < VERTEX_SHADER_SHADER_SPECIFIC_CONST_0 ||
+				VERTEX_SHADER_SHADER_SPECIFIC_CONST_10 > VERTEX_SHADER_SHADER_SPECIFIC_CONST_9,
+				"CONST_10 must not alias the flashlight's CONST_0..9 of teeth_flashlight_vs20.fxc." );
+			const float vTeethFlashlight[4] = { EyesFlashlightAttenClamp() ? 1.0f : 0.0f,
+				s_flTeethFlashlightScale.load( std::memory_order_relaxed ) / kPixelShaderScale, 0.0f, 0.0f };
+			pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_10, vTeethFlashlight, 1 );
 
 			float atten[4], pos[4], tweaks[4];
 

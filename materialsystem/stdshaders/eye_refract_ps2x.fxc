@@ -76,6 +76,12 @@ const float3 g_vFlashlightPos					: register( c8 );
 const float4 g_vShadowTweaks					: register( c9 );
 const float4 g_ShaderControls					: register( c10 );
 #define g_fPixelFogType							g_ShaderControls.x
+// dimhotepus: The flashlight's attenuation limit (1, or no limit as before) and far fade (bias,
+// scale per unit of distance; 1, 0 as before), as DoFlashlight has them for the face
+// (mat_eyes_flashlight_atten).
+#define g_flFlashlightAttenLimit				g_ShaderControls.y
+#define g_flFlashlightFarFadeBias				g_ShaderControls.z
+#define g_flFlashlightFarFadeScale				g_ShaderControls.w
 
 const float4 g_FogParams						: register( PSREG_FOG_PARAMS );
 
@@ -309,6 +315,12 @@ float4 main( PS_INPUT i ) : COLOR
 		float flDist = sqrt( flDistSquared );
 		float flFlashlightAttenuation = dot( g_vFlashlightAttenuationFactors.xyz, float3( 1.0f, 1.0f/flDist, 1.0f/flDistSquared ) );
 
+		// dimhotepus: Unlimited, closer than its 1 point the eye got brighter than the face and
+		// the shadow blend below went negative; without the far fade the eye stayed lit while
+		// the face faded out, then popped off at the far plane.
+		flFlashlightAttenuation = min( flFlashlightAttenuation, g_flFlashlightAttenLimit );
+		const float flFlashlightFarFade = saturate( flDist * g_flFlashlightFarFadeScale + g_flFlashlightFarFadeBias );
+
 		// Flashlight cookie
 #if !defined( SHADER_MODEL_PS_2_0 )
 		float3 vProjCoords = vFlashlightTexCoord.xyz / vFlashlightTexCoord.w;
@@ -327,7 +339,7 @@ float4 main( PS_INPUT i ) : COLOR
 #endif
 
 		// Flashlight color intensity (needs to be multiplied by global flashlight color later)
-		cFlashlightColorFalloff.rgb = flFlashlightAttenuation * cFlashlightCookieColor.rgb;
+		cFlashlightColorFalloff.rgb = ( flFlashlightAttenuation * flFlashlightFarFade ) * cFlashlightCookieColor.rgb;
 		// dimhotepus: Unlit behind the light, see DoSpecularFlashlight.
 		cFlashlightColorFalloff.rgb = ( vFlashlightTexCoord.w > 0.0f ) ? cFlashlightColorFalloff.rgb : float3( 0.0f, 0.0f, 0.0f );
 

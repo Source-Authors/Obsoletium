@@ -20,6 +20,10 @@ const float4 cSpotlightProj4		:  register( SHADER_SPECIFIC_CONST_4 );
 const float4 cFlashlighAtten		:  register( SHADER_SPECIFIC_CONST_5 ); // const, linear, quadratic & farZ
 
 const float4 cTeethLighting			:  register( SHADER_SPECIFIC_CONST_8 );
+// dimhotepus: x: 1 clamps the distance attenuation to 1 as DoFlashlight does for the rest of
+// the face (mat_eyes_flashlight_atten), 0 as before; y: scale of the light relative to the
+// 0.35 of the pixel shader (mat_teeth_flashlight_scale / 0.35).
+const float4 cTeethFlashlight		:  register( SHADER_SPECIFIC_CONST_10 );
 #if INTRO
 const float4 const4					:  register( SHADER_SPECIFIC_CONST_9 );
 #define g_Time const4.w
@@ -129,17 +133,20 @@ VS_OUTPUT main( const VS_INPUT v )
 	float NdotL = saturate( dot( worldNormal, normalize( vWorldPosToLightVector ) ) );
 
 	float endFalloffFactor = RemapValClamped_01( flDist, fFarZ, 0.6 * fFarZ );
-	o.vertAtten.xyz = endFalloffFactor * dot( vDistAtten, cFlashlighAtten.xyz );
+	const float fDistAttenRaw = dot( vDistAtten, cFlashlighAtten.xyz );
+	// dimhotepus: Unclamped, closer than its 1 point the light got brighter than on the face.
+	const float fDistAtten = ( cTeethFlashlight.x != 0.0f ) ? saturate( fDistAttenRaw ) : fDistAttenRaw;
+	o.vertAtten.xyz = endFalloffFactor * fDistAtten;
 
 	// Final attenuation from flashlight only...
-	float linearAtten = NdotL * dot( vDistAtten, cFlashlighAtten.xyz ) * endFalloffFactor;
+	float linearAtten = NdotL * fDistAtten * endFalloffFactor;
 
 	// Forward vector
 	float3 vForward = cTeethLighting.xyz;
 	float fIllumFactor = cTeethLighting.w;
 
 	// Modulate flashlight by mouth darkening
-	o.vertAtten = linearAtten * fIllumFactor * saturate( dot( worldNormal, vForward ) );
+	o.vertAtten = linearAtten * fIllumFactor * saturate( dot( worldNormal, vForward ) ) * cTeethFlashlight.y;
 
 	o.baseTexCoord = v.vTexCoord0;
 
