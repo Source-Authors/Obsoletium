@@ -578,7 +578,10 @@ SHADER_DRAW
 		const bool bFadeFix = s_bSpriteCardFade.load( std::memory_order_relaxed ) && bFadeAlphaOnly;
 		// dimhotepus: VC0[6], read by the new vertex shaders: hardware fog (DirectX 9,
 		// r_pixelfog 0) 1 on, 0 off. Off for premultiplied blending, where it would add the fog
-		// colour where the particle is transparent.
+		// colour where the particle is transparent. So with r_pixelfog 0 premultiplied particles
+		// ($addself, $addoverblend, $addbasetexture2) stay unfogged: the shader API then rigs the
+		// pixel fog parameters to no fog and gives no fog colour (c29 black), so the pixel shader
+		// cannot fog them either. With pixel fog (the default, DX11, float HDR) they are fogged.
 		float VC0[8]={ params[MINSIZE]->GetFloatValue(), params[MAXSIZE]->GetFloatValue(),
 			params[STARTFADESIZE]->GetFloatValue(), params[ENDFADESIZE]->GetFloatValue(),
 			flStartFade, flFarFadeFactor,
@@ -603,25 +606,31 @@ SHADER_DRAW
 
 		pShaderAPI->SetPixelShaderConstant( 0, C0, ssize(C0)/4 );
 
-		// dimhotepus: Fog for the new pixel shaders, as the blended passes over VertexLitGeneric
-		// fog (blended_pass_fog_fxc.h), and c1: x 1 on, y 1 premultiplied (fog colour times alpha).
-		SetConstantFogRegisters( pShaderAPI );
-		// dimhotepus: c1.z 1 blends the second sequence by max luminance (MAXLUMFRAMEBLEND2 on), as
-		// $maxlumframeblend2 says (mat_spritecard_maxlum2) or $maxlumframeblend1 did; c1.w 1 weights
-		// by the second sequence's frame blend, 0 by the first's as before.
-		const bool bMaxLum2Fix = s_bSpriteCardMaxLum2.load( std::memory_order_relaxed );
-		const bool bMaxLum2 = params[bMaxLum2Fix ? MAXLUMFRAMEBLEND2 : MAXLUMFRAMEBLEND1]->GetIntValue() != 0;
-		const float vControl[4] = { bFog ? 1.0f : 0.0f, bPremultiplied ? 1.0f : 0.0f,
-			bMaxLum2 ? 1.0f : 0.0f, bMaxLum2Fix ? 1.0f : 0.0f };
-		pShaderAPI->SetPixelShaderConstant( 1, vControl, 1 );
-#if !defined( STDSHADER_DX11 )
-		if ( bFog )
+		// dimhotepus: The DX8 build (Spritecard_DX8, dxlevel 80 / 81) has none of this: its
+		// ps11 reads c0 alone, and at those levels the shader API keeps 8 pixel shader constants,
+		// so the fog registers (c11, c12) were written past its constant arrays.
+		if ( !bDX8 )
 		{
-			static std::atomic_bool s_bWarned{ false };
-			WarnHardwareFogNeedsNewShaders( pShaderAPI, params, s_bWarned,
-				"r_pixelfog 0: SpriteCard particles need shaders built with their fog fix; older shaders draw them fully fogged (mat_spritecard_fog 0, then mat_reloadallmaterials, avoids it).\n" );
-		}
+			// dimhotepus: Fog for the new pixel shaders, as the blended passes over VertexLitGeneric
+			// fog (blended_pass_fog_fxc.h), and c1: x 1 on, y 1 premultiplied (fog colour times alpha).
+			SetConstantFogRegisters( pShaderAPI );
+			// dimhotepus: c1.z 1 blends the second sequence by max luminance (MAXLUMFRAMEBLEND2 on), as
+			// $maxlumframeblend2 says (mat_spritecard_maxlum2) or $maxlumframeblend1 did; c1.w 1 weights
+			// by the second sequence's frame blend, 0 by the first's as before.
+			const bool bMaxLum2Fix = s_bSpriteCardMaxLum2.load( std::memory_order_relaxed );
+			const bool bMaxLum2 = params[bMaxLum2Fix ? MAXLUMFRAMEBLEND2 : MAXLUMFRAMEBLEND1]->GetIntValue() != 0;
+			const float vControl[4] = { bFog ? 1.0f : 0.0f, bPremultiplied ? 1.0f : 0.0f,
+				bMaxLum2 ? 1.0f : 0.0f, bMaxLum2Fix ? 1.0f : 0.0f };
+			pShaderAPI->SetPixelShaderConstant( 1, vControl, 1 );
+#if !defined( STDSHADER_DX11 )
+			if ( bFog )
+			{
+				static std::atomic_bool s_bWarned{ false };
+				WarnHardwareFogNeedsNewShaders( pShaderAPI, params, s_bWarned,
+					"r_pixelfog 0: SpriteCard particles need shaders built with their fog fix; older shaders draw them fully fogged (mat_spritecard_fog 0, then mat_reloadallmaterials, avoids it).\n" );
+			}
 #endif
+		}
 
 		if ( g_pHardwareConfig->GetDXSupportLevel() < 90 )
 		{
