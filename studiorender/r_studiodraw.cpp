@@ -485,6 +485,7 @@ void CStudioRender::DrawShadows( const DrawModelInfo_t& info, int flags, int bon
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 
 	pRenderContext->SetFlashlightMode( true );
+	m_bInFlashlightPasses = true;
 	intp i;
 	for (i = 0; i < m_ShadowState.Count(); ++i )
 	{
@@ -502,6 +503,7 @@ void CStudioRender::DrawShadows( const DrawModelInfo_t& info, int flags, int bon
 			DisableScissor();
 		}
 	}
+	m_bInFlashlightPasses = false;
 	pRenderContext->SetFlashlightMode( false );
 
 	// Here, we have to redraw the model one time for each shadow
@@ -2444,10 +2446,10 @@ int CStudioRender::R_StudioDrawEyeball( IMatRenderContext *pRenderContext, mstud
 	{
 		// Compute the glint procedural texture
 		IMaterialVar* pGlintVar = pMaterial->FindVarFast( "$glint", &glintCache );
-		// dimhotepus: Not in flashlight passes: their shaders do not sample the glint, and each
-		// eye in each of them rendered the glint target again and switched the flashlight's
-		// scissor off for the rest of the model.
-		if ( pGlintVar && !pRenderContext->GetFlashlightMode() )
+		// dimhotepus: Not in the additive flashlight passes: their shaders do not sample the
+		// glint, and each eye in each of them rendered the glint target again and switched the
+		// flashlight's scissor off for the rest of the model.
+		if ( pGlintVar && !m_bInFlashlightPasses )
 		{
 			R_StudioEyeballGlint( &m_pEyeballState[pmesh->materialparam], pGlintVar, m_pRC->m_ViewRight, m_pRC->m_ViewUp, m_pRC->m_ViewOrigin );
 		}

@@ -596,6 +596,11 @@ private:
 	// Stores all shadows to be cast on the current object
 	CUtlVector<ShadowState_t>	m_ShadowState;
 
+	// dimhotepus: True while DrawShadows draws the model again for each flashlight. The flashlight
+	// mode alone does not tell: the single pass flashlight (r_flashlight_version2) draws the base
+	// pass in it too, and that pass samples the glint.
+	bool m_bInFlashlightPasses{ false };
+
 	matrix3x4_t m_StaticPropRootToWorld;
 	matrix3x4_t	*m_pBoneToWorld;	// bone transformation matrix( comes from queue )
 
