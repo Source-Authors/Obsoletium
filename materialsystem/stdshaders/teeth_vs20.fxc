@@ -20,6 +20,8 @@ static const int g_FogType			= DOWATERFOG;
 static const bool g_bSkinning		= SKINNING ? true : false;
 
 const float4 cTeethLighting			:  register( SHADER_SPECIFIC_CONST_0 );
+// dimhotepus: x: 1 lights the teeth with half-Lambert ($halflambert, mat_teeth_halflambert).
+const float4 cTeethHalfLambert		:  register( SHADER_SPECIFIC_CONST_2 );
 #if INTRO
 const float4 const4	:  register( SHADER_SPECIFIC_CONST_1 );
 #define g_Time const4.w
@@ -105,10 +107,12 @@ VS_OUTPUT main( const VS_INPUT v )
 #endif
 
 	// Compute lighting
+	// dimhotepus: $halflambert as DirectX 8 Teeth and VertexLitGeneric honor it, Lambert before.
+	const bool bHalfLambert = cTeethHalfLambert.x != 0.0f;
 #if ( USE_STATIC_CONTROL_FLOW ) || defined ( SHADER_MODEL_VS_3_0 )
-	float3 linearColor = DoLighting( worldPos, worldNormal, float3(0.0f, 0.0f, 0.0f), bStaticLight, bDynamicLight, false );
+	float3 linearColor = DoLighting( worldPos, worldNormal, float3(0.0f, 0.0f, 0.0f), bStaticLight, bDynamicLight, bHalfLambert );
 #else
-	float3 linearColor = DoLightingUnrolled( worldPos, worldNormal, float3(0.0f, 0.0f, 0.0f), bStaticLight, bDynamicLight, false, NUM_LIGHTS );
+	float3 linearColor = DoLightingUnrolled( worldPos, worldNormal, float3(0.0f, 0.0f, 0.0f), bStaticLight, bDynamicLight, bHalfLambert, NUM_LIGHTS );
 #endif
 
 	// Forward vector

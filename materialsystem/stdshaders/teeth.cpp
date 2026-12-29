@@ -75,6 +75,21 @@ static void OnTeethFlashlightScaleChanged( IConVar *pVar, [[maybe_unused]] const
 	s_flTeethFlashlightScale.store( var.GetFloat(), std::memory_order_relaxed );
 }
 
+// dimhotepus: mat_teeth_halflambert for the render thread, as mat_teeth_flashlight_fog.
+static std::atomic_bool s_bTeethHalfLambert{ true };
+
+static void OnTeethHalfLambertChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bTeethHalfLambert.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_teeth_halflambert( "mat_teeth_halflambert", "1", FCVAR_NONE,
+	"Teeth: 1 lights them with half-Lambert when the material sets $halflambert, as DirectX 8 "
+	"Teeth and VertexLitGeneric do; 0 as before (teeth without $bumpmap always Lambert, with "
+	"$bumpmap always half-Lambert). Needs the new shaders.",
+	OnTeethHalfLambertChanged );
+
 static ConVar mat_teeth_flashlight_scale( "mat_teeth_flashlight_scale", "0.35", FCVAR_NONE,
 	"Teeth: brightness of the flashlight on them (0.35 as before, 1 as on other surfaces). "
 	"Needs the new shaders.",
@@ -82,7 +97,7 @@ static ConVar mat_teeth_flashlight_scale( "mat_teeth_flashlight_scale", "0.35", 
 
 static ConVar mat_teeth_flashlight_fog( "mat_teeth_flashlight_fog", "1", FCVAR_NONE,
 	"Teeth: 1 fogs the additive flashlight pass to black, as other flashlight passes do; 0 fogs "
-	"it to the fog color as before (Valve, the base pass is fogged already, so fogged teeth got the "
+	"it to the fog color as before (the base pass is fogged already, so fogged teeth got the "
 	"fog color a second time). Applies as materials load (mat_reloadallmaterials).",
 	OnTeethFlashlightFogChanged );
 BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
@@ -293,6 +308,29 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 			params[FORWARD]->GetVecValue( lighting.Base(), 3 );
 			lighting[3] = params[ILLUMFACTOR]->GetFloatValue();
 			pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, lighting.Base() );
+
+			// dimhotepus: x: 1 for half-Lambert. Teeth without $bumpmap light in teeth_vs20.fxc
+			// (CONST_2), with $bumpmap in teeth_bump_ps2x.fxc (c0). With mat_teeth_halflambert 0
+			// each keeps its old fixed choice. Old shaders read neither register.
+			static_assert( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2 != VERTEX_SHADER_SHADER_SPECIFIC_CONST_0 &&
+				VERTEX_SHADER_SHADER_SPECIFIC_CONST_2 != VERTEX_SHADER_SHADER_SPECIFIC_CONST_1 &&
+				VERTEX_SHADER_SHADER_SPECIFIC_CONST_2 != VERTEX_SHADER_SHADER_SPECIFIC_CONST_6 &&
+				VERTEX_SHADER_SHADER_SPECIFIC_CONST_2 != VERTEX_SHADER_SHADER_SPECIFIC_CONST_7,
+				"CONST_2 must not alias teeth_vs20.fxc's lighting, intro or morph constants." );
+			static_assert( PSREG_CONSTANT_00 < PSREG_AMBIENT_CUBE && PSREG_CONSTANT_00 < PSREG_EYEPOS_SPEC_EXPONENT &&
+				PSREG_CONSTANT_00 < PSREG_FOG_PARAMS && PSREG_CONSTANT_00 < PSREG_LIGHT_INFO_ARRAY,
+				"c0 must not alias teeth_bump_ps2x.fxc's other constants." );
+			const bool bHalfLambert = s_bTeethHalfLambert.load( std::memory_order_relaxed ) ?
+				IS_FLAG_SET( MATERIAL_VAR_HALFLAMBERT ) : hasBump;
+			const float vHalfLambert[4] = { bHalfLambert ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f };
+			if ( !hasBump )
+			{
+				pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_2, vHalfLambert, 1 );
+			}
+			else
+			{
+				pShaderAPI->SetPixelShaderConstant( PSREG_CONSTANT_00, vHalfLambert, 1 );
+			}
 
 			LightState_t lightState;
 			pShaderAPI->GetDX9LightState( &lightState );
