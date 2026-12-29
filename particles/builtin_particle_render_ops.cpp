@@ -1862,6 +1862,14 @@ static ConVar r_particle_rope_blend( "r_particle_rope_blend", "1", FCVAR_NONE,
 	"particle along each segment, as ropes with other materials do; 0 as before (the colour "
 	"of the first particle everywhere, alpha stepping per segment)." );
 
+// dimhotepus: As r_particle_rope_blend. Off by default: SpriteCard ropes were tuned with the
+// GPU mapping (stock: particle/bendibeam_cheap), so 1 is for content made for the CPU one.
+static ConVar r_particle_rope_texcoords( "r_particle_rope_texcoords", "0", FCVAR_NONE,
+	"Ropes with a SpriteCard spline material: 1 maps the texture along the rope as ropes with "
+	"other materials do (texel_size world units per texel, scroll in world units per second); "
+	"0 (Valve default) as before (texel_size texture repeats per world unit, scroll in repeats per "
+	"second), which existing SpriteCard ropes were made for." );
+
 #define OUTPUT_2SPLINE_VERTS( t ) 																								   \
 			meshBuilder.Color4ub( FastFToC( vecColor.x ), FastFToC( vecColor.y), FastFToC( vecColor.z), FastFToC( vecColor.w ) );  \
 			meshBuilder.Position3f( (t), flU, 0 );																				   \
@@ -1915,8 +1923,13 @@ void C_OP_RenderRope::RenderSpriteCard( CParticleCollection *pParticles, void *p
 	
 	bool bFirstPoint = true;
 
-	float flTexOffset = m_flTextureScrollRate * pParticles->m_flCurTime;
-	float flU = flTexOffset;
+	// dimhotepus: The texture coordinate along the rope (V), as RenderUnsorted gives it
+	// (( rope length + scroll ) * m_flTextureScale, m_flTextureScale = 1 / ( texture height *
+	// texel_size )), which CBeamSegDraw uses as V unscaled. It was scroll + texel_size * length:
+	// texel_size repeats per world unit instead of one repeat per height * texel_size units.
+	const bool bTexCoordFix = r_particle_rope_texcoords.GetBool();
+	const float flTexOffset = m_flTextureScrollRate * pParticles->m_flCurTime;
+	float flU = bTexCoordFix ? flTexOffset * m_flTextureScale : flTexOffset;
 
 	// initialize first spline segment
 	Vector4D vecP1( pXYZ[0], pXYZ[4], pXYZ[8], pRadius[0] );
@@ -1965,7 +1978,7 @@ void C_OP_RenderRope::RenderSpriteCard( CParticleCollection *pParticles, void *p
 	
 
 
-	float flDUScale = ( m_flTStep * m_flTexelSizeInUnits );
+	const float flDUScale = m_flTStep * ( bTexCoordFix ? m_flTextureScale : m_flTexelSizeInUnits );
 	float flT = 0;
 
 	do
