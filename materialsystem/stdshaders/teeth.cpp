@@ -7,6 +7,8 @@
 #include "BaseVSShader.h"
 #include "cpp_shader_constant_register_map.h"
 
+#include <atomic>
+
 #ifdef STDSHADER_DX11
 #include "teeth_vs50.inc"
 #include "teeth_flashlight_vs50.inc"
@@ -50,6 +52,23 @@
 DEFINE_FALLBACK_SHADER( Teeth, Teeth_DX9 )
 
 extern ConVar r_flashlight_version2;
+
+// dimhotepus: mat_teeth_flashlight_fog for the thread that takes snapshots: the console sets
+// the convar on the main thread, its plain int is not safe to read from another thread.
+static std::atomic_bool s_bTeethFlashlightFog{ true };
+static_assert( std::atomic_bool::is_always_lock_free, "Read when materials take snapshots." );
+
+static void OnTeethFlashlightFogChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bTeethFlashlightFog.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_teeth_flashlight_fog( "mat_teeth_flashlight_fog", "1", FCVAR_NONE,
+	"Teeth: 1 fogs the additive flashlight pass to black, as other flashlight passes do; 0 fogs "
+	"it to the fog color as before (Valve, the base pass is fogged already, so fogged teeth got the "
+	"fog color a second time). Applies as materials load (mat_reloadallmaterials).",
+	OnTeethFlashlightFogChanged );
 BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 
 	BEGIN_SHADER_PARAMS
@@ -524,7 +543,15 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 			pShaderShadow->EnableSRGBRead( SHADER_SAMPLER0, true );
 			pShaderShadow->EnableSRGBWrite( true );
 
-			FogToFogColor();
+			// dimhotepus: The pass adds light to the fogged base pass, so it fogs to black.
+			if ( s_bTeethFlashlightFog.load( std::memory_order_relaxed ) )
+			{
+				FogToBlack();
+			}
+			else
+			{
+				FogToFogColor();
+			}
 		}
 		DYNAMIC_STATE
 		{
