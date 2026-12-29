@@ -252,6 +252,8 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 			if ( bDrawFlashlightAdditivePass == true )
 			{
 				pShaderShadow->EnableTexture( SHADER_SAMPLER6, true );	// Shadow depth map
+				// dimhotepus: Depth compare filtering, as the ps_2_b path sets it.
+				pShaderShadow->SetShadowDepthFiltering( SHADER_SAMPLER6 );
 				pShaderShadow->EnableTexture( SHADER_SAMPLER7, true );	// Noise map
 			}
 		}

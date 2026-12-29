@@ -373,10 +373,10 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 					SET_DYNAMIC_VERTEX_SHADER_COMBO( COMPRESSED_VERTS, (int)vertexCompression );
 					SET_DYNAMIC_VERTEX_SHADER( teeth_bump_vs30 );
 
-					// dimhotepus: Fix too glowing teeth.
-					Vector4D vSpecExponent;
-					vSpecExponent[3] = params[PHONGEXPONENT]->GetFloatValue();
-					pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vSpecExponent.Base(), 1 );
+					// dimhotepus: Fix too glowing teeth. Keep the camera position in xyz: the fog
+					// reads its height, a fresh Vector4D left it uninitialized.
+					vEyePos_SpecExponent[3] = params[PHONGEXPONENT]->GetFloatValue();
+					pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
 
 					DECLARE_DYNAMIC_PIXEL_SHADER( teeth_bump_ps30 );
 					SET_DYNAMIC_PIXEL_SHADER_COMBO( PIXELFOGTYPE, pShaderAPI->GetPixelFogCombo() );
@@ -577,7 +577,8 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 			SetFlashlightVertexShaderConstants( false, -1, false, -1, true );
 
 			VMatrix worldToTexture;
-			ITexture *pFlashlightDepthTexture;
+			// dimhotepus: nullptr, the empty shader API does not set it.
+			ITexture *pFlashlightDepthTexture = nullptr;
 			FlashlightState_t state = pShaderAPI->GetFlashlightStateEx( worldToTexture, &pFlashlightDepthTexture );
 			SetFlashLightColorFromState( state, pShaderAPI, PSREG_FLASHLIGHT_COLOR );
 
@@ -638,9 +639,13 @@ BEGIN_VS_SHADER( Teeth_DX9, "Help for Teeth_DX9" )
 			vScreenScale[1] = (float) nHeight / 32.0f;
 			pShaderAPI->SetPixelShaderConstant( PSREG_FLASHLIGHT_SCREEN_SCALE, vScreenScale, 1 );
 
-			float vFlashlightPos[4];
-			pShaderAPI->GetWorldSpaceCameraPosition( vFlashlightPos );
-			pShaderAPI->SetPixelShaderConstant( PSREG_FLASHLIGHT_POSITION_RIM_BOOST, vFlashlightPos, 1 );
+			// dimhotepus: The camera position goes to c11, where teeth_flashlight_ps2x.fxc reads its
+			// height for water fog. It went to c14 over the flashlight position, so the fog read c11
+			// as the previous draw left it.
+			float vEyePos_SpecExponent[4];
+			pShaderAPI->GetWorldSpaceCameraPosition( vEyePos_SpecExponent );
+			vEyePos_SpecExponent[3] = 0.0f;
+			pShaderAPI->SetPixelShaderConstant( PSREG_EYEPOS_SPEC_EXPONENT, vEyePos_SpecExponent, 1 );
 
 			if ( IsX360() )
 			{
