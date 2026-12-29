@@ -611,7 +611,8 @@ static void OnEyeGlintPlacementChanged( IConVar *pVar, [[maybe_unused]] const ch
 static ConVar r_eyeglint_placement( "r_eyeglint_placement", "1", FCVAR_NONE,
 	"Eye glints: 1 places them for the eye's size, as the glint texture spans the eye's "
 	"diameter; 0 as before (Valve, right only for eyes 1 unit wide, the usual HL2 size, and the glint "
-	"on the white of the eye used the cornea's reflection).",
+	"on the white of the eye used the cornea's reflection). On scaled models 0 is as before "
+	"only with r_eyes_modelscale 0.",
 	OnEyeGlintPlacementChanged );
 
 int CStudioRender::BuildGlintRenderData( GlintRenderData_t *pData, int nMaxGlints,

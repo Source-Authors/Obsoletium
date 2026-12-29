@@ -88,8 +88,8 @@ static void OnEyesTeethWaterFogChanged( IConVar *pVar, [[maybe_unused]] const ch
 }
 
 static ConVar mat_eyes_teeth_waterfog( "mat_eyes_teeth_waterfog", "1", FCVAR_NONE,
-	"Eyes and Teeth under water: 1 write the water fog factor to dest alpha as the face does "
-	"(the water reads it back to fog what it refracts); 0 as before (their texture alpha, 1 "
+	"Eyes and Teeth under water: 1 writes the water fog factor to dest alpha as the face does "
+	"(the water reads it back to fog what it refracts); 0 as before (Valve, their texture alpha, 1 "
 	"for most: fully fogged spots on the face seen through the water). Needs the new shaders.",
 	OnEyesTeethWaterFogChanged );
 
