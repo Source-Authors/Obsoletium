@@ -482,8 +482,8 @@ private:
 	inline void R_StudioTransform( Vector& in1, mstudioboneweight_t *pboneweight, Vector& out1 );
 	inline void R_StudioRotate( Vector& in1, mstudioboneweight_t *pboneweight, Vector& out1 );
 	inline void R_StudioRotate( Vector4D& in1, mstudioboneweight_t *pboneweight, Vector4D& out1 );
-	inline void R_StudioEyeballNormal( const Vector& eyeUp, Vector& org, 
-									Vector& pos, Vector& normal );
+	inline void R_StudioEyeballNormal( const Vector& eyeUp, const Vector& org, 
+									const Vector& pos, Vector& normal );
 	void MaterialPlanerProjection( const matrix3x4_t& mat, int count, const Vector *psrcverts, Vector2D *pdesttexcoords );
 	void AddGlint( CPixelWriter &pixelWriter, float x, float y, const Vector& color );
 
@@ -899,8 +899,8 @@ inline float CStudioRender::R_WorldLightAngle( const LightDesc_t *wl, const Vect
 //-----------------------------------------------------------------------------
 // Draws eyeballs
 //-----------------------------------------------------------------------------
-inline void CStudioRender::R_StudioEyeballNormal( const Vector& eyeUp, Vector& org, 
-									Vector& pos, Vector& normal )
+inline void CStudioRender::R_StudioEyeballNormal( const Vector& eyeUp, const Vector& org, 
+									const Vector& pos, Vector& normal )
 {
 	// inside of a flattened torus
 	VectorSubtract( pos, org, normal );

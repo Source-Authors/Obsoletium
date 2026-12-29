@@ -2418,8 +2418,10 @@ int CStudioRender::R_StudioDrawEyeball( IMatRenderContext *pRenderContext, mstud
 	mstudioeyeball_t *peyeball = m_pSubModel->pEyeball(pmesh->materialparam);
 
 	// We'll need this to compute normals
-	Vector org;
-	VectorTransform( peyeball->org, m_pBoneToWorld[peyeball->bone], org );
+	// dimhotepus: The eyeball state's origin, which r_eyeshift_x / y / z move as they move the
+	// iris and glint projections; $eyeorigin stayed at the unshifted origin. The same value
+	// without a shift.
+	const Vector &org = m_pEyeballState[pmesh->materialparam].org;
 	// dimhotepus: In world space as org, r_eyeup_worldspace.
 	const Vector eyeUp = s_bEyeUpWorldSpace.load( std::memory_order_relaxed ) ?
 		EyeballUpInWorldSpace( peyeball, m_pBoneToWorld[peyeball->bone] ) : peyeball->up;
@@ -2432,7 +2434,10 @@ int CStudioRender::R_StudioDrawEyeball( IMatRenderContext *pRenderContext, mstud
 	{
 		// Compute the glint procedural texture
 		IMaterialVar* pGlintVar = pMaterial->FindVarFast( "$glint", &glintCache );
-		if (pGlintVar)
+		// dimhotepus: Not in flashlight passes: their shaders do not sample the glint, and each
+		// eye in each of them rendered the glint target again and switched the flashlight's
+		// scissor off for the rest of the model.
+		if ( pGlintVar && !pRenderContext->GetFlashlightMode() )
 		{
 			R_StudioEyeballGlint( &m_pEyeballState[pmesh->materialparam], pGlintVar, m_pRC->m_ViewRight, m_pRC->m_ViewUp, m_pRC->m_ViewOrigin );
 		}
