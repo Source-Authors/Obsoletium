@@ -125,6 +125,26 @@ void InitEyes_DX8_DX9( CBaseVSShader *pShader, IMaterialVar** params, Eyes_DX8_D
 }
 
 #ifdef STDSHADER_DX9_DLL_EXPORT
+// dimhotepus: mat_eyes_dilation for the render thread, as mat_eyes_flashlight_atten.
+static std::atomic_bool s_bEyesDilation{ true };
+
+static void OnEyesDilationChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyesDilation.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_eyes_dilation( "mat_eyes_dilation", "1", FCVAR_NONE,
+	"Eyes: 1 dilates the pupil by $dilation (0 none, 1 about 1.8 times as wide; ps_2_b and "
+	"later); 0 as before (Valve, $dilation ignored). Needs the new shaders.",
+	OnEyesDilationChanged );
+
+// dimhotepus: c0.x of eyes_ps2x.fxc and eyes_flashlight_ps2x.fxc.
+[[nodiscard]] static float EyesDilation( IMaterialVar** params, const Eyes_DX8_DX9_Vars_t &info )
+{
+	return s_bEyesDilation.load( std::memory_order_relaxed ) ? params[info.m_nDilation]->GetFloatValue() : 0.0f;
+}
+
 // dimhotepus: As CBaseVSShader::SetVertexShaderConstant( nRegister, nVar ), with w replaced.
 static void SetVertexShaderConstantVarW( IShaderDynamicAPI *pShaderAPI, IMaterialVar** params, int nRegister, int nVar, float flW )
 {
@@ -339,8 +359,9 @@ static void DrawFlashlight( bool bDX9, CBaseVSShader *pShader,  [[maybe_unused]]
 			}
 #endif
 
-//			float vPSConst[4] = {params[info.m_nDilation]->GetFloatValue(), 0.0f, 0.0f, 0.0f};
-//			pShaderAPI->SetPixelShaderConstant( 0, vPSConst, 1 );
+			// dimhotepus: The flashlight lights the iris dilated as the base pass draws it.
+			const float vPSConst[4] = { EyesDilation( params, info ), 0.0f, 0.0f, 0.0f };
+			pShaderAPI->SetPixelShaderConstant( 0, vPSConst, 1 );
 
 			// dimhotepus: Use the flashlight state fetched above. Fetching it again
 			// into locals of the same names shadowed it (C4456) and gave the same values.
@@ -603,7 +624,8 @@ static void DrawUsingVertexShader( bool bDX9, CBaseVSShader *pShader, IMaterialV
 				fGlintDamping *= SimpleSplineRemapVal( fGlintDamping, 0.0f, fDimGlint, 0.0f, 1.0f );
 
 			// Special constant for DX9 eyes: { Dilation, ambient, x, x };
-			float vPSConst[4] = {params[info.m_nDilation]->GetFloatValue(), fGlintDamping, 0.0f, 0.0f};
+			// dimhotepus: Dilation per mat_eyes_dilation.
+			const float vPSConst[4] = { EyesDilation( params, info ), fGlintDamping, 0.0f, 0.0f };
 			pShaderAPI->SetPixelShaderConstant( 0, vPSConst, 1 );
 
 			pShaderAPI->SetPixelShaderFogParams( PSREG_FOG_PARAMS );

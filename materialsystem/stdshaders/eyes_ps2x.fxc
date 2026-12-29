@@ -11,6 +11,7 @@
 
 #include "common_ps_fxc.h"
 #include "shader_constant_register_map.h"
+#include "eyes_dilation_fxc.h"
 
 sampler BaseTextureSampler			: register( s0 );
 sampler IrisSampler					: register( s1 );
@@ -48,7 +49,13 @@ float4 main( PS_INPUT i ) : COLOR
 	dilatedCoords = dilatedCoords * 0.5f + 0.5f;									// Back to 0..1 range
 */
 
-	float4 irisSample = tex2D( IrisSampler, i.irisTexCoord );						// Sample the iris map using dilated coordinates
+#if !(defined(SHADER_MODEL_PS_1_1) || defined(SHADER_MODEL_PS_1_4) || defined(SHADER_MODEL_PS_2_0))
+	// dimhotepus: $dilation, unused before.
+	const float2 vIrisTexCoord = EyesDilateIrisTexCoord( i.irisTexCoord, fDilationFactor );
+#else
+	const float2 vIrisTexCoord = i.irisTexCoord;
+#endif
+	float4 irisSample = tex2D( IrisSampler, vIrisTexCoord );						// Sample the iris map using dilated coordinates
 
 	float4 result;
 	result.rgb = lerp( baseSample.rgb, irisSample.rgb, irisSample.a );

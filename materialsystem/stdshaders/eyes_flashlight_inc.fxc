@@ -6,6 +6,7 @@
 
 #include "common_flashlight_fxc.h"
 #include "shader_constant_register_map.h"
+#include "eyes_dilation_fxc.h"
 
 
 const float4 g_vShadowTweaks	: register( PSREG_ENVMAP_TINT__SHADOW_TWEAKS );
@@ -24,6 +25,8 @@ sampler RandomRotationSampler	: register( s5 );
 #else
 	const float4 g_FogParams				: register( PSREG_FOG_PARAMS );
 	const float4 g_EyePos_SpecExponent		: register( PSREG_EYEPOS_SPEC_EXPONENT );
+	// dimhotepus: x: $dilation, as eyes_ps2x.fxc reads it.
+	const float4 cEyeScalars				: register( c0 );
 #endif
 
 struct PS_INPUT
@@ -52,7 +55,12 @@ float4 main( PS_INPUT i ) : COLOR
 #endif
 
 	float4 baseSample = tex2D( BaseTextureSampler, i.baseTexCoord );
+#if !(defined(SHADER_MODEL_PS_1_1) || defined(SHADER_MODEL_PS_1_4) || defined(SHADER_MODEL_PS_2_0))
+	// dimhotepus: $dilation as the base pass has it, or the light misses the pupil's edge.
+	float4 irisSample = tex2D( IrisSampler, EyesDilateIrisTexCoord( i.irisTexCoord, cEyeScalars.x ) );
+#else
 	float4 irisSample = tex2D( IrisSampler, i.irisTexCoord );
+#endif
 
 	float3 outcolor = float3(1,1,1);
 
