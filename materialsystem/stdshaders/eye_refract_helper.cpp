@@ -60,9 +60,26 @@ static void OnEyeRefractShadowFilterChanged( IConVar *pVar, [[maybe_unused]] con
 	s_bEyeRefractShadowFilter.store( var.GetBool(), std::memory_order_relaxed );
 }
 
+// dimhotepus: mat_eyerefract_destalpha for the thread that takes snapshots, as
+// mat_eyerefract_flashlight_iris.
+static std::atomic_bool s_bEyeRefractDestAlpha{ true };
+
+static void OnEyeRefractDestAlphaChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyeRefractDestAlpha.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_eyerefract_destalpha( "mat_eyerefract_destalpha", "1", FCVAR_NONE,
+	"EyeRefract: 1 writes depth to dest alpha for soft particles (the water fog factor under "
+	"water), as the face does; 0 as before (Valve, alpha writes off, the eye kept the alpha of what "
+	"was behind it). Applies as materials load (mat_reloadallmaterials). Needs the new "
+	"shaders: old ones write alpha 1 (far).",
+	OnEyeRefractDestAlphaChanged );
+
 static ConVar mat_eyerefract_shadowfilter( "mat_eyerefract_shadowfilter", "1", FCVAR_NONE,
 	"EyeRefract under a flashlight: 1 sizes the shadow filter for 1024 texels as the face, Eyes, "
-	"Teeth and the world get it; 0 as before (Valve, sized per texel of the depth texture, so at "
+	"Teeth and the world get it; 0 as before (sized per texel of the depth texture, so at "
 	"r_flashlightdepthres 2048 the eye's shadow edge was half as soft as the face around it).",
 	OnEyeRefractShadowFilterChanged );
 
@@ -294,6 +311,15 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 		{
 			pShader->FogToFogColor();
 		}
+
+		// dimhotepus: The opaque base pass writes dest alpha, eye_refract_ps2x.fxc picks depth
+		// or the water fog factor (c6), as Skin does (mat_eyerefract_destalpha). ps_2_0 has
+		// neither and writes 1, so it keeps alpha writes off as before.
+		if ( !bDrawFlashlightAdditivePass && !IS_FLAG_SET( MATERIAL_VAR_TRANSLUCENT ) &&
+			g_pHardwareConfig->SupportsPixelShaders_2_b() && s_bEyeRefractDestAlpha.load( std::memory_order_relaxed ) )
+		{
+			pShaderShadow->EnableAlphaWrites( true );
+		}
 	}
 	DYNAMIC_STATE
 	{
@@ -402,11 +428,13 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 		pShaderAPI->SetPixelShaderConstant( 4, vEyePos, 1 );
 		pShaderAPI->SetPixelShaderConstant( 5, IS_PARAM_DEFINED( info.m_nAmbientOcclColor ) ? params[info.m_nAmbientOcclColor]->GetVecValue() : kDefaultAmbientOcclColor, 1 );
 
-		float vPackedConst6[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-		//vPackedConst6[0] Unused
-		vPackedConst6[1] = IS_PARAM_DEFINED( info.m_nEyeballRadius ) ? params[info.m_nEyeballRadius]->GetFloatValue() : kDefaultEyeballRadius;
-		//vPackedConst6[2] = IS_PARAM_DEFINED( info.m_nRaytraceSphere ) ? params[info.m_nRaytraceSphere]->GetFloatValue() : kDefaultRaytraceSphere;
-		vPackedConst6[3] = IS_PARAM_DEFINED( info.m_nParallaxStrength ) ? params[info.m_nParallaxStrength]->GetFloatValue() : kDefaultParallaxStrength;
+		// dimhotepus: x / z: 1 writes depth / the water fog factor to dest alpha. They take
+		// effect where the snapshot enabled alpha writes; the flashlight pass ignores them.
+		const float vPackedConst6[4] = {
+			pShaderAPI->ShouldWriteDepthToDestAlpha() ? 1.0f : 0.0f,
+			IS_PARAM_DEFINED( info.m_nEyeballRadius ) ? params[info.m_nEyeballRadius]->GetFloatValue() : kDefaultEyeballRadius,
+			( pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) ? 1.0f : 0.0f,
+			IS_PARAM_DEFINED( info.m_nParallaxStrength ) ? params[info.m_nParallaxStrength]->GetFloatValue() : kDefaultParallaxStrength };
 		pShaderAPI->SetPixelShaderConstant( 6, vPackedConst6, 1 );
 
 		float fPixelFogType = pShaderAPI->GetPixelFogCombo() == 1 ? 1 : 0;

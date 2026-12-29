@@ -66,8 +66,11 @@ const float4 g_vCameraPosition			: register( c4 );
 const float3 g_cAmbientOcclColor		: register( c5 );
 
 const float4 g_vPackedConst6			: register( c6 );
+// dimhotepus: x / z: 1 writes depth / the water fog factor to dest alpha, as Skin does
+// (mat_eyerefract_destalpha). Unused before, set to 1.
+#define g_flWriteDepthToDestAlpha    g_vPackedConst6.x
 #define g_flEyeballRadius    g_vPackedConst6.y //0.51f
-//#define g_bRaytraceSphere    g_vPackedConst6.z //1.0f
+#define g_flWriteWaterFogToDestAlpha g_vPackedConst6.z
 #define g_flParallaxStrength g_vPackedConst6.w //0.25f
 
 // Flashlight constants
@@ -505,6 +508,12 @@ float4 main( PS_INPUT i ) : COLOR
 
 #if !defined( SHADER_MODEL_PS_2_0 )
 	float fogFactor = CalcPixelFogFactorConst( g_fPixelFogType, g_FogParams, g_vCameraPosition.z, i.vWorldPosition_ProjPosZ.z, i.vWorldPosition_ProjPosZ.w );
+#if !FLASHLIGHT
+	// dimhotepus: Depth for soft particles, or the water fog factor under water, as the face
+	// writes them. Alpha writes were off: the eye kept the alpha of what was behind it.
+	const float flWaterFogOrOne = ( g_flWriteWaterFogToDestAlpha != 0.0f ) ? fogFactor : 1.0f;
+	result.a = ( g_flWriteDepthToDestAlpha != 0.0f ) ? DepthToDestAlpha( i.vWorldPosition_ProjPosZ.w ) : flWaterFogOrOne;
+#endif
 	return FinalOutputConst( result, fogFactor, g_fPixelFogType, TONEMAP_SCALE_LINEAR );
 #else
 	float fogFactor = CalcPixelFogFactor( PIXEL_FOG_TYPE_NONE, g_FogParams, g_vCameraPosition.z, i.vWorldPosition_ProjPosZ.z, i.vWorldPosition_ProjPosZ.w );
