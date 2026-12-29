@@ -310,27 +310,6 @@ void ApplyPostProcessingPasses(PostProcessingPass *pass_list, // table of effect
 	pRenderContext->SetRenderTarget(pSaveRenderTarget);
 }
 
-PostProcessingPass HDRFinal_Float[] =
-{
-	PPP_PROCESS_SRCTEXTURE( "dev/downsample", "_rt_FullFrameFB", "_rt_SmallFB0" ),
-	PPP_PROCESS_SRCTEXTURE( "dev/blurfilterx", "_rt_SmallFB0", "_rt_SmallFB1" ),
- 	PPP_PROCESS_SRCTEXTURE( "dev/blurfiltery", "_rt_SmallFB1", "_rt_SmallFB0" ),
- 	PPP_PROCESS_SRCTEXTURE("dev/floattoscreen_combine","_rt_FullFrameFB",NULL),
-	PPP_END
-};
-
-PostProcessingPass HDRFinal_Float_NoBloom[] =
-{
-	PPP_PROCESS_SRCTEXTURE("dev/copyfullframefb", "_rt_FullFrameFB",NULL),
-	PPP_END
-};
-
-PostProcessingPass HDRSimulate_NonHDR[] =
-{
-	PPP_PROCESS("dev/copyfullframefb_vanilla",NULL),
-	PPP_END
-};
-
 static void SetRenderTargetAndViewPort(ITexture *rt)
 {
 	tmZone( TELEMETRY_LEVEL0, TMZF_NONE, "%s", __FUNCTION__ );
@@ -414,13 +393,23 @@ void CHistogram_entry_t::IssueQuery( int frm_num )
 	int skip_edgey = ( 1 + scry_max - scry_min ) * exposure_height_scale;
 
 	// now, do luminance compare
-	float tscale = 1.0;
+	// dimhotepus: The compared values carry the exposure already: integer HDR
+	// compares the back buffer picture, float HDR the scene the shaders wrote
+	// with it (ResolveFloatHDRScene).  Float HDR scaled them by it again.
+	IMaterialVar *use_t_scale = test_mat->FindVar( "$C0_Z", NULL );
+	use_t_scale->SetFloatValue( 1.0f );
+
+	// dimhotepus: UpdateScreenEffectTexture stretches the viewport over the
+	// whole _rt_FullFrameFB.  The float HDR scene is there at the pixels of
+	// the viewport itself (ResolveFloatHDRScene compares before that copy).
+	int nSrcTextureWidth = dest_width;
+	int nSrcTextureHeight = dest_height;
 	if ( g_pMaterialSystemHardwareConfig->GetHDRType() == HDR_TYPE_FLOAT )
 	{
-		tscale = pRenderContext->GetToneMappingScaleLinear().x;
+		ITexture *pFullFrameFB = GetFullFrameFrameBufferTexture( 0 );
+		nSrcTextureWidth = pFullFrameFB->GetActualWidth();
+		nSrcTextureHeight = pFullFrameFB->GetActualHeight();
 	}
-	IMaterialVar *use_t_scale = test_mat->FindVar( "$C0_Z", NULL );
-	use_t_scale->SetFloatValue( tscale );
 
 	m_npixels = ( 1 + scrx_max - scrx_min ) * ( 1 + scry_max - scry_min );
 
@@ -453,7 +442,7 @@ void CHistogram_entry_t::IssueQuery( int frm_num )
 											  1 + scry_max - scry_min,
 											  scrx_min, scry_min,
 											  scrx_max, scry_max,
-											  dest_width, dest_height);
+											  nSrcTextureWidth, nSrcTextureHeight);
 
 	if ( mat_tonemapping_occlusion_use_stencil.GetInt() )
 	{
@@ -1580,6 +1569,42 @@ static void DoPostBloomTonemapping( IMatRenderContext *pRenderContext, int nX, i
 	}
 }
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Float HDR draws the scene into _rt_FullFrameFB (FP16, linear,
+// exposure applied by the shaders, see CViewRender::SetupMain3DView).  Its
+// post passes were a chain of their own that applied the exposure to red a
+// second time, measured the histogram scaled by it again and left out color
+// correction.  Now the scene goes to the back buffer as integer HDR has it
+// there (sRGB encoded, clipped to 0..1), and the integer HDR chain runs on
+// it: exposure, bloom, color correction and Engine_Post as on DX9 at
+// mat_hdr_level 2.  The render target stays the back buffer, as there.
+//-----------------------------------------------------------------------------
+static void ResolveFloatHDRScene( IMatRenderContext *pRenderContext, int x, int y, int w, int h, float flAutoExposureMin, float flAutoExposureMax )
+{
+	ITexture *pFullFrameFB = GetFullFrameFrameBufferTexture( 0 );
+	Assert( pRenderContext->GetRenderTarget() == pFullFrameFB );
+
+	// The back buffer, at the viewport the scene was drawn with.
+	pRenderContext->SetRenderTarget( NULL );
+	pRenderContext->Viewport( x, y, w, h );
+
+	// Exposure from the linear scene still in _rt_FullFrameFB, as integer HDR
+	// measures its scene.  Nothing draws into _rt_FullFrameFB while it is read.
+	s_bScreenEffectTextureIsUpdated = true;
+	DoPreBloomTonemapping( pRenderContext, x, y, w, h, flAutoExposureMin, flAutoExposureMax );
+
+	// Linear to sRGB on write, no exposure (floattoscreen_notonemap).
+	IMaterial *pResolveMaterial = materials->FindMaterial( "dev/copyfullframefb_vanilla", TEXTURE_GROUP_OTHER, true );
+	pRenderContext->DrawScreenSpaceRectangle( pResolveMaterial, 0, 0, w, h,
+		static_cast<float>( x ), static_cast<float>( y ),
+		static_cast<float>( x + w - 1 ), static_cast<float>( y + h - 1 ),
+		pFullFrameFB->GetActualWidth(), pFullFrameFB->GetActualHeight() );
+
+	// The back buffer is the picture now, as in integer HDR: the chain copies
+	// it into _rt_FullFrameFB when it needs it.
+	s_bScreenEffectTextureIsUpdated = false;
+}
+
 static void CenterScaleQuadUVs( Vector4D & quadUVs, const Vector2D & uvScale )
 {
 	Vector2D uvMid	= 0.5f*Vector2D( ( quadUVs.z + quadUVs.x ), ( quadUVs.w + quadUVs.y ) );
@@ -2174,10 +2199,22 @@ void DoEnginePostProcessing( int x, int y, int w, int h, bool bFlashlightIsOn, b
 	{   
 		case HDR_TYPE_NONE:
 		case HDR_TYPE_INTEGER:
+		// dimhotepus: Float HDR runs the integer HDR chain on its resolved scene.
+		case HDR_TYPE_FLOAT:
 		{
 			s_bScreenEffectTextureIsUpdated = false;
 
-			if ( hdrType != HDR_TYPE_NONE )
+			if ( hdrType == HDR_TYPE_FLOAT )
+			{
+				// dimhotepus: After VGUI (bPostVGui) the scene is resolved
+				// already, the back buffer is the picture.  Its copy would be
+				// sRGB in an FP16 texture: no exposure from it.
+				if ( !bPostVGui )
+				{
+					ResolveFloatHDRScene( pRenderContext, x, y, w, h, flAutoExposureMin, flAutoExposureMax );
+				}
+			}
+			else if ( hdrType != HDR_TYPE_NONE )
 			{
 				DoPreBloomTonemapping( pRenderContext, x, y, w, h, flAutoExposureMin, flAutoExposureMax );
 			}
@@ -2201,9 +2238,10 @@ void DoEnginePostProcessing( int x, int y, int w, int h, bool bFlashlightIsOn, b
 			// bloom, software-AA and colour-correction (applied in 1 pass, after generation of the bloom texture)
 			const bool  bPerformSoftwareAA	= false;
 			bool  bPerformBloom			= !bPostVGui && ( flBloomScale > 0.0f ) && ( engine->GetDXSupportLevel() >= 90 );
+			// dimhotepus: Float HDR too, its resolved scene is the picture the
+			// lookups are made for (ResolveFloatHDRScene).
 			bool  bPerformColCorrect	= !bPostVGui && 
 										  ( g_pMaterialSystemHardwareConfig->GetDXSupportLevel() >= 90) &&
-										  ( g_pMaterialSystemHardwareConfig->GetHDRType() != HDR_TYPE_FLOAT ) &&
 										  g_pColorCorrectionMgr->HasNonZeroColorCorrectionWeights() &&
 										  mat_colorcorrection.GetInt();
 			bool  bSplitScreenHDR		= mat_show_ab_hdr.GetInt();
@@ -2429,78 +2467,6 @@ void DoEnginePostProcessing( int x, int y, int w, int h, bool bFlashlightIsOn, b
 			}
 		}
 		break;
-
-		case HDR_TYPE_FLOAT:
-		{
-			int dest_width,dest_height;
-			pRenderContext->GetRenderTargetDimensions( dest_width, dest_height );
-			if (mat_dynamic_tonemapping.GetInt() || mat_show_histogram.GetInt())
-			{
-				g_HDR_HistogramSystem.Update();
-				//				Warning("avg_lum=%f\n",g_HDR_HistogramSystem.GetTargetTonemapScalar());
-				if ( mat_dynamic_tonemapping.GetInt() )
-				{
-					float avg_lum = MAX( 0.0001f, g_HDR_HistogramSystem.GetTargetTonemapScalar() );
-					float scalevalue = MAX( flAutoExposureMin,
-										 MIN( flAutoExposureMax, 0.18f / avg_lum ));
-					pRenderContext->SetGoalToneMappingScale( scalevalue );
-					mat_hdr_tonemapscale.SetValue( scalevalue );
-				}
-			}
-			
-			IMaterial *pBloomMaterial;
-			pBloomMaterial = materials->FindMaterial( "dev/floattoscreen_combine", "" );
-			IMaterialVar *pBloomAmountVar = pBloomMaterial->FindVar( "$bloomamount", NULL );
-			pBloomAmountVar->SetFloatValue( flBloomScale );
-			
-			PostProcessingPass* selectedHDR;
-			
-			if ( flBloomScale > 0.0 )
-			{
-				selectedHDR = HDRFinal_Float;
-			}
-			else
-			{
-				selectedHDR = HDRFinal_Float_NoBloom;
-			}
-			
-			if (mat_show_ab_hdr.GetInt())
-			{
-				ClipBox splitScreenClip;
-				
-				splitScreenClip.m_minx = splitScreenClip.m_miny = 0;
-
-				// Left half
-				splitScreenClip.m_maxx = dest_width / 2;
-				splitScreenClip.m_maxy = dest_height - 1;
-				
-				ApplyPostProcessingPasses(HDRSimulate_NonHDR, &splitScreenClip);
-				
-				// Right half
-				splitScreenClip.m_minx = splitScreenClip.m_maxx;
-				splitScreenClip.m_maxx = dest_width - 1;
-				
-				ApplyPostProcessingPasses(selectedHDR, &splitScreenClip);
-				
-			}
-			else
-			{
-				ApplyPostProcessingPasses(selectedHDR);
-			}
-
-			pRenderContext->SetRenderTarget(NULL);
-			if ( mat_show_histogram.GetInt() && (engine->GetDXSupportLevel()>=90))
-				g_HDR_HistogramSystem.DisplayHistogram();
-			if ( mat_dynamic_tonemapping.GetInt() )
-			{
-				float avg_lum = MAX( 0.0001f, g_HDR_HistogramSystem.GetTargetTonemapScalar() );
-				float scalevalue = MAX( flAutoExposureMin,
-									 MIN( flAutoExposureMax, 0.023f / avg_lum ));
-				SetToneMapScale( pRenderContext, scalevalue, flAutoExposureMin, flAutoExposureMax );
-			}
-			pRenderContext->SetRenderTarget( NULL );
-			break;
-		}
 	}
 }
 
@@ -2836,19 +2802,33 @@ void DoImageSpaceMotionBlur( const CViewSetup &viewBlur, int x, int y, int w, in
 	{
 		CMatRenderContextPtr pRenderContext( materials );
 		//pRenderContext->PushRenderTargetAndViewport();
-		ITexture *pSrc = materials->FindTexture( "_rt_FullFrameFB", TEXTURE_GROUP_RENDER_TARGET );
+		// dimhotepus: Float HDR draws the scene into _rt_FullFrameFB, the
+		// render target here: motion blur read it while drawing into it (black
+		// on DX11, undefined on DX9).  It reads a copy in _rt_FullFrameFB1
+		// there, as integer HDR reads a copy of the back buffer.
+		const int nCopyIndex = g_pMaterialSystemHardwareConfig->GetHDRType() == HDR_TYPE_FLOAT ? 1 : 0;
+		ITexture *pSrc = GetFullFrameFrameBufferTexture( nCopyIndex );
 		int nSrcWidth = pSrc->GetActualWidth();
 		int nSrcHeight = pSrc->GetActualHeight();
 		int dest_width, dest_height, nDummy;
 		pRenderContext->GetViewport( nDummy, nDummy, dest_width, dest_height );
 
-		if ( g_pMaterialSystemHardwareConfig->GetHDRType() != HDR_TYPE_FLOAT )
-		{
-			UpdateScreenEffectTexture( 0, x, y, w, h, true ); // Do we need to check if we already did this?
-		}
+		UpdateScreenEffectTexture( nCopyIndex, x, y, w, h, true ); // Do we need to check if we already did this?
 
 		// Get material pointer
 		IMaterial *pMatMotionBlur = materials->FindMaterial( "dev/motion_blur", TEXTURE_GROUP_OTHER, true );
+
+		// dimhotepus: The copy to read, set every time: the HDR mode changes
+		// with the map.
+		if ( pMatMotionBlur != NULL )
+		{
+			bool bFound = false;
+			IMaterialVar *pBaseTextureVar = pMatMotionBlur->FindVar( "$basetexture", &bFound, false );
+			if ( bFound && pBaseTextureVar )
+			{
+				pBaseTextureVar->SetTextureValue( pSrc );
+			}
+		}
 
 		//SetRenderTargetAndViewPort( dest_rt0 );
 		//pRenderContext->PopRenderTargetAndViewport();

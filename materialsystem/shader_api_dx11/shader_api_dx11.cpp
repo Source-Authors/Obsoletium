@@ -240,12 +240,20 @@ void CSnapshotTableDx11::EnableLinearColorSpaceFrameBuffer(bool bEnable) {
 void CSnapshotTableDx11::ApplySRGBWriteEnable(const ShadowState_t &state) {
   if (m_CurrentState.m_bLinearColorSpaceFrameBufferEnable) {
     // Render target is linear.
-    g_pShaderAPIDx11->EnabledSRGBWrite(false);
+    g_pShaderAPIDx11->EnabledSRGBWrite(false, state.m_SRGBWriteEnable);
+    // dimhotepus: The fog mode (fog to black / grey / white / the fog color)
+    // per shadow state on linear targets too.  It was applied on gamma targets
+    // only, so in float HDR the pixel fog color stayed as last set: black after
+    // a map load, the fog color for additive (fog to black) passes.  D3D9
+    // applies it in a transition of its own.
+    g_pShaderAPIDx11->ApplyFogMode(state.m_FogMode, state.m_SRGBWriteEnable,
+                                   state.m_bDisableFogGammaCorrection);
     return;
   }
 
   // Render target is gamma.
-  g_pShaderAPIDx11->EnabledSRGBWrite(state.m_SRGBWriteEnable);
+  g_pShaderAPIDx11->EnabledSRGBWrite(state.m_SRGBWriteEnable,
+                                     state.m_SRGBWriteEnable);
   // D3D10+ hardware: fog color is specified in linear space.
   g_pShaderAPIDx11->ApplyFogMode(state.m_FogMode, state.m_SRGBWriteEnable,
                                  state.m_bDisableFogGammaCorrection);
@@ -743,6 +751,7 @@ void CShaderAPIDx11::ResetRenderState(bool bFullReset) {
   FogMaxDensity(1.0f);
 
   m_DynamicState.m_bSRGBWritesEnabled = false;
+  m_DynamicState.m_bShaderWritesLinear = false;
 
   // Set the cull mode
   m_DynamicState.m_bCullEnabled = true;
@@ -2323,9 +2332,10 @@ void CShaderAPIDx11::SetVertexBlendState( int numBones )
 	}
 }
 
-void CShaderAPIDx11::EnabledSRGBWrite( bool bEnabled )
+void CShaderAPIDx11::EnabledSRGBWrite( bool bEnabled, bool bShaderWritesLinear )
 {
 	m_DynamicState.m_bSRGBWritesEnabled = bEnabled;
+	m_DynamicState.m_bShaderWritesLinear = bShaderWritesLinear;
 
 	if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 	{
@@ -3228,22 +3238,45 @@ D3DCOLOR CShaderAPIDx11::GetActualClearColor( D3DCOLOR clearColor )
 	bool bConvert = m_SnapshotTable.CurrentState().m_bLinearColorSpaceFrameBufferEnable;
 	if ( bConvert )
 	{
-		// HDRFIXME: need to make sure this works this way.
-		// HDRFIXME: Is there a helper function that'll do this easier?
 		// convert clearColor from gamma to linear since our frame buffer is linear.
-		Vector vecGammaColor;
-		vecGammaColor.x = ( 1.0f / 255.0f ) * ( ( clearColor >> 16 ) & 0xff );
-		vecGammaColor.y = ( 1.0f / 255.0f ) * ( ( clearColor >> 8 ) & 0xff );
-		vecGammaColor.z = ( 1.0f / 255.0f ) * ( clearColor & 0xff );
-		Vector vecLinearColor;
-		vecLinearColor.x = GammaToLinear( vecGammaColor.x );
-		vecLinearColor.y = GammaToLinear( vecGammaColor.y );
-		vecLinearColor.z = GammaToLinear( vecGammaColor.z );
-		clearColor &= D3DCOLOR_RGBA( 0, 0, 0, 255 );
-		clearColor |= D3DCOLOR_COLORVALUE( vecLinearColor.x, vecLinearColor.y, vecLinearColor.z, 0.0f );
+		// dimhotepus: With the sRGB curve, see the float overload.  Rounded to
+		// 8 bits, was truncated.
+		const auto ToLinear = [this]( D3DCOLOR color, unsigned shift ) -> D3DCOLOR
+		{
+			const float flGamma = static_cast<float>( ( color >> shift ) & 0xffU ) * ( 1.0f / 255.0f );
+			const float flLinear = GammaToLinear_HardwareSpecific( flGamma );
+			return static_cast<D3DCOLOR>( clamp( flLinear * 255.0f + 0.5f, 0.0f, 255.0f ) ) << shift;
+		};
+		clearColor = ( clearColor & D3DCOLOR_RGBA( 0, 0, 0, 255 ) ) |
+			ToLinear( clearColor, 16 ) | ToLinear( clearColor, 8 ) | ToLinear( clearColor, 0 );
 	}
 
 	return clearColor;
+}
+
+// dimhotepus: The clear color as the floats ClearRenderTargetView takes.  A
+// linear (float) render target gets the exact linear value: 8 bits lose most
+// dark colors there.  Made linear with the sRGB curve of the hardware, which
+// is how the linear frame buffer reaches the screen and how the pixel fog
+// color is made linear: the 2.2 curve made dark clear colors differ from
+// fogged geometry.
+void CShaderAPIDx11::GetActualClearColor( D3DCOLOR clearColor, float (&color)[4] ) const
+{
+	const bool bConvert = m_SnapshotTable.CurrentState().m_bLinearColorSpaceFrameBufferEnable;
+
+	constexpr unsigned shifts[4]{ 16, 8, 0, 24 };  // r, g, b, a
+	for ( int i = 0; i < 4; ++i )
+	{
+		color[i] = static_cast<float>( ( clearColor >> shifts[i] ) & 0xffU ) * ( 1.0f / 255.0f );
+	}
+
+	if ( bConvert )
+	{
+		for ( int i = 0; i < 3; ++i )
+		{
+			color[i] = GammaToLinear_HardwareSpecific( color[i] );
+		}
+	}
 }
 
 //-----------------------------------------------------------------------------

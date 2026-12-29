@@ -246,6 +246,9 @@ struct DynamicState_t {
   bool m_bScissorEnable;
 
   bool m_bSRGBWritesEnabled;
+  // dimhotepus: The shader's own sRGB write flag (it writes linear values),
+  // also on linear render targets, where m_bSRGBWritesEnabled is false.
+  bool m_bShaderWritesLinear;
   bool m_bHWMorphingEnabled;
 
   // Dest alpha writes compress the depth to get better results. This holds
@@ -476,7 +479,9 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   void SetVertexBlendState(int numBones);
   void ApplyFogMode(ShaderFogMode_t fogMode, bool bSRGBWritesEnabled,
                     bool bDisableGammaCorrection);
-  void EnabledSRGBWrite(bool bEnabled);
+  // dimhotepus: bShaderWritesLinear: the shader's own sRGB write flag, see
+  // DynamicState_t::m_bShaderWritesLinear.
+  void EnabledSRGBWrite(bool bEnabled, bool bShaderWritesLinear);
   void ApplyAlphaToCoverage(bool bEnable);
 
   int GetActualTextureStageCount() const;
@@ -890,15 +895,14 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   void SetTextureStageState(int, D3DTEXTURESTAGESTATETYPE, DWORD) {}
   void DiscardVertexBuffers();
   D3DCOLOR GetActualClearColor(D3DCOLOR clearColor);
+  void GetActualClearColor(D3DCOLOR clearColor, float (&color)[4]) const;
   void FlushBufferedPrimitivesInternal();
 
   // Matrices.
   int GetMatrixStack(MaterialMatrixMode_t mode) const;
   [[nodiscard]] bool MatrixIsChanging(TransformType_t transform = TRANSFORM_IS_GENERAL);
   void UpdateMatrixTransform(TransformType_t transform = TRANSFORM_IS_GENERAL);
-
   // dimhotepus: UpdateMatrixTransform without device calls.
-
   void MarkMatrixTransformChanged(TransformType_t transform);
   const DirectX::XMMATRIX &GetProjectionMatrix();
   const DirectX::XMMATRIX &GetTransform(int i);

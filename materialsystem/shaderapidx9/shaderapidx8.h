@@ -101,7 +101,11 @@ public:
 	virtual bool UsingSoftwareVertexProcessing() const = 0;
 
 	//notification that the SRGB write state is being changed
-	virtual void EnabledSRGBWrite( bool bEnabled ) = 0;
+	// dimhotepus: bShaderWritesLinear is the shader's own sRGB write flag: its
+	// output is linear.  On linear (float) render targets the write itself is
+	// off (bEnabled false) while the shader still writes linear values, and the
+	// pixel fog color has to be in the shader's output space.
+	virtual void EnabledSRGBWrite( bool bEnabled, bool bShaderWritesLinear ) = 0;
 
 	// Alpha to coverage
 	virtual void ApplyAlphaToCoverage( bool bEnable ) = 0;

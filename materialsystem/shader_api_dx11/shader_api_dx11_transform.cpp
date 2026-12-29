@@ -820,14 +820,21 @@ void CShaderAPIDx11::UpdatePixelFogColorConstant( void )
 			for( int i = 0; i != 3; ++i )
 				fogColor[i] = m_DynamicState.m_PixelFogColor[i];
 
-			if( m_DynamicState.m_bSRGBWritesEnabled ) 
+			// dimhotepus: In the shader's output space.  On float render targets
+			// (float HDR) sRGB write is off, but shaders that ask for it write
+			// linear values there: their fog color was blended as gamma (too
+			// bright).  Shaders that write gamma keep it gamma (DecalModulate and
+			// modulate fog to grey 0.5, neutral for their mod2x blend).
+			if( m_DynamicState.m_bShaderWritesLinear ) 
 			{
 				//since the fog color will assuredly get converted from linear to gamma, we should probably convert it from gamma to linear
 				for( int i = 0; i != 3; ++i )
 					fogColor[i] = GammaToLinear_HardwareSpecific( fogColor[i] );
 			}
 
-			if( (!m_DynamicState.m_bFogGammaCorrectionDisabled) && (g_pHardwareConfig->GetHDRType() == HDR_TYPE_INTEGER) )
+			// dimhotepus: Float HDR shaders scale their output by the exposure
+			// too (FinalOutput), the fog color has to follow as in integer HDR.
+			if( (!m_DynamicState.m_bFogGammaCorrectionDisabled) && (g_pHardwareConfig->GetHDRType() != HDR_TYPE_NONE) )
 			{
 				for( int i = 0; i != 3; ++i )
 					fogColor[i] *= m_ToneMappingScale.x; // Linear
@@ -850,7 +857,8 @@ void CShaderAPIDx11::UpdatePixelFogColorConstant( void )
 					fogColor[i] = GammaToLinear_HardwareSpecific( m_DynamicState.m_PixelFogColor[i] ); //this is how water fog color has always been setup in the past
 			}
 
-			if( (!m_DynamicState.m_bFogGammaCorrectionDisabled) && (g_pHardwareConfig->GetHDRType() == HDR_TYPE_INTEGER) )
+			// dimhotepus: Float HDR too, see MATERIAL_FOG_LINEAR.
+			if( (!m_DynamicState.m_bFogGammaCorrectionDisabled) && (g_pHardwareConfig->GetHDRType() != HDR_TYPE_NONE) )
 			{
 				for( int i = 0; i != 3; ++i )
 					fogColor[i] *= m_ToneMappingScale.x; // Linear
@@ -3062,6 +3070,12 @@ void CShaderAPIDx11::SetToneMappingScaleLinear( const Vector &scale )
 		{
 			// Get the shadow state in sync since it depends on SetToneMappingScaleLinear.
 			ApplyFogMode( m_SnapshotTable.CurrentShadowState()->m_FogMode, mode_uses_srgb, m_SnapshotTable.CurrentShadowState()->m_bDisableFogGammaCorrection );
+		}
+		else if ( HardwareConfig()->GetHDRType() == HDR_TYPE_FLOAT && g_pHardwareConfig->SupportsPixelShaders_2_b() )
+		{
+			// dimhotepus: The float HDR pixel fog color carries the exposure
+			// as well.  Fixed function fog is off there, only the constant.
+			UpdatePixelFogColorConstant();
 		}
 	}
 }

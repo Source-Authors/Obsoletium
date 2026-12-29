@@ -513,7 +513,7 @@ void CTransitionTable::ApplySRGBWriteEnable( const ShadowState_t& shaderState  )
 
 		// render target is linear
 		SetRenderStateConstMacro( D3DRS_SRGBWRITEENABLE, 0 );
-		ShaderAPI()->EnabledSRGBWrite( false );
+		ShaderAPI()->EnabledSRGBWrite( false, shaderState.m_SRGBWriteEnable );
 
 		// fog isn't fixed-function with linear frame buffers, so don't bother with that here.
 	}
@@ -538,7 +538,7 @@ void CTransitionTable::ApplySRGBWriteEnable( const ShadowState_t& shaderState  )
 			SetRenderStateConstMacro( D3DRS_SRGBWRITEENABLE, shaderState.m_SRGBWriteEnable );
 		}
 
-		ShaderAPI()->EnabledSRGBWrite( shaderState.m_SRGBWriteEnable );
+		ShaderAPI()->EnabledSRGBWrite( shaderState.m_SRGBWriteEnable, shaderState.m_SRGBWriteEnable );
 
 		if ( HardwareConfig()->SpecifiesFogColorInLinearSpace() )
 		{

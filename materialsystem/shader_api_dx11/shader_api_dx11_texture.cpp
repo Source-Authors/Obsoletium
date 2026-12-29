@@ -1790,12 +1790,9 @@ void CShaderAPIDx11::ClearBuffers(bool bClearColor, bool bClearDepth,
 
   const float depth = ShaderUtil()->GetConfig().bReverseDepth ? 0.0f : 1.0f;
 
-  const D3DCOLOR clearColor = GetActualClearColor(m_DynamicState.m_ClearColor);
+  // dimhotepus: Exact linear value on float render targets, was 8 bits.
   float color[4];
-  color[0] = ((clearColor >> 16) & 0xFF) / 255.0f;
-  color[1] = ((clearColor >> 8) & 0xFF) / 255.0f;
-  color[2] = (clearColor & 0xFF) / 255.0f;
-  color[3] = ((clearColor >> 24) & 0xFF) / 255.0f;
+  GetActualClearColor(m_DynamicState.m_ClearColor, color);
 
   ID3D11RenderTargetView *rtv = m_Bound.m_pRTVs[0];
   ID3D11DepthStencilView *dsv = m_Bound.m_pDSV;

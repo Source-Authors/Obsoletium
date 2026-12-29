@@ -290,6 +290,9 @@ struct DynamicState_t
 	s1::win::com::com_ptr<IDirect3DVertexDeclaration9> m_pVertexDecl;
 
 	bool	m_bSRGBWritesEnabled;
+	// dimhotepus: The shader's own sRGB write flag (it writes linear values),
+	// also on linear render targets, where m_bSRGBWritesEnabled is false.
+	bool	m_bShaderWritesLinear;
 	bool	m_bHWMorphingEnabled;
 
 	float	m_DestAlphaDepthRange; //Dest alpha writes compress the depth to get better results. This holds the default setting that can be overriden with r_destalpharange
@@ -1013,7 +1016,7 @@ public:
 	void ApplyFogMode( ShaderFogMode_t fogMode, bool bSRGBWritesEnabled, bool bDisableFogGammaCorrection ) override;
 	void UpdatePixelFogColorConstant( void );
 
-	void EnabledSRGBWrite( bool bEnabled );
+	void EnabledSRGBWrite( bool bEnabled, bool bShaderWritesLinear ) override;
 
 	// Gamma<->Linear conversions according to the video hardware we're running on
 	float GammaToLinear_HardwareSpecific( float fGamma ) const;
@@ -3307,6 +3310,7 @@ void CShaderAPIDx8::ResetRenderState( bool bFullReset )
 	FogMaxDensity( 1.0f );
 
 	m_DynamicState.m_bSRGBWritesEnabled = false;
+	m_DynamicState.m_bShaderWritesLinear = false;
 
 	// Set the cull mode
 	m_DynamicState.m_bCullEnabled = true;
@@ -5385,9 +5389,10 @@ void CShaderAPIDx8::EnableHWMorphing( bool bEnable )
 	}
 }
 
-void CShaderAPIDx8::EnabledSRGBWrite( bool bEnabled )
+void CShaderAPIDx8::EnabledSRGBWrite( bool bEnabled, bool bShaderWritesLinear )
 {
 	m_DynamicState.m_bSRGBWritesEnabled = bEnabled;
+	m_DynamicState.m_bShaderWritesLinear = bShaderWritesLinear;
 
 	if ( g_pHardwareConfig->SupportsPixelShaders_2_b() )
 	{
@@ -5423,14 +5428,21 @@ void CShaderAPIDx8::UpdatePixelFogColorConstant( void )
 			for( int i = 0; i != 3; ++i )
 				fogColor[i] = m_DynamicState.m_PixelFogColor[i];
 
-			if( m_DynamicState.m_bSRGBWritesEnabled ) 
+			// dimhotepus: In the shader's output space.  On float render targets
+			// (float HDR) sRGB write is off, but shaders that ask for it write
+			// linear values there: their fog color was blended as gamma (too
+			// bright).  Shaders that write gamma keep it gamma (DecalModulate and
+			// modulate fog to grey 0.5, neutral for their mod2x blend).
+			if( m_DynamicState.m_bShaderWritesLinear ) 
 			{
 				//since the fog color will assuredly get converted from linear to gamma, we should probably convert it from gamma to linear
 				for( int i = 0; i != 3; ++i )
 					fogColor[i] = GammaToLinear_HardwareSpecific( fogColor[i] );
 			}
 
-			if( (!m_DynamicState.m_bFogGammaCorrectionDisabled) && (g_pHardwareConfig->GetHDRType() == HDR_TYPE_INTEGER) )
+			// dimhotepus: Float HDR shaders scale their output by the exposure
+			// too (FinalOutput), the fog color has to follow as in integer HDR.
+			if( (!m_DynamicState.m_bFogGammaCorrectionDisabled) && (g_pHardwareConfig->GetHDRType() != HDR_TYPE_NONE) )
 			{
 				for( int i = 0; i != 3; ++i )
 					fogColor[i] *= m_ToneMappingScale.x; // Linear
@@ -5453,7 +5465,8 @@ void CShaderAPIDx8::UpdatePixelFogColorConstant( void )
 					fogColor[i] = GammaToLinear_HardwareSpecific( m_DynamicState.m_PixelFogColor[i] ); //this is how water fog color has always been setup in the past
 			}
 
-			if( (!m_DynamicState.m_bFogGammaCorrectionDisabled) && (g_pHardwareConfig->GetHDRType() == HDR_TYPE_INTEGER) )
+			// dimhotepus: Float HDR too, see MATERIAL_FOG_LINEAR.
+			if( (!m_DynamicState.m_bFogGammaCorrectionDisabled) && (g_pHardwareConfig->GetHDRType() != HDR_TYPE_NONE) )
 			{
 				for( int i = 0; i != 3; ++i )
 					fogColor[i] *= m_ToneMappingScale.x; // Linear
@@ -11028,19 +11041,20 @@ D3DCOLOR CShaderAPIDx8::GetActualClearColor( D3DCOLOR clearColor )
 	bool bConvert = m_TransitionTable.CurrentState().m_bLinearColorSpaceFrameBufferEnable;
 	if ( bConvert )
 	{
-		// HDRFIXME: need to make sure this works this way.
-		// HDRFIXME: Is there a helper function that'll do this easier?
 		// convert clearColor from gamma to linear since our frame buffer is linear.
-		Vector vecGammaColor;
-		vecGammaColor.x = ( 1.0f / 255.0f ) * ( ( clearColor >> 16 ) & 0xff );
-		vecGammaColor.y = ( 1.0f / 255.0f ) * ( ( clearColor >> 8 ) & 0xff );
-		vecGammaColor.z = ( 1.0f / 255.0f ) * ( clearColor & 0xff );
-		Vector vecLinearColor;
-		vecLinearColor.x = GammaToLinear( vecGammaColor.x );
-		vecLinearColor.y = GammaToLinear( vecGammaColor.y );
-		vecLinearColor.z = GammaToLinear( vecGammaColor.z );
-		clearColor &= D3DCOLOR_RGBA( 0, 0, 0, 255 );
-		clearColor |= D3DCOLOR_COLORVALUE( vecLinearColor.x, vecLinearColor.y, vecLinearColor.z, 0.0f );
+		// dimhotepus: With the sRGB curve of the hardware, which is how the
+		// linear frame buffer reaches the screen and how the pixel fog color
+		// is made linear: the 2.2 curve made dark clear colors differ from
+		// fogged geometry.  Rounded to 8 bits (D3D9 Clear takes no more),
+		// was truncated.
+		const auto ToLinear = [this]( D3DCOLOR color, unsigned shift ) -> D3DCOLOR
+		{
+			const float flGamma = static_cast<float>( ( color >> shift ) & 0xffU ) * ( 1.0f / 255.0f );
+			const float flLinear = GammaToLinear_HardwareSpecific( flGamma );
+			return static_cast<D3DCOLOR>( clamp( flLinear * 255.0f + 0.5f, 0.0f, 255.0f ) ) << shift;
+		};
+		clearColor = ( clearColor & D3DCOLOR_RGBA( 0, 0, 0, 255 ) ) |
+			ToLinear( clearColor, 16 ) | ToLinear( clearColor, 8 ) | ToLinear( clearColor, 0 );
 	}
 
 	return clearColor;
@@ -12412,6 +12426,12 @@ void CShaderAPIDx8::SetToneMappingScaleLinear( const Vector &scale )
 		{
 			// Get the shadow state in sync since it depends on SetToneMappingScaleLinear.
 			ApplyFogMode( m_TransitionTable.CurrentShadowState()->m_FogMode, mode_uses_srgb, m_TransitionTable.CurrentShadowState()->m_bDisableFogGammaCorrection );
+		}
+		else if ( HardwareConfig()->GetHDRType() == HDR_TYPE_FLOAT && g_pHardwareConfig->SupportsPixelShaders_2_b() )
+		{
+			// dimhotepus: The float HDR pixel fog color carries the exposure
+			// as well.  Fixed function fog is off there, only the constant.
+			UpdatePixelFogColorConstant();
 		}
 	}
 }

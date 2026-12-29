@@ -31,7 +31,9 @@ struct PS_OUTPUT
 
 PS_OUTPUT main( PS_INPUT i )
 {
-	float3 color = tex2D( TexSampler, i.uv0 ) * g_flComparisonScale;
+	// dimhotepus: Clipped to 0..1 as the 8 bit back buffer clips the integer
+	// HDR scene: float HDR compares its linear scene, which goes over 1.
+	float3 color = saturate( tex2D( TexSampler, i.uv0 ).rgb ) * g_flComparisonScale;
 
 	// Formula for calculating luminance based on NTSC standard
 	float3 tmpv = { 0.2125f, 0.7154f, 0.0721f };
@@ -47,5 +49,11 @@ PS_OUTPUT main( PS_INPUT i )
 	PS_OUTPUT o;
 	o.color.rgba = step( g_flComparisonMin, flLuminance ) * step( flLuminance, g_flComparisonMax );
 	o.depth = 0.0f;
+#if defined( SHADER_MODEL_SM5 )
+	// dimhotepus: Direct3D 10+ has no fixed function alpha test, and the
+	// histogram counts the pixels it lets through (screenspace_general: alpha
+	// greater than 0).  Every pixel passed every luminance range.
+	D3D9AlphaTest( o.color.a );
+#endif
 	return o;
 }

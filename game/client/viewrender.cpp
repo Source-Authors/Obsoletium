@@ -763,13 +763,17 @@ static void SetClearColorToFogColor()
 	unsigned char ucFogColor[3];
 	CMatRenderContextPtr pRenderContext( materials );
 	pRenderContext->GetFogColor( ucFogColor );
-	if( g_pMaterialSystemHardwareConfig->GetHDRType() == HDR_TYPE_INTEGER )
+	// dimhotepus: Float HDR too: its shaders apply the exposure as in integer
+	// HDR, and the shader API makes the clear color linear for its float
+	// render target.  Clamped, exposures over 1 wrapped bright fog around.
+	if( g_pMaterialSystemHardwareConfig->GetHDRType() != HDR_TYPE_NONE )
 	{
 		// @MULTICORE (toml 8/16/2006): Find a way to not do this twice in eye above water case
-		float scale = LinearToGammaFullRange( pRenderContext->GetToneMappingScaleLinear().x );
-		ucFogColor[0] = static_cast<byte>(ucFogColor[0] * scale);
-		ucFogColor[1] = static_cast<byte>(ucFogColor[1] * scale);
-		ucFogColor[2] = static_cast<byte>(ucFogColor[2] * scale);
+		const float scale = LinearToGammaFullRange( pRenderContext->GetToneMappingScaleLinear().x );
+		for ( unsigned char &c : ucFogColor )
+		{
+			c = static_cast<unsigned char>( clamp( c * scale, 0.0f, 255.0f ) );
+		}
 	}
 	pRenderContext->ClearColor4ub( ucFogColor[0], ucFogColor[1], ucFogColor[2], 255 );
 }
@@ -2166,7 +2170,8 @@ void CViewRender::RenderView( const CViewSetup &viewRender, int nClearFlags, int
 
 		PerformScreenSpaceEffects( 0, 0, viewRender.width, viewRender.height );
 
-		if ( g_pMaterialSystemHardwareConfig->GetHDRType() == HDR_TYPE_INTEGER )
+		// dimhotepus: Float HDR too, the HUD and VGUI followed the exposure.
+		if ( g_pMaterialSystemHardwareConfig->GetHDRType() != HDR_TYPE_NONE )
 		{
 			pRenderContext.GetFrom( materials );
 			pRenderContext->SetToneMappingScaleLinear(Vector(1,1,1));

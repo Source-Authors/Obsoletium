@@ -995,14 +995,40 @@ bool CShaderDeviceMgrDx8::ComputeCapsFromD3D( HardwareCaps_t *pCaps, unsigned nA
 		( bSupportsInteger16Textures || bSupportsFloat16Textures ) &&
 		pCaps->m_SupportsSRGB;
 
+	// dimhotepus: The client's float HDR post path copies the 8 bit back buffer
+	// into the FP16 _rt_FullFrameFB with StretchRect.  That converts formats,
+	// which works only where the driver supports it (D3D9Ex does not promise it
+	// either), so float HDR requires it.  Without it mat_hdr_level 3 runs as
+	// integer HDR, which gives the same SDR picture.
+#if defined( DX_TO_GL_ABSTRACTION )
+	constexpr bool bSupportsBackBufferToFloat16Copy = true;
+#else
+	const bool bSupportsBackBufferToFloat16Copy =
+		SUCCEEDED( D3D()->CheckDeviceFormatConversion( nAdapter, DX8_DEVTYPE, D3DFMT_A8R8G8B8, D3DFMT_A16B16G16R16F ) ) &&
+		SUCCEEDED( D3D()->CheckDeviceFormatConversion( nAdapter, DX8_DEVTYPE, D3DFMT_X8R8G8B8, D3DFMT_A16B16G16R16F ) );
+#endif
+
 	// Do we have everything necessary to run with float HDR?
-	bool bSupportsFloatHDR = pCaps->m_SupportsShaderModel_3_0 &&
+	const bool bSupportsFloatHDRTargets = pCaps->m_SupportsShaderModel_3_0 &&
 		//		(caps.Caps3 & D3DCAPS3_ALPHA_FULLSCREEN_FLIP_OR_DISCARD) &&
 		//		(caps.PrimitiveMiscCaps & D3DPMISCCAPS_SEPARATEALPHABLEND) &&
 		bSupportsFloat16Textures &&
 		bSupportsFloat16RenderTargets &&
-		pCaps->m_SupportsSRGB && 
+		pCaps->m_SupportsSRGB &&
 		!IsX360();
+	const bool bSupportsFloatHDR = bSupportsFloatHDRTargets && bSupportsBackBufferToFloat16Copy;
+	if ( bSupportsFloatHDRTargets && !bSupportsBackBufferToFloat16Copy )
+	{
+		// dimhotepus: A warning only when mat_hdr_level 3 asks for float HDR.
+		if ( mat_hdr_level.GetInt() != 3 )
+		{
+			DevMsg( "Adapter %u: no StretchRect conversion from the back buffer to A16B16G16R16F, no float HDR (mat_hdr_level 3).\n", nAdapter );
+		}
+		else
+		{
+			Warning( "Adapter %u: no StretchRect conversion from the back buffer to A16B16G16R16F, float HDR (mat_hdr_level 3) runs as integer HDR.\n", nAdapter );
+		}
+	}
 
 	pCaps->m_MaxHDRType = HDR_TYPE_NONE;
 	if ( bSupportsFloatHDR )
