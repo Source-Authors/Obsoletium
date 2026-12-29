@@ -31,6 +31,8 @@ BEGIN_VS_SHADER( EyeRefract_dx9, "Help for Eyes" )
 
 		SHADER_PARAM( AMBIENTOCCLCOLOR, SHADER_PARAM_TYPE_VEC3, "[1 1 1]", "Ambient occlusion color" )
 		SHADER_PARAM( EYEBALLRADIUS, SHADER_PARAM_TYPE_FLOAT, "0", "Eyeball radius for ray casting" )
+		// dimhotepus: Set per draw by studiorender, as $eyeorigin.
+		SHADER_PARAM( EYEMODELSCALE, SHADER_PARAM_TYPE_FLOAT, "1", "Model scale of the eye (SetModelScale), set by studiorender: scales $eyeballradius" )
 
 		SHADER_PARAM( INTRO, SHADER_PARAM_TYPE_BOOL, "0", "is eyes in the ep1 intro" )
  	    SHADER_PARAM( ENTITYORIGIN, SHADER_PARAM_TYPE_VEC3,"0.0","center if the model in world space" )
@@ -75,6 +77,7 @@ BEGIN_VS_SHADER( EyeRefract_dx9, "Help for Eyes" )
 		info.m_nCorneaBumpStrength = CORNEABUMPSTRENGTH;
 		info.m_nAmbientOcclColor = AMBIENTOCCLCOLOR;
 		info.m_nEyeballRadius = EYEBALLRADIUS;
+		info.m_nEyeModelScale = EYEMODELSCALE;
 		info.m_nDiffuseWarpTexture = LIGHTWARPTEXTURE;
 	}
 

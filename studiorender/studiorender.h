@@ -106,6 +106,9 @@ struct eyeballstate_t
 	
 	Vector	cornea;		// world center of cornea
 
+	// dimhotepus: The model scale of the eye's bone (r_eyes_modelscale), 1 when unscaled.
+	float	flModelScale{ 1.0f };
+
 	eyeballstate_t() : peyeball{nullptr} {}
 
 private:
@@ -443,7 +446,8 @@ private:
 
 	// Eye rendering using vertex shaders
 	void SetEyeMaterialVars( IMaterial* pMaterial, const Vector& eyeUp, 
-		const Vector& eyeOrigin, const matrix3x4_t& irisTransform, const matrix3x4_t& glintTransform );
+		const Vector& eyeOrigin, const matrix3x4_t& irisTransform, const matrix3x4_t& glintTransform,
+		float flEyeModelScale );
 
 	void ComputeEyelidStateFACS( mstudiomodel_t *pSubModel );
 

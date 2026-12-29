@@ -83,6 +83,14 @@ static ConVar mat_eyerefract_shadowfilter( "mat_eyerefract_shadowfilter", "1", F
 	"r_flashlightdepthres 2048 the eye's shadow edge was half as soft as the face around it).",
 	OnEyeRefractShadowFilterChanged );
 
+// dimhotepus: $eyemodelscale, the model scale studiorender sets per draw (r_eyes_modelscale), 1
+// when not set (other renderers, old studiorender) or not a positive finite number.
+[[nodiscard]] static float EyeModelScale( IMaterialVar **params, const Eye_Refract_Vars_t &info )
+{
+	const float flScale = IS_PARAM_DEFINED( info.m_nEyeModelScale ) ? params[info.m_nEyeModelScale]->GetFloatValue() : 1.0f;
+	return ( flScale > 0.0f && flScale < std::numeric_limits<float>::infinity() ) ? flScale : 1.0f;
+}
+
 void InitParams_Eyes_Refract( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, Eye_Refract_Vars_t &info )
 {
 	// FLASHLIGHTFIXME
@@ -430,9 +438,12 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 
 		// dimhotepus: x / z: 1 writes depth / the water fog factor to dest alpha. They take
 		// effect where the snapshot enabled alpha writes; the flashlight pass ignores them.
+		// y: the ray traced sphere in world units, as $eyeorigin and $irisu / $irisv, which
+		// studiorender scales with the model: its radius times the model scale.
 		const float vPackedConst6[4] = {
 			pShaderAPI->ShouldWriteDepthToDestAlpha() ? 1.0f : 0.0f,
-			IS_PARAM_DEFINED( info.m_nEyeballRadius ) ? params[info.m_nEyeballRadius]->GetFloatValue() : kDefaultEyeballRadius,
+			( IS_PARAM_DEFINED( info.m_nEyeballRadius ) ? params[info.m_nEyeballRadius]->GetFloatValue() : kDefaultEyeballRadius ) *
+				EyeModelScale( params, info ),
 			( pShaderAPI->GetSceneFogMode() == MATERIAL_FOG_LINEAR_BELOW_FOG_Z ) ? 1.0f : 0.0f,
 			IS_PARAM_DEFINED( info.m_nParallaxStrength ) ? params[info.m_nParallaxStrength]->GetFloatValue() : kDefaultParallaxStrength };
 		pShaderAPI->SetPixelShaderConstant( 6, vPackedConst6, 1 );

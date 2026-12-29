@@ -42,10 +42,10 @@ static void OnEyesModelScaleChanged( IConVar *pVar, [[maybe_unused]] const char 
 }
 
 static ConVar r_eyes_modelscale( "r_eyes_modelscale", "1", FCVAR_NONE,
-	"Eyes and teeth of scaled models (SetModelScale): 1 scales the iris, the glints and the "
-	"eyelid motion with the model and keeps the teeth's darkening; 0 as before (Valve, iris and glints "
-	"kept their unscaled size, eyelid flexes moved scale times too far, teeth darkened with "
-	"scale times N.forward).",
+	"Eyes and teeth of scaled models (SetModelScale): 1 scales the iris, EyeRefract's ray traced "
+	"eyeball, the glints and the eyelid motion with the model and keeps the teeth's darkening; 0 "
+	"as before (Valve, iris, EyeRefract's eyeball and glints kept their unscaled size, eyelid flexes "
+	"moved scale times too far, teeth darkened with scale times N.forward).",
 	OnEyesModelScaleChanged );
 
 // dimhotepus: The uniform model scale a bone to world matrix carries (C_BaseAnimating scales
@@ -121,9 +121,13 @@ void CStudioRender::R_StudioEyeballPosition( const mstudioeyeball_t *peyeball, e
 	if (scale > 0)
 		scale = 1.0f / scale;
 
+	// dimhotepus: The model scale, for the iris projection and EyeRefract's ray traced
+	// eyeball ($eyemodelscale).
+	pstate->flModelScale = BoneToWorldScale( m_pBoneToWorld[peyeball->bone] );
+
 	// dimhotepus: The iris map spans the eye at any model scale: org and the vertices are in
 	// scaled world units.
-	scale /= BoneToWorldScale( m_pBoneToWorld[peyeball->bone] );
+	scale /= pstate->flModelScale;
 
 	VectorScale( &pstate->right[0], -scale, pstate->mat[0] );
 	VectorScale( &pstate->up[0], -scale, pstate->mat[1] );

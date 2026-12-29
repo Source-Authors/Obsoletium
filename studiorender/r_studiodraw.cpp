@@ -2287,9 +2287,11 @@ static unsigned int irisUCache = 0;
 static unsigned int irisVCache = 0;
 static unsigned int glintUCache = 0;
 static unsigned int glintVCache = 0;
+static unsigned int eyeModelScaleCache = 0;
 
 void CStudioRender::SetEyeMaterialVars( IMaterial* pMaterial, const Vector& eyeUp, 
-		Vector const& eyeOrigin, const matrix3x4_t& irisTransform, const matrix3x4_t& glintTransform )
+		Vector const& eyeOrigin, const matrix3x4_t& irisTransform, const matrix3x4_t& glintTransform,
+		float flEyeModelScale )
 {
 	if ( !pMaterial )
 		return;
@@ -2327,6 +2329,14 @@ void CStudioRender::SetEyeMaterialVars( IMaterial* pMaterial, const Vector& eyeU
 	if (pVar)
 	{
 		pVar->SetVecValue( glintTransform[1], 4 );
+	}
+
+	// dimhotepus: EyeRefract's ray traced eyeball takes the model scale, as $eyeorigin and the
+	// iris projection have it.
+	pVar = pMaterial->FindVarFast( "$eyemodelscale", &eyeModelScaleCache );
+	if (pVar)
+	{
+		pVar->SetFloatValue( flEyeModelScale );
 	}
 }
 
@@ -2441,7 +2451,8 @@ int CStudioRender::R_StudioDrawEyeball( IMatRenderContext *pRenderContext, mstud
 		{
 			R_StudioEyeballGlint( &m_pEyeballState[pmesh->materialparam], pGlintVar, m_pRC->m_ViewRight, m_pRC->m_ViewUp, m_pRC->m_ViewOrigin );
 		}
-		SetEyeMaterialVars( pMaterial, eyeUp, org, m_pEyeballState[pmesh->materialparam].mat, glintMat );
+		SetEyeMaterialVars( pMaterial, eyeUp, org, m_pEyeballState[pmesh->materialparam].mat, glintMat,
+			m_pEyeballState[pmesh->materialparam].flModelScale );
 	}
 
 	if ( bShouldHardwareSkin )
