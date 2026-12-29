@@ -47,9 +47,24 @@ static void OnEyeRefractFlashlightIrisChanged( IConVar *pVar, [[maybe_unused]] c
 
 static ConVar mat_eyerefract_flashlight_iris( "mat_eyerefract_flashlight_iris", "1", FCVAR_NONE,
 	"EyeRefract under a flashlight: 1 adds only the flashlight's light to the iris; 0 as before "
-	"(the additive flashlight pass also added the base pass's ambient iris highlight a second "
+	"(Valve, the additive flashlight pass also added the base pass's ambient iris highlight a second "
 	"time, on the whole iris while the eye was in the flashlight's frustum).",
 	OnEyeRefractFlashlightIrisChanged );
+
+// dimhotepus: mat_eyerefract_shadowfilter for the render thread, as mat_eyerefract_flashlight_iris.
+static std::atomic_bool s_bEyeRefractShadowFilter{ true };
+
+static void OnEyeRefractShadowFilterChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyeRefractShadowFilter.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_eyerefract_shadowfilter( "mat_eyerefract_shadowfilter", "1", FCVAR_NONE,
+	"EyeRefract under a flashlight: 1 sizes the shadow filter for 1024 texels as the face, Eyes, "
+	"Teeth and the world get it; 0 as before (Valve, sized per texel of the depth texture, so at "
+	"r_flashlightdepthres 2048 the eye's shadow edge was half as soft as the face around it).",
+	OnEyeRefractShadowFilterChanged );
 
 void InitParams_Eyes_Refract( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, Eye_Refract_Vars_t &info )
 {
@@ -488,7 +503,10 @@ void Draw_Eyes_Refract_Internal( CBaseVSShader *pShader, IMaterialVar** params, 
 			pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_9, worldToTexture[3], 1 );
 
 			// Tweaks associated with a given flashlight
-			tweaks[0] = flashlightState.m_flShadowFilterSize / flashlightState.m_flShadowMapResolution;
+			// dimhotepus: Filter sized as the face's (ShadowFilterFromState), mat_eyerefract_shadowfilter.
+			tweaks[0] = s_bEyeRefractShadowFilter.load( std::memory_order_relaxed ) ?
+				ShadowFilterFromState( flashlightState ) :
+				flashlightState.m_flShadowFilterSize / flashlightState.m_flShadowMapResolution;
 			tweaks[1] = ShadowAttenFromState( flashlightState );
 			pShader->HashShadow2DJitter( flashlightState.m_flShadowJitterSeed, &tweaks[2], &tweaks[3] );
 			pShaderAPI->SetPixelShaderConstant( 9, tweaks, 1 );
