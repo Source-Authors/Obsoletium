@@ -21,6 +21,8 @@
 #include "tier2/tier2.h"
 #include "tier0/vprof.h"
 
+#include <atomic>
+
 //#define PROFILE_STUDIO VPROF
 #define PROFILE_STUDIO(x)
 
@@ -2286,7 +2288,7 @@ static unsigned int irisVCache = 0;
 static unsigned int glintUCache = 0;
 static unsigned int glintVCache = 0;
 
-void CStudioRender::SetEyeMaterialVars( IMaterial* pMaterial, mstudioeyeball_t* peyeball, 
+void CStudioRender::SetEyeMaterialVars( IMaterial* pMaterial, const Vector& eyeUp, 
 		Vector const& eyeOrigin, const matrix3x4_t& irisTransform, const matrix3x4_t& glintTransform )
 {
 	if ( !pMaterial )
@@ -2301,7 +2303,7 @@ void CStudioRender::SetEyeMaterialVars( IMaterial* pMaterial, mstudioeyeball_t* 
 	pVar = pMaterial->FindVarFast( "$eyeup", &eyeUpCache );
 	if (pVar)
 	{
-		pVar->SetVecValue( peyeball->up.Base(), 3 );
+		pVar->SetVecValue( eyeUp.Base(), 3 );
 	}
 	pVar = pMaterial->FindVarFast( "$irisu", &irisUCache );
 	if (pVar)
@@ -2328,6 +2330,33 @@ void CStudioRender::SetEyeMaterialVars( IMaterial* pMaterial, mstudioeyeball_t* 
 	}
 }
 
+
+// dimhotepus: r_eyeup_worldspace for the thread that draws models: studio_queue_mode queues
+// DrawModel to the render thread, the console sets the convar on the main thread.
+static std::atomic_bool s_bEyeUpWorldSpace{ true };
+static_assert( std::atomic_bool::is_always_lock_free, "Read on the render thread for every eyeball." );
+
+static void OnEyeUpWorldSpaceChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyeUpWorldSpace.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar r_eyeup_worldspace( "r_eyeup_worldspace", "1", FCVAR_NONE,
+	"Eyes: 1 gives the eye shaders ($eyeup) and software eye lighting the eyeball's up direction "
+	"in world space, as they use it; 0 as before (Valve, in head bone space: the eye's lighting normal "
+	"was flattened along a world direction that did not turn with the head).",
+	OnEyeUpWorldSpaceChanged );
+
+// dimhotepus: studiomdl stores the eyeball's up in its bone's space. Normalized, the bone to
+// world matrix carries the model's scale.
+[[nodiscard]] static Vector EyeballUpInWorldSpace( const mstudioeyeball_t *peyeball, const matrix3x4_t &boneToWorld )
+{
+	Vector up;
+	VectorRotate( peyeball->up, boneToWorld, up );
+	VectorNormalize( up );
+	return up;
+}
 
 //-----------------------------------------------------------------------------
 // Specialized routine to draw the eyeball
@@ -2391,6 +2420,9 @@ int CStudioRender::R_StudioDrawEyeball( IMatRenderContext *pRenderContext, mstud
 	// We'll need this to compute normals
 	Vector org;
 	VectorTransform( peyeball->org, m_pBoneToWorld[peyeball->bone], org );
+	// dimhotepus: In world space as org, r_eyeup_worldspace.
+	const Vector eyeUp = s_bEyeUpWorldSpace.load( std::memory_order_relaxed ) ?
+		EyeballUpInWorldSpace( peyeball, m_pBoneToWorld[peyeball->bone] ) : peyeball->up;
 
 	// Compute the glint projection
 	matrix3x4_t glintMat;
@@ -2404,7 +2436,7 @@ int CStudioRender::R_StudioDrawEyeball( IMatRenderContext *pRenderContext, mstud
 		{
 			R_StudioEyeballGlint( &m_pEyeballState[pmesh->materialparam], pGlintVar, m_pRC->m_ViewRight, m_pRC->m_ViewUp, m_pRC->m_ViewOrigin );
 		}
-		SetEyeMaterialVars( pMaterial, peyeball, org, m_pEyeballState[pmesh->materialparam].mat, glintMat );
+		SetEyeMaterialVars( pMaterial, eyeUp, org, m_pEyeballState[pmesh->materialparam].mat, glintMat );
 	}
 
 	if ( bShouldHardwareSkin )
@@ -2480,7 +2512,7 @@ int CStudioRender::R_StudioDrawEyeball( IMatRenderContext *pRenderContext, mstud
 			}
 			else
 			{
-				R_StudioEyeballNormal( peyeball, org, pWorldVert->m_Position.AsVector3D(), pWorldVert->m_Normal.AsVector3D() );
+				R_StudioEyeballNormal( eyeUp, org, pWorldVert->m_Position.AsVector3D(), pWorldVert->m_Normal.AsVector3D() );
 
 				// This isn't really used, but since the meshbuilder checks for messed up
 				// normals, let's do this here in debug mode.

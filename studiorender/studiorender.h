@@ -442,7 +442,7 @@ private:
 		int numVertices, unsigned short* pGroupToMesh );
 
 	// Eye rendering using vertex shaders
-	void SetEyeMaterialVars( IMaterial* pMaterial, mstudioeyeball_t* peyeball, 
+	void SetEyeMaterialVars( IMaterial* pMaterial, const Vector& eyeUp, 
 		const Vector& eyeOrigin, const matrix3x4_t& irisTransform, const matrix3x4_t& glintTransform );
 
 	void ComputeEyelidStateFACS( mstudiomodel_t *pSubModel );
@@ -482,7 +482,7 @@ private:
 	inline void R_StudioTransform( Vector& in1, mstudioboneweight_t *pboneweight, Vector& out1 );
 	inline void R_StudioRotate( Vector& in1, mstudioboneweight_t *pboneweight, Vector& out1 );
 	inline void R_StudioRotate( Vector4D& in1, mstudioboneweight_t *pboneweight, Vector4D& out1 );
-	inline void R_StudioEyeballNormal( mstudioeyeball_t const* peyeball, Vector& org, 
+	inline void R_StudioEyeballNormal( const Vector& eyeUp, Vector& org, 
 									Vector& pos, Vector& normal );
 	void MaterialPlanerProjection( const matrix3x4_t& mat, int count, const Vector *psrcverts, Vector2D *pdesttexcoords );
 	void AddGlint( CPixelWriter &pixelWriter, float x, float y, const Vector& color );
@@ -899,13 +899,13 @@ inline float CStudioRender::R_WorldLightAngle( const LightDesc_t *wl, const Vect
 //-----------------------------------------------------------------------------
 // Draws eyeballs
 //-----------------------------------------------------------------------------
-inline void CStudioRender::R_StudioEyeballNormal( mstudioeyeball_t const* peyeball, Vector& org, 
+inline void CStudioRender::R_StudioEyeballNormal( const Vector& eyeUp, Vector& org, 
 									Vector& pos, Vector& normal )
 {
 	// inside of a flattened torus
 	VectorSubtract( pos, org, normal );
-	float flUpAmount =  DotProduct( normal, peyeball->up );
-	VectorMA( normal, -0.5F * flUpAmount, peyeball->up, normal );
+	const float flUpAmount = DotProduct( normal, eyeUp );
+	VectorMA( normal, -0.5F * flUpAmount, eyeUp, normal );
 	VectorNormalize( normal );
 }
 
