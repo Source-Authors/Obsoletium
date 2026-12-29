@@ -1968,8 +1968,8 @@ void CMatRenderContext::DrawScreenSpaceQuad( IMaterial* pMaterial )
 	// DX9 disagrees about (0, 0) in a render target and (0, 0) in the texture. 
 	// Fix that here by doing a half-pixel offset for the pixel. 
 	// Because we are working in clip space which is 2 units across, the adjustment factor is 1.
-	float flOffsetW = 1.0f / w;
-	float flOffsetH = 1.0f / h;
+	const float flOffsetW = 1.0f / w;
+	const float flOffsetH = 1.0f / h;
 
 	Bind( pMaterial );
 	IMesh* pMesh = GetDynamicMesh( true );
@@ -1977,7 +1977,11 @@ void CMatRenderContext::DrawScreenSpaceQuad( IMaterial* pMaterial )
 	CMeshBuilder meshBuilder;;
 	meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 1 );
 
-	enum { TL, BL, TR, COORDS_COUNT };
+	// dimhotepus: Clockwise on screen (TL, TR, BL), as Valve's quad and
+	// DrawScreenSpaceRectangle are.  DX9 and DX11 cull counter-clockwise
+	// triangles by default (D3DCULL_CCW), so TL, BL, TR was dropped for every
+	// material without $nocull: r_depthoverlay (debug/showz) drew nothing.
+	enum { TL, TR, BL, COORDS_COUNT };
 
 	struct CoordSSQ_t
 	{
@@ -1985,13 +1989,18 @@ void CMatRenderContext::DrawScreenSpaceQuad( IMaterial* pMaterial )
 		float u, v;
 	};
 
-	CoordSSQ_t coords[] = { 
-		{ -1.0f - 1.0f * flOffsetW,  1.0f + 1.0f * flOffsetH,  0.0f,  0.0f }, // TL
-		{ -1.0f - 1.0f * flOffsetW, -3.0f + 1.0f * flOffsetH,  0.0f,  2.0f }, // BL
-		{  3.0f - 1.0f * flOffsetW,  1.0f + 1.0f * flOffsetH,  2.0f,  0.0f }, // TR
+	// Clip space before the half-pixel offset, which moves all three alike.
+	static constexpr CoordSSQ_t coords[] = { 
+		{ -1.0f,  1.0f,  0.0f,  0.0f }, // TL
+		{  3.0f,  1.0f,  2.0f,  0.0f }, // TR
+		{ -1.0f, -3.0f,  0.0f,  2.0f }, // BL
 	};
 
 	static_assert( ssize( coords ) == COORDS_COUNT, "Unexpected number of coords in triangle, should match enum." );
+	// Clip space has y up, so clockwise on screen is a negative signed area.
+	static_assert( ( coords[TR].x - coords[TL].x ) * ( coords[BL].y - coords[TL].y ) -
+		( coords[BL].x - coords[TL].x ) * ( coords[TR].y - coords[TL].y ) < 0.0f,
+		"The triangle must be clockwise on screen, or default culling (D3DCULL_CCW) drops it." );
 
 	MatrixMode( MATERIAL_VIEW );
 	PushMatrix();
@@ -2003,7 +2012,7 @@ void CMatRenderContext::DrawScreenSpaceQuad( IMaterial* pMaterial )
 
 	for ( int i = 0; i < COORDS_COUNT; ++i )
 	{
-		meshBuilder.Position3f(    coords[ i ].x, coords[ i ].y,          0.0f );
+		meshBuilder.Position3f(    coords[ i ].x - flOffsetW, coords[ i ].y + flOffsetH, 0.0f );
 		meshBuilder.Normal3f(               0.0f,          0.0f,          1.0f );
 		meshBuilder.TangentS3f(             0.0f,          1.0f,          0.0f );
 		meshBuilder.TangentT3f(             1.0f,          0.0f,          0.0f );
