@@ -30,6 +30,38 @@
 
 #define sign( a ) (((a) < 0) ? -1 : (((a) > 0) ? 1 : 0 ))
 
+// dimhotepus: r_eyes_modelscale for the thread that draws models: studio_queue_mode queues
+// DrawModel to the render thread, the console sets the convar on the main thread.
+static std::atomic_bool s_bEyesModelScale{ true };
+static_assert( std::atomic_bool::is_always_lock_free, "Read on the render thread for every eyeball." );
+
+static void OnEyesModelScaleChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyesModelScale.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar r_eyes_modelscale( "r_eyes_modelscale", "1", FCVAR_NONE,
+	"Eyes and teeth of scaled models (SetModelScale): 1 scales the iris, the glints and the "
+	"eyelid motion with the model and keeps the teeth's darkening; 0 as before (Valve, iris and glints "
+	"kept their unscaled size, eyelid flexes moved scale times too far, teeth darkened with "
+	"scale times N.forward).",
+	OnEyesModelScaleChanged );
+
+// dimhotepus: The uniform model scale a bone to world matrix carries (C_BaseAnimating scales
+// the bones of scaled models). Exactly 1 for unscaled models and with r_eyes_modelscale 0.
+[[nodiscard]] static float BoneToWorldScale( const matrix3x4_t &boneToWorld )
+{
+	if ( !s_bEyesModelScale.load( std::memory_order_relaxed ) )
+		return 1.0f;
+
+	Vector axis;
+	MatrixGetColumn( boneToWorld, 0, axis );
+	const float flScale = axis.Length();
+	// Bone setup leaves unscaled axes a few ulps off 1.
+	return ( flScale > 0.0f && fabsf( flScale - 1.0f ) > 1e-4f ) ? flScale : 1.0f;
+}
+
 void CStudioRender::R_StudioEyeballPosition( const mstudioeyeball_t *peyeball, eyeballstate_t *pstate )
 {
 	// Vector  forward;
@@ -89,6 +121,10 @@ void CStudioRender::R_StudioEyeballPosition( const mstudioeyeball_t *peyeball, e
 	if (scale > 0)
 		scale = 1.0f / scale;
 
+	// dimhotepus: The iris map spans the eye at any model scale: org and the vertices are in
+	// scaled world units.
+	scale /= BoneToWorldScale( m_pBoneToWorld[peyeball->bone] );
+
 	VectorScale( &pstate->right[0], -scale, pstate->mat[0] );
 	VectorScale( &pstate->up[0], -scale, pstate->mat[1] );
 
@@ -143,6 +179,11 @@ void CStudioRender::R_StudioEyelidFACS( const mstudioeyeball_t *peyeball, const 
 	// convert to head relative space
 	VectorIRotate( pstate->up, m_pBoneToWorld[peyeball->bone], headup );
 	VectorIRotate( pstate->forward, m_pBoneToWorld[peyeball->bone], headforward );
+	// dimhotepus: Unit vectors in bone space: the inverse rotation of a scaled matrix
+	// multiplied them by the model scale, and the lid flexes with them.
+	const float flOneOverScale = 1.0f / BoneToWorldScale( m_pBoneToWorld[peyeball->bone] );
+	headup *= flOneOverScale;
+	headforward *= flOneOverScale;
 
 	// upper lid
 	VectorScale( headup, sinupper * peyeball->radius, pos );
@@ -577,20 +618,23 @@ int CStudioRender::BuildGlintRenderData( GlintRenderData_t *pData, int nMaxGlint
 	VectorSubtract( r_origin, pState->org, viewdelta );
 	VectorNormalize( viewdelta );
 
+	// dimhotepus: The eye's radius in world units, as org and the view.
+	const float flEyeRadius = pState->peyeball->radius * BoneToWorldScale( m_pBoneToWorld[pState->peyeball->bone] );
+
 	// hack cornea position
-	float iris_radius = pState->peyeball->radius * (6.0f / 12.0f);
-	float cornea_radius = pState->peyeball->radius * (8.0f / 12.0f);
+	float iris_radius = flEyeRadius * (6.0f / 12.0f);
+	float cornea_radius = flEyeRadius * (8.0f / 12.0f);
 
 	Vector cornea;
 	// position on eyeball that matches iris radius
-	float er = ( iris_radius / pState->peyeball->radius );
+	float er = ( iris_radius / flEyeRadius );
 	er = FastSqrt( 1 - er * er );
 
 	// position on cornea sphere that matches iris radius
 	float cr = ( iris_radius / cornea_radius );
 	cr = FastSqrt( 1 - cr * cr );
 
-	float r = ( er * pState->peyeball->radius - cr * cornea_radius );
+	float r = ( er * flEyeRadius - cr * cornea_radius );
 	VectorScale( pState->forward, r, cornea );
 
 	// get offset for center of cornea
@@ -601,7 +645,7 @@ int CStudioRender::BuildGlintRenderData( GlintRenderData_t *pData, int nMaxGlint
 	// dimhotepus: Glint positions in the glint texture's units: ComputeGlintTextureProjection
 	// spans it over the eye's diameter. World units before, right only for 1 unit eyes.
 	const bool bGlintPlacement = s_bEyeGlintPlacement.load( std::memory_order_relaxed );
-	const float flEyeDiameter = 2.0f * pState->peyeball->radius;
+	const float flEyeDiameter = 2.0f * flEyeRadius;
 	const float flToGlintTexture = ( bGlintPlacement && flEyeDiameter > 0.0f ) ? 1.0f / flEyeDiameter : 1.0f;
 
 	// move cornea to world space
@@ -642,8 +686,8 @@ int CStudioRender::BuildGlintRenderData( GlintRenderData_t *pData, int nMaxGlint
 			VectorNormalize( reflection );
 		}
 
-		pData[nGlintCount].m_vecPosition[0] = pState->peyeball->radius * DotProduct( vright, reflection ) * flToGlintTexture;
-		pData[nGlintCount].m_vecPosition[1] = pState->peyeball->radius * DotProduct( vup, reflection ) * flToGlintTexture;
+		pData[nGlintCount].m_vecPosition[0] = flEyeRadius * DotProduct( vright, reflection ) * flToGlintTexture;
+		pData[nGlintCount].m_vecPosition[1] = flEyeRadius * DotProduct( vup, reflection ) * flToGlintTexture;
 		pData[nGlintCount].m_vecIntensity = intensity;
 		if ( ++nGlintCount >= nMaxGlints )
 			return nMaxGlints;
@@ -804,7 +848,9 @@ void CStudioRender::R_StudioEyeballGlint( const eyeballstate_t *pstate, IMateria
 	if ( m_pGlintLODTexture && r_glint_alwaysdraw.GetInt() == 0 )
 	{
 		// backfaced or too small to bother?
-		float pixelArea = pRenderContext->ComputePixelWidthOfSphere( pstate->org, pstate->peyeball->radius );
+		// dimhotepus: The radius in world units.
+		const float flEyeRadius = pstate->peyeball->radius * BoneToWorldScale( m_pBoneToWorld[pstate->peyeball->bone] );
+		float pixelArea = pRenderContext->ComputePixelWidthOfSphere( pstate->org, flEyeRadius );
 		if( 
 			// FIXME: this backface doesn't work for something that isn't a plane.
 			 // DotProduct( pstate->forward, m_ViewPlaneNormal ) > 0.0f ||
@@ -854,7 +900,8 @@ void CStudioRender::ComputeGlintTextureProjection( eyeballstate_t const* pState,
 							const Vector& vright, const Vector& vup, matrix3x4_t& mat )
 {
 	// project eyeball into screenspace texture
-	float scale = 1.0f / (pState->peyeball->radius * 2);
+	// dimhotepus: Over the eye's diameter in world units.
+	float scale = 1.0f / (pState->peyeball->radius * BoneToWorldScale( m_pBoneToWorld[pState->peyeball->bone] ) * 2);
 	VectorScale( &vright.x, scale, mat[0] );
 	VectorScale( &vup.x, scale, mat[1] );
 
@@ -907,6 +954,8 @@ void CStudioRender::R_MouthComputeLightingValues( float& fIllum, Vector& forward
 	fIllum = LinearToTexture( fIllum ) / 255.0f;
 
 	VectorRotate( pMouth->forward, m_pBoneToWorld[ pMouth->bone ], forward );
+	// dimhotepus: The mouth's direction without the model scale the rotation added.
+	forward /= BoneToWorldScale( m_pBoneToWorld[ pMouth->bone ] );
 }
 
 void CStudioRender::R_MouthLighting( float fIllum, const Vector& normal, const Vector& forward, Vector &light )
@@ -940,7 +989,9 @@ void CStudioRender::R_MouthSetupVertexShader( IMaterial* pMaterial )
 
 	Vector forward;
 	VectorRotate( pMouth->forward, m_pBoneToWorld[ pMouth->bone ], forward );
-	forward *= -1;
+	// dimhotepus: Without the model scale the rotation added: teeth_vs20.fxc darkens with
+	// saturate( N . $forward ).
+	forward *= -1.0f / BoneToWorldScale( m_pBoneToWorld[ pMouth->bone ] );
 
 	IMaterialVar* pIllumVar = pMaterial->FindVarFast( "$illumfactor", &illumVarCache );
 	if (pIllumVar)
