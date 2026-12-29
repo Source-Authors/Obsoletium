@@ -56,6 +56,14 @@ class CShaderDeviceMgrDx8 final : public CShaderDeviceMgrBase
 	typedef CShaderDeviceMgrBase BaseClass;
 
 public:
+	// dimhotepus: The display format (D3D9's AdapterFormat) the caps checks
+	// (ComputeCapsFromD3D and the vendor checks), the mode list and the current
+	// mode fallback assume.  A display format has no alpha: the A8R8G8B8 back
+	// buffer runs in an X8R8G8B8 display mode.  CShaderDeviceDx8::InitDevice
+	// reads the desktop's live format (m_AdapterFormat) and warns when it
+	// differs from this one.
+	static constexpr inline D3DFORMAT m_AdapterImageFormat = D3DFMT_X8R8G8B8;
+
 	// constructor, destructor
 	CShaderDeviceMgrDx8();
 	~CShaderDeviceMgrDx8();
@@ -129,11 +137,14 @@ private:
 	bool m_bObeyDxCommandlineOverride : 1;
 	bool m_bAdapterInfoIntialized : 1;
 
-	// D3D format used to enum adapters.
-	static constexpr inline D3DFORMAT m_AdapterImageFormat = D3DFMT_X8R8G8B8;
 	// D3D adapter scanline ordering used to enum adapters.
 	static constexpr inline D3DSCANLINEORDERING m_AdapterEnumScanlineOrdering = D3DSCANLINEORDERING_UNKNOWN;
 };
+
+static_assert( CShaderDeviceMgrDx8::m_AdapterImageFormat == D3DFMT_X8R8G8B8 ||
+	CShaderDeviceMgrDx8::m_AdapterImageFormat == D3DFMT_R5G6B5 ||
+	CShaderDeviceMgrDx8::m_AdapterImageFormat == D3DFMT_X1R5G5B5,
+	"D3D9's AdapterFormat is a display format, without alpha (A8R8G8B8 is a back buffer format only)." );
 
 extern CShaderDeviceMgrDx8* g_pShaderDeviceMgrDx8;
 

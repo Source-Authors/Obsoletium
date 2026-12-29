@@ -2463,6 +2463,18 @@ bool CShaderDeviceDx8::CreateD3DDevice( void* pHWnd, unsigned nAdapter, const Sh
 	g_pShaderDeviceMgrDx8->GetCurrentModeInfo( &mode, nAdapter );
 	m_AdapterFormat = mode.m_Format;
 
+	// dimhotepus: The caps were checked for one display format
+	// (CShaderDeviceMgrDx8::m_AdapterImageFormat).  A desktop in another one
+	// (16-bit color, some remote sessions) may support less than they report:
+	// show it in the log.
+	const ImageFormat capsAdapterFormat = ImageLoader::D3DFormatToImageFormat( CShaderDeviceMgrDx8::m_AdapterImageFormat );
+	if ( m_AdapterFormat != capsAdapterFormat )
+	{
+		Warning( "Desktop display format %s differs from %s the hardware caps were checked for. Some features may not work in this mode.\n",
+			ImageLoader::GetName( m_AdapterFormat ),
+			ImageLoader::GetName( capsAdapterFormat ) );
+	}
+
 	// FIXME: Need to do this prior to SetPresentParameters. Fix.
 	// Make it part of HardwareCaps_t
 	InitializeColorInformation( nAdapter, DX8_DEVTYPE, m_AdapterFormat );
