@@ -62,7 +62,7 @@ static void OnEyesFlashlightAttenChanged( IConVar *pVar, [[maybe_unused]] const 
 static ConVar mat_eyes_flashlight_atten( "mat_eyes_flashlight_atten", "1", FCVAR_NONE,
 	"Eyes, EyeRefract and Teeth under a flashlight: 1 clamps the distance attenuation to 1 as "
 	"the rest of the face gets it (EyeRefract also fades out over the last 40% of the "
-	"flashlight's range); 0 as before (Valve, closer than the attenuation's 1 point, 100 units for "
+	"flashlight's range); 0 as before (closer than the attenuation's 1 point, 100 units for "
 	"the player's flashlight, eyes and teeth got up to 100 / distance times the light). Needs "
 	"the new shaders.",
 	OnEyesFlashlightAttenChanged );
@@ -71,6 +71,22 @@ bool EyesFlashlightAttenClamp()
 {
 	return s_bEyesFlashlightAtten.load( std::memory_order_relaxed );
 }
+
+// dimhotepus: mat_eyes_flashlight_normal for the render thread, as mat_eyes_flashlight_atten.
+static std::atomic_bool s_bEyesFlashlightNormal{ true };
+
+static void OnEyesFlashlightNormalChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyesFlashlightNormal.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar mat_eyes_flashlight_normal( "mat_eyes_flashlight_normal", "1", FCVAR_NONE,
+	"Eyes under a flashlight: 1 lights them with the eyeball's normal, as the base pass and "
+	"DirectX 8 do, and no light comes from behind (N.L >= 0); 0 as before (Valve, the mesh normal, "
+	"and the side away from the light got negative light: black on DirectX 11). Needs the new "
+	"shaders.",
+	OnEyesFlashlightNormalChanged );
 
 void InitParamsEyes_DX8_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, 
 							Eyes_DX8_DX9_Vars_t &info )
@@ -411,7 +427,18 @@ static void DrawFlashlight( bool bDX9, CBaseVSShader *pShader,  [[maybe_unused]]
 		{
 			pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_6, info.m_nEyeOrigin );
 		}
-		pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_7, info.m_nEyeUp );
+#ifdef STDSHADER_DX9_DLL_EXPORT
+		if ( bDX9 )
+		{
+			// dimhotepus: w: 1 lights the eye with the eyeball normal (eyes_flashlight_vs20.fxc).
+			SetVertexShaderConstantVarW( pShaderAPI, params, VERTEX_SHADER_SHADER_SPECIFIC_CONST_7, info.m_nEyeUp,
+				s_bEyesFlashlightNormal.load( std::memory_order_relaxed ) ? 1.0f : 0.0f );
+		}
+		else
+#endif
+		{
+			pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_7, info.m_nEyeUp );
+		}
 		pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_8, info.m_nIrisU );
 		pShader->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_9, info.m_nIrisV );
 	}

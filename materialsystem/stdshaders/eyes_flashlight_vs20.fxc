@@ -30,6 +30,10 @@ const float4 cFlashlighAtten	:  register( SHADER_SPECIFIC_CONST_5 ); // const, l
 // dimhotepus: xyz eyeball origin, w: 1 clamps the distance attenuation to 1 as DoFlashlight
 // does for the rest of the face (mat_eyes_flashlight_atten), 0 as before.
 const float4 cEyeOrigin_AttenClamp	:  register( SHADER_SPECIFIC_CONST_6 );
+// dimhotepus: xyz eyeball up, w: 1 lights the eye with the eyeball normal as the base pass
+// (eyes_vs20.fxc) and DirectX 8 (eyes_flashlight_vs11.vsh) do, N.L >= 0
+// (mat_eyes_flashlight_normal); 0 the mesh normal as before.
+const float4 cEyeUp_EyeballNormal	:  register( SHADER_SPECIFIC_CONST_7 );
 const float4 cIrisProjectionU	:  register( SHADER_SPECIFIC_CONST_8 );
 const float4 cIrisProjectionV	:  register( SHADER_SPECIFIC_CONST_9 );
 
@@ -142,7 +146,16 @@ VS_OUTPUT main( const VS_INPUT v )
 	const float fDistAtten = ( cEyeOrigin_AttenClamp.w != 0.0f ) ? saturate( fDistAttenRaw ) : fDistAttenRaw;
 	o.vertAtten.xyz = endFalloffFactor * fDistAtten;
 	
-	o.vertAtten *= dot( normalize( vWorldPosToLightVector ), worldNormal );
+	// dimhotepus: The eyeball normal of the base pass: ( pos - eye origin ), flattened by half
+	// along the eye's up. The mesh normal gave other shading than the base pass, and N.L < 0
+	// negative light: on a float render target (DirectX 11) a black crescent away from the light.
+	const bool bEyeballNormal = cEyeUp_EyeballNormal.w != 0.0f;
+	float3 vEyeballNormal = worldPos - cEyeOrigin_AttenClamp.xyz;
+	const float fNormalDotUp = -dot( vEyeballNormal, cEyeUp_EyeballNormal.xyz ) * 0.5f;
+	vEyeballNormal = normalize( fNormalDotUp * cEyeUp_EyeballNormal.xyz + vEyeballNormal );
+	const float3 vLightNormal = bEyeballNormal ? vEyeballNormal : worldNormal;
+	const float fNdotL = dot( normalize( vWorldPosToLightVector ), vLightNormal );
+	o.vertAtten *= bEyeballNormal ? saturate( fNdotL ) : fNdotL;
 
 	o.irisTexCoord.x  = dot( cIrisProjectionU,  float4(worldPos, 1) );
 	o.irisTexCoord.y  = dot( cIrisProjectionV,  float4(worldPos, 1) );
