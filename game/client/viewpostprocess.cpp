@@ -1593,6 +1593,14 @@ static void ResolveFloatHDRScene( IMatRenderContext *pRenderContext, int x, int 
 	s_bScreenEffectTextureIsUpdated = true;
 	DoPreBloomTonemapping( pRenderContext, x, y, w, h, flAutoExposureMin, flAutoExposureMax );
 
+	// dimhotepus: Alpha 1 in the back buffer.  The resolve writes color only,
+	// and float HDR draws its depth into _rt_FullFrameFB, so nothing wrote
+	// the back buffer's alpha: it was left from earlier frames (DX9's back
+	// buffer keeps alpha for depth to dest alpha).  The after-post effects
+	// that copy the back buffer (episodic overlays, the DoD stun) scale by it.
+	pRenderContext->ClearColor4ub( 0, 0, 0, 255 );
+	pRenderContext->ClearBuffers( true, false );
+
 	// Linear to sRGB on write, no exposure (floattoscreen_notonemap).
 	IMaterial *pResolveMaterial = materials->FindMaterial( "dev/copyfullframefb_vanilla", TEXTURE_GROUP_OTHER, true );
 	pRenderContext->DrawScreenSpaceRectangle( pResolveMaterial, 0, 0, w, h,

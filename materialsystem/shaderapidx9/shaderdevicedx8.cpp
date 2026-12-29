@@ -1703,6 +1703,24 @@ D3DMULTISAMPLE_TYPE CShaderDeviceDx8::ComputeMultisampleType( int nSampleCount )
 
 
 //-----------------------------------------------------------------------------
+// dimhotepus: The back buffer keeps an alpha channel. The main view writes
+// its depth there (depth to dest alpha), which _rt_FullFrameDepth copies for
+// soft particles and $depthblend. Display modes and the desktop have no
+// alpha (BGRX8888), and asking for their format gave an X8R8G8B8 back buffer:
+// soft particles never faded at mat_hdr_level 0 to 2. Valve's config asked
+// for RGBA8888. FindNearestSupportedBackBufferFormat falls back to the format
+// without alpha where the adapter can't do it.
+//-----------------------------------------------------------------------------
+[[nodiscard]] static constexpr ImageFormat BackBufferFormatWithAlpha( ImageFormat fmt )
+{
+	return fmt == IMAGE_FORMAT_BGRX8888 ? IMAGE_FORMAT_BGRA8888 : fmt;
+}
+
+static_assert( BackBufferFormatWithAlpha( IMAGE_FORMAT_BGRX8888 ) == IMAGE_FORMAT_BGRA8888 );
+static_assert( BackBufferFormatWithAlpha( IMAGE_FORMAT_BGR565 ) == IMAGE_FORMAT_BGR565 );
+
+
+//-----------------------------------------------------------------------------
 // Sets the present parameters
 //-----------------------------------------------------------------------------
 void CShaderDeviceDx8::SetPresentParameters( void *hWnd, unsigned nAdapter, const ShaderDeviceInfo_t &info )
@@ -1744,9 +1762,9 @@ void CShaderDeviceDx8::SetPresentParameters( void *hWnd, unsigned nAdapter, cons
 	m_PresentParameters.hDeviceWindow = (VD3DHWND)hWnd;
 	m_PresentParameters.BackBufferCount = backBufferCount;
 
-	// Back-buffer format.
+	// Back-buffer format, with alpha (BackBufferFormatWithAlpha).
 	ImageFormat backBufferFormat = FindNearestSupportedBackBufferFormat( nAdapter,
-	                                                                     DX8_DEVTYPE, m_AdapterFormat, info.m_DisplayMode.m_Format, info.m_bWindowed );
+	                                                                     DX8_DEVTYPE, m_AdapterFormat, BackBufferFormatWithAlpha( info.m_DisplayMode.m_Format ), info.m_bWindowed );
 	D3DFORMAT   backBufferD3DFormat = ImageLoader::ImageFormatToD3DFormat( backBufferFormat );
 	m_PresentParameters.BackBufferFormat = backBufferD3DFormat;
 
@@ -1921,6 +1939,9 @@ D3DDISPLAYMODEEX CShaderDeviceDx8::GetFullScreenDisplayModeFromPresentParameters
 	displayMode.Width = parameters.BackBufferWidth;
 	displayMode.Height = parameters.BackBufferHeight;
 	displayMode.RefreshRate = parameters.FullScreen_RefreshRateInHz;
+	// dimhotepus: The back buffer's format, alpha included: D3D9Ex picks the
+	// display format without alpha itself.  An X8R8G8B8 mode with an A8R8G8B8
+	// back buffer fails CreateDeviceEx / ResetEx with D3DERR_INVALIDCALL.
 	displayMode.Format = parameters.BackBufferFormat;
 	displayMode.ScanLineOrdering = D3DSCANLINEORDERING_UNKNOWN;
 
@@ -3132,7 +3153,12 @@ void CShaderDeviceDx8::HandlePresentModeChange()
 	ShaderDisplayMode_t mode;
 	g_pShaderDeviceMgr->GetCurrentModeInfo( &mode, m_nAdapter );
 
-	m_PresentParameters.BackBufferFormat = ImageLoader::ImageFormatToD3DFormat( mode.m_Format );
+	// dimhotepus: With alpha, as SetPresentParameters (BackBufferFormatWithAlpha).
+	// The display mode's own format when the adapter has none that fits.
+	const ImageFormat backBufferFormat = FindNearestSupportedBackBufferFormat( m_nAdapter,
+		DX8_DEVTYPE, mode.m_Format, BackBufferFormatWithAlpha( mode.m_Format ), m_PresentParameters.Windowed != FALSE );
+	m_PresentParameters.BackBufferFormat = ImageLoader::ImageFormatToD3DFormat(
+		backBufferFormat != IMAGE_FORMAT_UNKNOWN ? backBufferFormat : mode.m_Format );
 	// dimhotepus: Skip the cap without a mode (display queries failed): 0 x 0
 	// back buffer.
 	if ( mode.m_nWidth > 0 && mode.m_nHeight > 0 )
