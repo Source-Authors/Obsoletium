@@ -535,6 +535,12 @@ static ConVar r_particle_zrotate_facing( "r_particle_zrotate_facing", "1", FCVAR
 	"each quad around world z toward the camera, as SpriteCard materials do; 0 as before (Valve, turned "
 	"by the camera's position from the world origin: edge on or mirrored in many places)." );
 
+// dimhotepus: As r_particle_zrotate_facing.
+static ConVar r_particle_zrotate_nearfade( "r_particle_zrotate_nearfade", "1", FCVAR_NONE,
+	"Particles with orientation_type 1 and a non-SpriteCard material: 1 fades them out by alpha "
+	"between their radius and half of it from the camera, as SpriteCard materials do; 0 as "
+	"before (Valve, drawn fully up to half the radius, then gone)." );
+
 //-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
@@ -589,6 +595,18 @@ void C_OP_RenderSprites::RenderNonSpriteCardZRotating( CMeshBuilder &meshBuilder
 	float flLength = vecViewToPos.Length();
 	if ( flLength < rad / 2 )
 		return;
+
+	// dimhotepus: Fade out from the radius to half of it, as SpriteCard's z aligned case
+	// (spritecard_vsxx.fxc: smoothstep( rad / 2, rad, distance )), instead of popping at half
+	// the radius. Alpha alone, as mat_spritecard_fade does for alpha and additive blending.
+	if ( flLength < rad && r_particle_zrotate_nearfade.GetBool() )
+	{
+		const float flFrac = ( flLength - rad * 0.5f ) / ( rad * 0.5f );
+		const float flFade = flFrac * flFrac * ( 3.0f - 2.0f * flFrac );
+		ac = static_cast<unsigned char>( ac * flFade + 0.5f );
+		if ( ac == 0 )
+			return;
+	}
 
 	Vector vecUp( 0, 0, 1 );
 	Vector vecRight;
