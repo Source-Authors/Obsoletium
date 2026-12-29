@@ -46,6 +46,11 @@ DEFINE_FALLBACK_SHADER( Spritecard, Spritecard_DX8 )
 // mat_spritecard_fog below.
 static std::atomic_bool s_bSpriteCardGuards{ true };
 
+// dimhotepus: The SpriteCard convars are in the DirectX 9 / 11 builds only. At DirectX 9 levels
+// the DX8 DLL loads beside the DX9 one, and a convar defined in both is linked to the copy
+// registered first (the DX8 one): only its change callback runs, so the DX9 mirrors never
+// changed. The DX8 build (Spritecard_DX8) keeps the defaults of the mirrors.
+#ifdef STDSHADER_DX9_DLL_EXPORT
 static void OnSpriteCardGuardsChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
 {
 	const ConVarRef var( pVar );
@@ -58,6 +63,7 @@ static ConVar mat_spritecard_guards( "mat_spritecard_guards", "1", FCVAR_NONE,
 	"loaded after mat_reduceparticles went back to 0 get soft particles again (also "
 	"ParticleSphere). 0 as before (Valve).",
 	OnSpriteCardGuardsChanged );
+#endif
 
 int GetDefaultDepthFeatheringValue( void ) //Allow the command-line to go against the default soft-particle value
 {
@@ -92,6 +98,7 @@ int GetDefaultDepthFeatheringValue( void ) //Allow the command-line to go agains
 static std::atomic_bool s_bSpriteCardFog{ true };
 static_assert( std::atomic_bool::is_always_lock_free, "Read on the render thread every draw." );
 
+#ifdef STDSHADER_DX9_DLL_EXPORT
 static void OnSpriteCardFogChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
 {
 	const ConVarRef var( pVar );
@@ -103,19 +110,23 @@ static ConVar mat_spritecard_fog( "mat_spritecard_fog", "1", FCVAR_NONE,
 	"additive ones to black; not with $nofog), 0 leaves them unfogged as before. Materials "
 	"loaded while it is 0 fog after they reload. Needs the new shaders.",
 	OnSpriteCardFogChanged );
+#endif
 
 // dimhotepus: mat_spritecard_maxlum2 for the render thread, as mat_spritecard_fog.
 static std::atomic_bool s_bSpriteCardMaxLum2{ true };
 
+#ifdef STDSHADER_DX9_DLL_EXPORT
 static void OnSpriteCardMaxLum2Changed( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
 {
 	const ConVarRef var( pVar );
 	s_bSpriteCardMaxLum2.store( var.GetBool(), std::memory_order_relaxed );
 }
+#endif
 
 // dimhotepus: mat_spritecard_fade for the render thread, as mat_spritecard_fog.
 static std::atomic_bool s_bSpriteCardFade{ true };
 
+#ifdef STDSHADER_DX9_DLL_EXPORT
 static void OnSpriteCardFadeChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
 {
 	const ConVarRef var( pVar );
@@ -128,10 +139,12 @@ static ConVar mat_spritecard_fade( "mat_spritecard_fade", "1", FCVAR_NONE,
 	"close with z aligned orientation; 0 fades colour and alpha as before (alpha blended "
 	"particles went dark, additive ones faded quadratically). Needs the new shaders.",
 	OnSpriteCardFadeChanged );
+#endif
 
 // dimhotepus: mat_splinecard_gamma for the render thread, as mat_spritecard_fog.
 static std::atomic_bool s_bSplineCardGamma{ true };
 
+#ifdef STDSHADER_DX9_DLL_EXPORT
 static void OnSplineCardGammaChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
 {
 	const ConVarRef var( pVar );
@@ -142,11 +155,13 @@ static ConVar mat_splinecard_gamma( "mat_splinecard_gamma", "1", FCVAR_NONE,
 	"SpriteCard ropes ($splinetype): 1 takes their colour from gamma to linear as SpriteCard "
 	"particles take theirs, 0 uses it as linear, as before (too bright). Needs the new shaders.",
 	OnSplineCardGammaChanged );
+#endif
 
 // dimhotepus: mat_spritecard_orientation for the render thread, as mat_spritecard_fog. Off by
 // default: shipped flat SpriteCard effects were tuned with the XY plane, so 1 is opt-in.
 static std::atomic_bool s_bSpriteCardOrientation{ false };
 
+#ifdef STDSHADER_DX9_DLL_EXPORT
 static void OnSpriteCardOrientationChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
 {
 	const ConVarRef var( pVar );
@@ -166,6 +181,7 @@ static ConVar mat_spritecard_maxlum2( "mat_spritecard_maxlum2", "1", FCVAR_NONE,
 	"when $maxlumframeblend1 decided it with the first sequence's weights. Materials loaded "
 	"while it is 0 follow it after they reload. Needs the new shaders.",
 	OnSpriteCardMaxLum2Changed );
+#endif
 
 
 #ifdef STDSHADER_DX9_DLL_EXPORT

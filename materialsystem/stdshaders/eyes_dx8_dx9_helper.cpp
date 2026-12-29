@@ -48,6 +48,12 @@
 
 ConVar r_flashlight_version2( "r_flashlight_version2", "0", FCVAR_CHEAT | FCVAR_DEVELOPMENTONLY );
 
+// dimhotepus: The convars below are in the DirectX 9 / 11 builds only. At DirectX 9 levels the
+// DX8 DLL loads beside the DX9 one, and a convar defined in both is linked to the copy
+// registered first (the DX8 one): only its change callback runs, so the DX9 mirrors never
+// changed. The DX8 shaders read none of them.
+#ifdef STDSHADER_DX9_DLL_EXPORT
+
 // dimhotepus: mat_eyes_flashlight_atten for the render thread: the console sets the convar on
 // the main thread, its plain int is not safe to read from another thread.
 static std::atomic_bool s_bEyesFlashlightAtten{ true };
@@ -83,7 +89,7 @@ static void OnEyesTeethWaterFogChanged( IConVar *pVar, [[maybe_unused]] const ch
 
 static ConVar mat_eyes_teeth_waterfog( "mat_eyes_teeth_waterfog", "1", FCVAR_NONE,
 	"Eyes and Teeth under water: 1 write the water fog factor to dest alpha as the face does "
-	"(the water reads it back to fog what it refracts); 0 as before (Valve, their texture alpha, 1 "
+	"(the water reads it back to fog what it refracts); 0 as before (their texture alpha, 1 "
 	"for most: fully fogged spots on the face seen through the water). Needs the new shaders.",
 	OnEyesTeethWaterFogChanged );
 
@@ -104,10 +110,12 @@ static void OnEyesFlashlightNormalChanged( IConVar *pVar, [[maybe_unused]] const
 
 static ConVar mat_eyes_flashlight_normal( "mat_eyes_flashlight_normal", "1", FCVAR_NONE,
 	"Eyes under a flashlight: 1 lights them with the eyeball's normal, as the base pass and "
-	"DirectX 8 do, and no light comes from behind (N.L >= 0); 0 as before (Valve, the mesh normal, "
+	"DirectX 8 do, and no light comes from behind (N.L >= 0); 0 as before (the mesh normal, "
 	"and the side away from the light got negative light: black on DirectX 11). Needs the new "
 	"shaders.",
 	OnEyesFlashlightNormalChanged );
+
+#endif // STDSHADER_DX9_DLL_EXPORT
 
 void InitParamsEyes_DX8_DX9( [[maybe_unused]] CBaseVSShader *pShader, IMaterialVar** params, [[maybe_unused]] const char *pMaterialName, 
 							Eyes_DX8_DX9_Vars_t &info )
@@ -157,7 +165,7 @@ static void OnEyesDilationChanged( IConVar *pVar, [[maybe_unused]] const char *p
 
 static ConVar mat_eyes_dilation( "mat_eyes_dilation", "1", FCVAR_NONE,
 	"Eyes: 1 dilates the pupil by $dilation (0 none, 1 about 1.8 times as wide; ps_2_b and "
-	"later); 0 as before (Valve, $dilation ignored). Needs the new shaders.",
+	"later); 0 as before ($dilation ignored). Needs the new shaders.",
 	OnEyesDilationChanged );
 
 // dimhotepus: c0.x of eyes_ps2x.fxc and eyes_flashlight_ps2x.fxc.
