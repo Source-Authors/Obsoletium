@@ -23,6 +23,8 @@
 #include "tier1/KeyValues.h"
 #include "tier0/vprof.h"
 
+#include <atomic>
+
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
 
@@ -550,6 +552,23 @@ void CStudioRender::UncacheGlint()
 	}
 }
 
+// dimhotepus: r_eyeglint_placement for the thread that draws models: studio_queue_mode queues
+// DrawModel to the render thread, the console sets the convar on the main thread.
+static std::atomic_bool s_bEyeGlintPlacement{ true };
+static_assert( std::atomic_bool::is_always_lock_free, "Read on the render thread for every eyeball." );
+
+static void OnEyeGlintPlacementChanged( IConVar *pVar, [[maybe_unused]] const char *pOldValue, [[maybe_unused]] float flOldValue )
+{
+	const ConVarRef var( pVar );
+	s_bEyeGlintPlacement.store( var.GetBool(), std::memory_order_relaxed );
+}
+
+static ConVar r_eyeglint_placement( "r_eyeglint_placement", "1", FCVAR_NONE,
+	"Eye glints: 1 places them for the eye's size, as the glint texture spans the eye's "
+	"diameter; 0 as before (Valve, right only for eyes 1 unit wide, the usual HL2 size, and the glint "
+	"on the white of the eye used the cornea's reflection).",
+	OnEyeGlintPlacementChanged );
+
 int CStudioRender::BuildGlintRenderData( GlintRenderData_t *pData, int nMaxGlints,
 	const eyeballstate_t *pState, const Vector& vright, const Vector& vup, const Vector& r_origin )
 {
@@ -579,6 +598,12 @@ int CStudioRender::BuildGlintRenderData( GlintRenderData_t *pData, int nMaxGlint
 	dx = DotProduct( vright, cornea );
 	dy = DotProduct( vup, cornea );
 
+	// dimhotepus: Glint positions in the glint texture's units: ComputeGlintTextureProjection
+	// spans it over the eye's diameter. World units before, right only for 1 unit eyes.
+	const bool bGlintPlacement = s_bEyeGlintPlacement.load( std::memory_order_relaxed );
+	const float flEyeDiameter = 2.0f * pState->peyeball->radius;
+	const float flToGlintTexture = ( bGlintPlacement && flEyeDiameter > 0.0f ) ? 1.0f / flEyeDiameter : 1.0f;
+
 	// move cornea to world space
 	VectorAdd( cornea, pState->org, cornea );
 
@@ -596,8 +621,8 @@ int CStudioRender::BuildGlintRenderData( GlintRenderData_t *pData, int nMaxGlint
 		VectorAdd( delta, viewdelta, reflection );
 		VectorNormalize( reflection );
 
-		pData[nGlintCount].m_vecPosition[0] = dx + cornea_radius * DotProduct( vright, reflection );
-		pData[nGlintCount].m_vecPosition[1] = dy + cornea_radius * DotProduct( vup, reflection );
+		pData[nGlintCount].m_vecPosition[0] = ( dx + cornea_radius * DotProduct( vright, reflection ) ) * flToGlintTexture;
+		pData[nGlintCount].m_vecPosition[1] = ( dy + cornea_radius * DotProduct( vup, reflection ) ) * flToGlintTexture;
 		pData[nGlintCount].m_vecIntensity = intensity;
 		if ( ++nGlintCount >= nMaxGlints )
 			return nMaxGlints;
@@ -609,8 +634,16 @@ int CStudioRender::BuildGlintRenderData( GlintRenderData_t *pData, int nMaxGlint
 		if ( DotProduct( delta, pState->forward ) >= er )
 			continue;
 
-		pData[nGlintCount].m_vecPosition[0] = pState->peyeball->radius * DotProduct( vright, reflection );
-		pData[nGlintCount].m_vecPosition[1] = pState->peyeball->radius * DotProduct( vup, reflection );
+		// dimhotepus: The eyeball's own reflection of the light, from its center as delta; the
+		// cornea's was reused.
+		if ( bGlintPlacement )
+		{
+			VectorAdd( delta, viewdelta, reflection );
+			VectorNormalize( reflection );
+		}
+
+		pData[nGlintCount].m_vecPosition[0] = pState->peyeball->radius * DotProduct( vright, reflection ) * flToGlintTexture;
+		pData[nGlintCount].m_vecPosition[1] = pState->peyeball->radius * DotProduct( vup, reflection ) * flToGlintTexture;
 		pData[nGlintCount].m_vecIntensity = intensity;
 		if ( ++nGlintCount >= nMaxGlints )
 			return nMaxGlints;
