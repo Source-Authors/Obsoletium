@@ -584,6 +584,15 @@ void CPixelVisibilitySystem::EndView()
 {
 	if ( !PixelVisibility_IsAvailable() && CurrentViewID() >= 0 )
 		return;
+
+	// dimhotepus: buildcubemaps draws every face, exposure and sample in one
+	// frame, and a query is issued once per view per frame (IssueQuery
+	// asserted, and with nothing reading the results the occlusion query
+	// manager could wait for the GPU once a query's 4 issues wrapped around).
+	// GetFractionVisible doesn't read them while building cubemaps (sight
+	// distance instead), so don't issue them.
+	if ( building_cubemaps.GetBool() )
+		return;
 	
 	if ( m_setList.Head( m_activeSetsList ) == m_setList.InvalidIndex() )
 		return;

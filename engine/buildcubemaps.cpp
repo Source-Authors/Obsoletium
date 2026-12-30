@@ -60,6 +60,10 @@ static ConVar mat_force_tonemap_scale( "mat_force_tonemap_scale", "0.0", FCVAR_C
 
 static constexpr char facingName[6][3] = { "rt", "lf", "bk", "ft", "up", "dn" };
 
+// dimhotepus: Every cubemap face is drawn at this size, whatever the cubemap
+// size (HACK in TakeCubemapSnapshot), so the screen must be at least as big.
+static constexpr int CUBEMAP_SCREEN_BUFFER_SIZE = 512;
+
 //-----------------------------------------------------------------------------
 // Load, unload vtex 
 //-----------------------------------------------------------------------------
@@ -80,6 +84,10 @@ IVTex* VTex_Load( CSysModule** pModule )
 	if ( !pIVTex )
 	{
 		ConMsg( "Can't load vtex interface '%s' from vtex_dll" DLL_EXT_STRING "\n", IVTEX_VERSION_STRING );
+
+		// dimhotepus: Callers return without VTex_Unload then: stayed loaded.
+		FileSystem_UnloadModule( *pModule );
+		*pModule = nullptr;
 	}
 
 	return pIVTex;
@@ -113,10 +121,12 @@ static void TakeCubemapSnapshot( const Vector &origin, const char *pFileNameBase
 
 	// HACK HACK HACK!!!!  
 	// If this is lower than the size of the render target (I think) we don't get water.
-	screenBufSize = 512;
+	screenBufSize = CUBEMAP_SCREEN_BUFFER_SIZE;
 	
 	char	name[1024];
 	CViewSetup	view;
+	// dimhotepus: Also leaves m_bDoBloomAndToneMapping off: captures skip the
+	// client's motion blur and post processing (envmap and lightprobe too).
 	memset( &view, 0, sizeof(view) );
 	view.origin = origin;
 	view.m_flAspectRatio = 1.0f;
@@ -125,6 +135,12 @@ static void TakeCubemapSnapshot( const Vector &origin, const char *pFileNameBase
 	// garymcthack
 	view.zNear = 8.0f;
 	view.zFar = 28400.0f;
+	// dimhotepus: The client sets up a view model view even with no view model
+	// drawn (DrawViewModels).  The 0 from the memset made its projection 0 / 0
+	// and put its near plane through the camera (OcclusionSystem asserted
+	// m_flNearPlaneDist > 0, its FOV factor was NaN).  As R_TimeRefresh.
+	view.zNearViewmodel = view.zNear;
+	view.zFarViewmodel = view.zFar;
 
 	view.x = 0;
 	view.y = 0;
@@ -165,6 +181,19 @@ static void TakeCubemapSnapshot( const Vector &origin, const char *pFileNameBase
 		std::unique_ptr<uint8[]> pImage1 = std::make_unique<uint8[]>(tgaSize * tgaSize * 4);
 
 		FloatCubeMap_t Envmap(tgaSize, tgaSize);
+
+		// dimhotepus: The captures set the exposure, integer HDR ones also
+		// mat_force_tonemap_scale.  Restored when this block ends, for envmap
+		// and lightprobe, which go on playing (buildcubemaps restarts the map).
+		const float flSavedToneMapScale = pRenderContext->GetToneMappingScaleLinear().x;
+		const float flSavedForcedToneMapScale = mat_force_tonemap_scale.GetFloat();
+		RunCodeAtScopeExit(
+			pRenderContext->ResetToneMappingScale( flSavedToneMapScale );
+			// The reset makes 1 the goal: the saved exposure stays the goal
+			// until auto exposure sets one.
+			pRenderContext->SetGoalToneMappingScale( flSavedToneMapScale );
+			mat_force_tonemap_scale.SetValue( flSavedForcedToneMapScale ) );
+
 		for(int side=0;side<6;side++)
 		{
 			view.angles[0] = angle0[side];
@@ -186,6 +215,13 @@ static void TakeCubemapSnapshot( const Vector &origin, const char *pFileNameBase
 				{
 					mat_force_tonemap_scale.SetValue(0.0f);
 					pRenderContext->ResetToneMappingScale( exposure );
+					// dimhotepus: The reset makes 1 the goal, and RenderView
+					// (TurnOnToneMapping) moved the exposure toward it (by up to
+					// 1/64 with mat_tonemap_algorithm 1): the capture was not at the
+					// exposure it is divided by below.  Faces with light sprites or a
+					// bright sky, captured down to exposure 0.05, came out up to
+					// about 30% too bright.
+					pRenderContext->SetGoalToneMappingScale( exposure );
 					g_ClientDLL->RenderView( view, nFlags, 0 );
 					
 					// Get Bits from the material system
@@ -238,6 +274,12 @@ static void TakeCubemapSnapshot( const Vector &origin, const char *pFileNameBase
 			}
 			else
 			{
+				// dimhotepus: Float HDR.  Its shaders scale the scene by the
+				// exposure too, and the PFM keeps what _rt_FullFrameFB holds: had
+				// the player's exposure, moving toward its goal face by face.  At 1,
+				// as the integer HDR path divides it out.  The reset makes 1 the
+				// goal too.
+				pRenderContext->ResetToneMappingScale( 1.0f );
 				g_ClientDLL->RenderView( view, nFlags, 0 );
 				V_sprintf_safe( name, "%s%s%s", pFileNameBase, facingName[side],pExtension );
 				Assert( strlen( name ) < 1023 );
@@ -532,8 +574,23 @@ CON_COMMAND( lightprobe,
 		BuildSingleCubemap( pMaterialSrcPath, MainViewOrigin(), nTGASize, true, pGameDir, pIVTex );
 	}
 
-	GetModContentSubdirectory( pTemp, pMaterialSrcPath );
-	BuildSingleCubemap( pMaterialSrcPath, MainViewOrigin(), nTGASize, false, pGameDir, pIVTex );
+	// dimhotepus: The LDR capture reads the back buffer.  Float HDR draws the
+	// scene into _rt_FullFrameFB, and only the post processing, which captures
+	// skip (m_bDoBloomAndToneMapping off), resolves it to the back buffer: it
+	// saved whatever the back buffer held after the last present.  The HDR
+	// capture above reads _rt_FullFrameFB itself.  An LDR run first keeps its
+	// cubemap, the HDR run then writes the .prb naming both.
+	const bool bFloatHDR = g_pMaterialSystemHardwareConfig->GetHDRType() == HDR_TYPE_FLOAT;
+	if ( !bFloatHDR )
+	{
+		GetModContentSubdirectory( pTemp, pMaterialSrcPath );
+		BuildSingleCubemap( pMaterialSrcPath, MainViewOrigin(), nTGASize, false, pGameDir, pIVTex );
+	}
+	else
+	{
+		Warning( "lightprobe: float HDR can't capture the LDR cubemap, skipped.  For both, run "
+			"'lightprobe %s' at mat_hdr_level 0 first, then again in HDR.\n", args.ArgS() );
+	}
 
 	VTex_Unload( pModule );
 
@@ -953,6 +1010,24 @@ void R_BuildCubemapSamples( int numIterations )
 		return;
 	}
 
+	// dimhotepus: Every face is drawn at CUBEMAP_SCREEN_BUFFER_SIZE.  Was checked
+	// at 4x the cubemap size each bounce: refused 256 cubemaps under 1024
+	// pixels, let a screen under 512 pixels capture faces partly off it, and
+	// left vtex_dll loaded.  Now before any build state is set.
+	{
+		const IClientEntity *const pWorld = entitylist->GetClientEntity( 0 );
+		const model_t *const pWorldModel = pWorld ? pWorld->GetModel() : nullptr;
+		if ( pWorldModel && pWorldModel->brush.pShared->m_nCubemapSamples > 0 &&
+			 ( CUBEMAP_SCREEN_BUFFER_SIZE > videomode->GetModeWidth() ||
+			   CUBEMAP_SCREEN_BUFFER_SIZE > videomode->GetModeHeight() ) )
+		{
+			Warning( "Cube map faces are drawn at %d x %d, bigger than the %d x %d screen!\nRun at a higher resolution!\n",
+				CUBEMAP_SCREEN_BUFFER_SIZE, CUBEMAP_SCREEN_BUFFER_SIZE,
+				videomode->GetModeWidth(), videomode->GetModeHeight() );
+			return;
+		}
+	}
+
 	R_BuildCubemapSamples_PreBuild();
 
 	int bounce;
@@ -991,7 +1066,13 @@ void R_BuildCubemapSamples( int numIterations )
 		CSysModule *pModule;
 		IVTex *ivt = VTex_Load( &pModule );
 		if ( !ivt )
+		{
+			// dimhotepus: Was left with the mouse off and the build state set.
+			ActivateLightSprites( bOldLightSpritesActive );
+			R_BuildCubemapSamples_PostBuild();
+			UpdateMaterialSystemConfig();
 			return;
+		}
 
 		char matDir[MAX_PATH];
 		V_sprintf_safe( matDir, "materials/maps/%s", cl.m_szLevelBaseName );
@@ -1010,21 +1091,6 @@ void R_BuildCubemapSamples( int numIterations )
 
 		model_t *pWorldModel = ( model_t *)world->GetModel();
 		int i;
-		for( i = 0; i < pWorldModel->brush.pShared->m_nCubemapSamples; i++ )
-		{
-			mcubemapsample_t  *pCubemapSample = &pWorldModel->brush.pShared->m_pCubemapSamples[i];
-
-			int tgaSize = ( pCubemapSample->size == 0 ) ? mat_envmaptgasize.GetInt() : 1 << ( pCubemapSample->size-1 );
-			int screenBufSize = 4 * tgaSize;
-			if ( (screenBufSize > videomode->GetModeWidth()) || (screenBufSize > videomode->GetModeHeight()) )
-			{
-				Warning( "Cube map buffer size %d x %d is bigger than screen!\nRun at a higher resolution! or reduce your cubemap resolution (needs 4X)\n", screenBufSize, screenBufSize );
-				// BUGBUG: We'll leak DLLs/handles if we break out here, but this should be infrequent.
-				R_BuildCubemapSamples_PostBuild();
-				return;
-			}
-		}
-
 		bool bSupportsHDR = g_pMaterialSystemHardwareConfig->GetHDRType() != HDR_TYPE_NONE;
 
 		for( i = 0; i < pWorldModel->brush.pShared->m_nCubemapSamples; i++ )

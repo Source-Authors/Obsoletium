@@ -2754,13 +2754,6 @@ int CVTex::VTex( int argc, char **argv )
 		return -1;
 	}
 
-	// dimhotepus: Add header.
-#ifdef PLATFORM_64BITS
-	Msg("Valve Software - vtex [64 bit] (%s)\n", __DATE__);
-#else
-	Msg("Valve Software - vtex (%s)\n", __DATE__);
-#endif
-
 	// dimhotepus: Apply en_US UTF8 locale for printf/scanf.
 	//
 	// Printf/sscanf functions expect en_US UTF8 localization.
@@ -2937,6 +2930,18 @@ int CVTex::VTex( int argc, char **argv )
 		{
 			break;
 		}
+	}
+
+	// dimhotepus: Add header.  After the options, so -quiet ("don't print
+	// anything out") silences it too: buildcubemaps and lightprobe run vtex
+	// with -quiet once per cubemap, and printed it for every one.
+	if ( !g_Quiet )
+	{
+#ifdef PLATFORM_64BITS
+		Msg("Valve Software - vtex [64 bit] (%s)\n", __DATE__);
+#else
+		Msg("Valve Software - vtex (%s)\n", __DATE__);
+#endif
 	}
 
 	// Set the suggest game info directory helper
