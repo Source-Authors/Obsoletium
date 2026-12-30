@@ -2302,6 +2302,31 @@ void CTexture::Download( Rect_t *pRect, int nAdditionalCreationFlags /* = 0 */ )
 		m_nFlags |= nAdditionalCreationFlags; // Path to let stdshaders drive settings like sRGB-ness at creation time
 		DownloadTexture( pRect );
 	}
+	else if ( g_pShaderDevice->IsUsingGraphics() )
+	{
+		MaterialLock_t hLock = MaterialSystem()->Lock();
+		RunCodeAtScopeExit( MaterialSystem()->Unlock( hLock ) );
+
+		// dimhotepus: Can't download now: shader objects released (HDR switch),
+		// device lost or removed.  The restore downloads it.  But shaders read
+		// the VTF flags right after loading it, and they were all 0: materials
+		// loaded then saw no alpha in their base texture (VertexLitGeneric
+		// cleared $basealphaenvmapmask: the revolver reflected the cubemap all
+		// over after mat_hdr_level 3 -> 0 -> 3), and a missing file was no
+		// error (texture aliases skipped).  Read the VTF header now, as
+		// Precache does for GetReflectivity.  Not while an async read or a
+		// streaming job uses the texture: Precache releasing its scratch VTF
+		// frees the VTF they read into (m_pStreamingVTF).  No graphics
+		// (dedicated server): nothing is ever downloaded, unchanged.
+		if ( ( m_nInternalFlags & TEXTUREFLAGSINTERNAL_FILE ) != 0 &&
+			 !m_pStreamingVTF && !m_pStreamingJob )
+		{
+			Precache();
+		}
+
+		// For the restore, which creates the texture, as above.
+		m_nFlags |= static_cast<unsigned int>( nAdditionalCreationFlags );
+	}
 }
 
 // Save texture to a file.
@@ -2770,6 +2795,12 @@ void CTexture::Precache()
 	if ( !Q_strnicmp( m_Name.String(), "env_cubemap", 12 ))
 		return;
 	
+	// dimhotepus: Keep the sRGB flag a shader created the texture with
+	// (LoadTexture with TEXTUREFLAGS_SRGB), as LoadTextureBitsFromFile does.
+	// Released textures lost it here (GetReflectivity of materials loaded
+	// during a HDR switch), and the restore created them without sRGB (ToGL).
+	const unsigned int nPreserveFlags = m_nFlags & TEXTUREFLAGS_SRGB;
+
 	int nAdditionalFlags = 0;
 	if ( ( m_nFlags & TEXTUREFLAGS_STREAMABLE ) != 0 ) 
 	{
@@ -2789,7 +2820,12 @@ void CTexture::Precache()
 	// It's assumed to have already been set by this point	
 	// Compute the cache name
 	char pCacheFileName[MATERIAL_MAX_PATH];
-	Q_snprintf( pCacheFileName, sizeof( pCacheFileName ), "materials/%s" TEXTURE_FNAME_EXTENSION, m_Name.String() );
+	// dimhotepus: The file the download reads (GetCacheFilename).  UNC names
+	// (tools) failed and became error textures, and excluded textures
+	// (mat_excludetextures) got their own file's flags, not those of
+	// dev/dev_exclude_error they are drawn with.  Download calls this while
+	// it can't download.
+	GetCacheFilename( pCacheFileName, ssize( pCacheFileName ) );
 
 	constexpr unsigned short nHeaderSize = VTFFileHeaderSize( VTF_MAJOR_VERSION );
 	unsigned char *pMem = stackallocT( unsigned char, nHeaderSize );
@@ -2813,7 +2849,7 @@ void CTexture::Precache()
 	m_dimsMapping.m_nWidth = pVTFTexture->Width();
 	m_dimsMapping.m_nHeight = pVTFTexture->Height();
 	m_dimsMapping.m_nDepth = pVTFTexture->Depth();
-	m_nFlags = pVTFTexture->Flags() | nAdditionalFlags;
+	m_nFlags = pVTFTexture->Flags() | nAdditionalFlags | nPreserveFlags;
 	m_nFrameCount = pVTFTexture->FrameCount();
 	if ( !m_pTextureHandles )
 	{
