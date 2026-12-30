@@ -28,6 +28,8 @@
 
 #include "zip_uncompressed.h"
 
+#include <cstdlib>  // strtoul
+
 // Not every user of zip utils wants to link LZMA encoder
 #ifdef ZIP_SUPPORT_LZMA_ENCODE
 #include "lzma/lzma.h"
@@ -611,6 +613,26 @@ bool CZipFile::CZipEntry::ZipFileLessFunc_CaselessSort( CZipEntry const& src1, C
 	return V_stricmp( src1.m_Name.String(), src2.m_Name.String() ) < 0;
 }
 
+// dimhotepus: CalculatePadding pads 1 to the alignment bytes into the 16-bit
+// extra field length, and SaveDirectory allocates the alignment for padding:
+// the largest power of two that fits.  Bigger ones lost the alignment (the
+// length was truncated) and read from a comment could ask for up to 2 GiB.
+static constexpr unsigned int XZIP_MAX_ALIGNMENT = 32768;
+static_assert( XZIP_MAX_ALIGNMENT <= std::numeric_limits<unsigned short>::max(),
+	"Padding must fit the 16-bit zip extra field length." );
+static_assert( IsPowerOfTwo( XZIP_MAX_ALIGNMENT ), "Alignment must be a power of two." );
+
+// dimhotepus: 0 is no alignment, and IsPowerOfTwo asserts on 0 (was true).
+// 64-bit so a value parsed into a 64-bit unsigned long is not truncated first.
+[[nodiscard]] static constexpr bool IsValidXZipAlignment( uint64 alignment )
+{
+	return alignment != 0 && alignment <= XZIP_MAX_ALIGNMENT && IsPowerOfTwo( alignment );
+}
+
+static_assert( IsValidXZipAlignment( 2048 ) && IsValidXZipAlignment( XZIP_MAX_ALIGNMENT ) );
+static_assert( !IsValidXZipAlignment( 0 ) && !IsValidXZipAlignment( 3 ) &&
+	!IsValidXZipAlignment( 2 * static_cast<uint64>( XZIP_MAX_ALIGNMENT ) ) );
+
 void CZipFile::ForceAlignment( bool bAligned, bool bCompatibleFormat, unsigned int alignment )
 {
 	m_bForceAlignment = bAligned;
@@ -621,8 +643,14 @@ void CZipFile::ForceAlignment( bool bAligned, bool bCompatibleFormat, unsigned i
 	{
 		m_AlignmentSize = 0;
 	}
-	else if ( !IsPowerOfTwo( m_AlignmentSize ) )
+	else if ( !IsValidXZipAlignment( m_AlignmentSize ) )
 	{
+		// dimhotepus: 0 asked for no alignment, anything else invalid is a bug.
+		if ( m_AlignmentSize != 0 )
+		{
+			Warning( "Zip alignment %u is not a power of two up to %u, files are not aligned.\n",
+				m_AlignmentSize, XZIP_MAX_ALIGNMENT );
+		}
 		m_AlignmentSize = 0;
 	}
 }
@@ -1319,8 +1347,12 @@ unsigned short CZipFile::CalculatePadding( unsigned int filenameLen, unsigned in
 		return 0;
 	}
 	
-	unsigned int headerSize = sizeof( ZIP_LocalFileHeader ) + filenameLen;
-	return (unsigned short)( m_AlignmentSize - ( ( pos + headerSize ) % m_AlignmentSize ) );
+	// dimhotepus: 1 to m_AlignmentSize, which IsValidXZipAlignment keeps up to
+	// XZIP_MAX_ALIGNMENT: fits the extra field length.
+	Assert( m_AlignmentSize <= XZIP_MAX_ALIGNMENT );
+
+	const unsigned int headerSize = sizeof( ZIP_LocalFileHeader ) + filenameLen;
+	return static_cast<unsigned short>( m_AlignmentSize - ( ( pos + headerSize ) % m_AlignmentSize ) );
 }
 
 //-----------------------------------------------------------------------------
@@ -1331,9 +1363,9 @@ unsigned short CZipFile::CalculatePadding( unsigned int filenameLen, unsigned in
  template <size_t size>
 unsigned short CZipFile::MakeXZipCommentString( char (&pComment)[size] ) const
 {
-	char tempString[XZIP_COMMENT_LENGTH] = {};
+	char tempString[XZIP_COMMENT_LENGTH];
 
-	V_sprintf_safe( tempString, "XZP%c %d", m_bCompatibleFormat ? '1' : '2', m_AlignmentSize );
+	V_sprintf_safe( tempString, "XZP%c %u", m_bCompatibleFormat ? '1' : '2', m_AlignmentSize );
 	// dimhotepus: Bounds-safe.
 	V_strcpy_safe( pComment, tempString );
 
@@ -1357,11 +1389,13 @@ void CZipFile::ParseXZipCommentString( const char *pCommentString )
 		// parse out the alignement configuration
 		if ( !m_bForceAlignment )
 		{
-			m_AlignmentSize = 0;
-			if ( sscanf( pCommentString + 4, "%u", &m_AlignmentSize ) && !IsPowerOfTwo( m_AlignmentSize ) )
-			{
-				m_AlignmentSize = 0;
-			}
+			// dimhotepus: strtoul, not sscanf %u: a number over unsigned int was
+			// undefined behavior.  Callers pass a zero-filled 128 byte buffer, so
+			// +4 is in it even for a bare "XZP".  No digits (0), negative or out
+			// of range (huge) values, 0 (no alignment, IsPowerOfTwo asserts on
+			// it) and ones over XZIP_MAX_ALIGNMENT all end up 0.
+			const unsigned long alignment = strtoul( pCommentString + 4, nullptr, 10 );
+			m_AlignmentSize = IsValidXZipAlignment( alignment ) ? static_cast<unsigned int>( alignment ) : 0;
 		}
 	}
 }
@@ -1872,4 +1906,3 @@ unsigned int CZip::GetAlignment()
 {
 	return m_ZipFile.GetAlignment();
 }
-
