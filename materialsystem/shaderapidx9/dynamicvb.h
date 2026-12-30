@@ -28,6 +28,17 @@
 void Unbind( IDirect3DVertexBuffer9 *pVertexBuffer );
 
 
+// dimhotepus: Dynamic meshes write vertex numbers counted from the start of
+// the dynamic buffer into 16-bit indices and draw with base vertex 0
+// (CDynamicMeshDX8::Draw).  The buffer holds more than 65535 small vertices
+// (DYNAMIC_VERTEX_BUFFER_MEMORY / 24 bytes = 131072), and a lock ending past
+// vertex 65535 wrapped them (CheckIndices "invalid index", 65536 below its
+// range): those draws read the wrong vertices.  At most 65535 vertices, so
+// the last index is 65534: the same limit as D3D11, where 0xFFFF cuts strips.
+constexpr int kMaxDynamicIndexedVertices = 65535;
+static_assert( kMaxDynamicIndexedVertices - 1 < 0xFFFF,
+	"The last index of a dynamic draw must fit 16 bits and not be 0xFFFF." );
+
 // dimhotepus: Static buffers keep their contents in system memory (m_pShadow):
 // locks write there and unlock uploads the written range.  This replaces the
 // late creation system memory buffer for them and lets a real GPU reset (TDR)
@@ -124,7 +135,14 @@ public:
 	// Returns the number of vertices we have enough room for
 	int NumVerticesUntilFlush() const
 	{
-		return (m_nBufferSize - NextLockOffset()) / m_VertexSize;
+		const int nNextOffset = NextLockOffset();
+		const int nVertices = ( m_nBufferSize - nNextOffset ) / m_VertexSize;
+		if ( !m_bDynamic )
+			return nVertices;
+
+		// dimhotepus: And the 16-bit index limit, see HasEnoughRoom.
+		const int nIndexable = kMaxDynamicIndexedVertices - nNextOffset / m_VertexSize;
+		return nIndexable < nVertices ? ( nIndexable > 0 ? nIndexable : 0 ) : nVertices;
 	}
 
 private:
@@ -497,7 +515,14 @@ inline int CVertexBuffer::NextLockOffset( ) const
 //-----------------------------------------------------------------------------
 inline bool CVertexBuffer::HasEnoughRoom( int numVertices ) const
 {
-	return (NextLockOffset() + (numVertices * m_VertexSize)) <= m_nBufferSize;
+	const int nNextOffset = NextLockOffset();
+	if ( nNextOffset + numVertices * m_VertexSize > m_nBufferSize )
+		return false;
+
+	// dimhotepus: Dynamic: the lock's indices must fit 16 bits too, see
+	// kMaxDynamicIndexedVertices.  Lock discards (starts at 0) when not.
+	return !m_bDynamic ||
+		nNextOffset / m_VertexSize + numVertices <= kMaxDynamicIndexedVertices;
 }
 
 //-----------------------------------------------------------------------------

@@ -126,6 +126,18 @@ class CBufferDx11Base {
   void Unlink();
 };
 
+// dimhotepus: Dynamic meshes write vertex numbers counted from the start of
+// the dynamic buffer into 16-bit indices and draw with base vertex 0
+// (CDynamicMeshDx11::Draw).  The buffer holds more than 65535 small vertices
+// (DYNAMIC_VERTEX_BUFFER_MEMORY / 24 bytes = 131072), and a lock ending past
+// vertex 65535 wrapped them (CheckIndices "invalid index", 65536 below its
+// range): those draws read the wrong vertices.  At most 65535 vertices, so
+// the last index is 65534 (0xFFFF cuts strips in D3D11).
+constexpr int kMaxDynamicIndexedVertices = 65535;
+static_assert(kMaxDynamicIndexedVertices - 1 < 0xFFFF,
+              "The last index of a dynamic draw must fit 16 bits and not be "
+              "0xFFFF (strip cut).");
+
 class CVertexBuffer final : public CBufferDx11Base {
  public:
   CVertexBuffer(VertexFormat_t fmt, int vertexSize, int vertexCount,
@@ -153,7 +165,13 @@ class CVertexBuffer final : public CBufferDx11Base {
 
   // Do we have enough room without discarding?
   bool HasEnoughRoom(int numVertices) const {
-    return (NextLockOffset() + (numVertices * m_VertexSize)) <= m_nBufferSize;
+    const int nNextOffset = NextLockOffset();
+    if (nNextOffset + numVertices * m_VertexSize > m_nBufferSize) return false;
+
+    // dimhotepus: Dynamic: the lock's indices must fit 16 bits too, see
+    // kMaxDynamicIndexedVertices.  Lock discards (starts at 0) when not.
+    return !m_bDynamic ||
+           nNextOffset / m_VertexSize + numVertices <= kMaxDynamicIndexedVertices;
   }
 
   // Allows one dynamic vb to be shared for multiple formats.
@@ -172,7 +190,15 @@ class CVertexBuffer final : public CBufferDx11Base {
   int AllocationSize() const { return m_VertexCount * m_VertexSize; }
 
   int NumVerticesUntilFlush() const {
-    return (m_nBufferSize - NextLockOffset()) / m_VertexSize;
+    const int nNextOffset = NextLockOffset();
+    const int nVertices = (m_nBufferSize - nNextOffset) / m_VertexSize;
+    if (!m_bDynamic) return nVertices;
+
+    // dimhotepus: And the 16-bit index limit, see HasEnoughRoom.
+    const int nIndexable =
+        kMaxDynamicIndexedVertices - nNextOffset / m_VertexSize;
+    return nIndexable < nVertices ? (nIndexable > 0 ? nIndexable : 0)
+                                  : nVertices;
   }
 
   VertexFormat_t GetFormat() const { return m_VertexBufferFormat; }
