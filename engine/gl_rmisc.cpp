@@ -251,10 +251,18 @@ void R_LevelInit( void )
 	// We've fully loaded the new level, unload any models that we don't care about any more
 	modelloader->UnloadUnreferencedModels();
 
-	if ( host_state.worldmodel->brush.pShared->numworldlights == 0 )
+	const worldbrushdata_t *pWorldBrush = host_state.worldmodel->brush.pShared;
+	if ( pWorldBrush->numworldlights == 0 )
 	{
 		ConDMsg( "Level unlit, setting 'mat_fullbright 1'\n" );
-		mat_fullbright.SetValue( 1 );
+		ForceFullbrightForUnlitLevel();
+	}
+	// dimhotepus: Lit level (world lights, and lightmaps: without them
+	// UpdateMaterialSystemConfig forces fullbright): set back the value the
+	// last unlit level replaced.
+	else if ( pWorldBrush->lightdata )
+	{
+		RestoreFullbrightAfterUnlitLevel();
 	}
 
 	UpdateMaterialSystemConfig();

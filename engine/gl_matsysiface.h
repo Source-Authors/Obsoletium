@@ -47,6 +47,10 @@ void MaterialSystem_CreateSortinfo( void );
 void InitMaterialSystem( void );
 void ShutdownMaterialSystem( void );
 void UpdateMaterialSystemConfig( void );
+// dimhotepus: mat_fullbright 1 for an unlit level, and the value before it
+// back on the next lit level (unless the user changed it since).
+void ForceFullbrightForUnlitLevel();
+void RestoreFullbrightAfterUnlitLevel();
 bool MaterialConfigLightingChanged();
 void ClearMaterialConfigLightingChanged();
 void OverrideMaterialSystemConfig( MaterialSystem_Config_t &config );

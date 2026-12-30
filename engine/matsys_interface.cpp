@@ -874,13 +874,53 @@ void InitMaterialSystemConfig( bool bInEditMode )
 
 
 //-----------------------------------------------------------------------------
+// dimhotepus: mat_fullbright the engine set for an unlit level.  Nothing set
+// it back: every later level drew fullbright (single player reverts cheat
+// convars only when sv_cheats goes to 0).  d2_coast_01 has no LDR world
+// lights, so mat_hdr_level 3 -> 0 -> 3 left it fullbright.
+//-----------------------------------------------------------------------------
+static constexpr int kUnlitLevelFullbright = 1;
+// Whether the engine set mat_fullbright, and the value it replaced.
+static bool s_bFullbrightForUnlitLevel = false;
+static int s_nFullbrightBeforeUnlitLevel = 0;
+
+void ForceFullbrightForUnlitLevel()
+{
+	const int nFullbright = mat_fullbright.GetInt();
+	// Already set (by us for an earlier unlit level, or by the user): it
+	// stays what it was, so a user's 1 is never taken for ours.
+	if ( nFullbright == kUnlitLevelFullbright )
+		return;
+
+	s_nFullbrightBeforeUnlitLevel = nFullbright;
+	s_bFullbrightForUnlitLevel = true;
+	mat_fullbright.SetValue( kUnlitLevelFullbright );
+}
+
+void RestoreFullbrightAfterUnlitLevel()
+{
+	if ( !s_bFullbrightForUnlitLevel )
+		return;
+
+	s_bFullbrightForUnlitLevel = false;
+
+	// Changed since (to 0 or 2 by the user, or reverted by sv_cheats 0): keep.
+	if ( mat_fullbright.GetInt() != kUnlitLevelFullbright )
+		return;
+
+	ConDMsg( "Level lit, restoring 'mat_fullbright %d'\n", s_nFullbrightBeforeUnlitLevel );
+	mat_fullbright.SetValue( s_nFullbrightBeforeUnlitLevel );
+}
+
+//-----------------------------------------------------------------------------
 // Updates the material system config
 //-----------------------------------------------------------------------------
 void UpdateMaterialSystemConfig( void )
 {
 	if ( host_state.worldbrush && !host_state.worldbrush->lightdata )
 	{
-		mat_fullbright.SetValue( 1 );
+		// dimhotepus: Remembered, so the next lit level restores it.
+		ForceFullbrightForUnlitLevel();
 	}
 	
 	// dimhotepus: mat_dxlevel set later (console, options) must stay in what
