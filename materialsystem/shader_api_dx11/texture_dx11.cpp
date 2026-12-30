@@ -3,6 +3,7 @@
 #include "texture_dx11.h"
 
 #include <algorithm>
+#include <limits>
 
 #include "shader_device_dx11.h"
 #include "shaderapi_global.h"
@@ -188,6 +189,20 @@ void TextureResourceDx11_t::Release() {
   // Free the memory, not only the elements.
   std::vector<TextureLockShadowDx11_t>().swap(m_LockShadows);
   m_bMayHaveContents = false;
+}
+
+// dimhotepus: The new flag must fit m_Flags.
+static_assert(Texture_t::IS_MULTISAMPLE_DIRTY <=
+                  std::numeric_limits<decltype(Texture_t::m_Flags)>::max(),
+              "Texture flags must fit m_Flags.");
+
+void Texture_t::MultisampleTarget_t::Release() {
+  SafeRelease(m_pSRV);
+  SafeRelease(m_pRTV[0]);
+  SafeRelease(m_pRTV[1]);
+  SafeRelease(m_pTexture);
+  m_Samples = {1, 0};
+  m_Format = DXGI_FORMAT_UNKNOWN;
 }
 
 Texture_t::Texture_t()
@@ -600,6 +615,139 @@ bool CreateD3DDepthTexture(Texture_t &tex, ImageFormat renderFormat,
     }
   }
 
+  return true;
+}
+
+namespace {
+
+// Float formats: the weighted resolve keeps their bright samples from
+// outweighing the edge, see CUtilityShadersDx11::ResolveWeighted.
+[[nodiscard]] constexpr bool IsFloatFormat(DXGI_FORMAT format) {
+  switch (format) {
+    case DXGI_FORMAT_R32G32B32A32_FLOAT:
+    case DXGI_FORMAT_R32G32B32_FLOAT:
+    case DXGI_FORMAT_R16G16B16A16_FLOAT:
+    case DXGI_FORMAT_R32G32_FLOAT:
+    case DXGI_FORMAT_R11G11B10_FLOAT:
+    case DXGI_FORMAT_R16G16_FLOAT:
+    case DXGI_FORMAT_R32_FLOAT:
+    case DXGI_FORMAT_R16_FLOAT:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static_assert(IsFloatFormat(DXGI_FORMAT_R16G16B16A16_FLOAT) &&
+                  !IsFloatFormat(DXGI_FORMAT_B8G8R8A8_UNORM),
+              "Float HDR's FP16 scene gets the weighted resolve, 8-bit "
+              "targets the hardware one.");
+
+}  // namespace
+
+bool CreateMultisampleTarget(Texture_t &tex, const DXGI_SAMPLE_DESC &samples,
+                             const char *&pReason, HRESULT &hr) {
+  tex.m_Multisample.Release();
+  pReason = nullptr;
+  hr = S_OK;
+
+  if (samples.Count < 2) {
+    pReason = "the scene is not multisampled";
+    return false;
+  }
+
+  ID3D11RenderTargetView *const views[2]{tex.GetRTV(false), tex.GetRTV(true)};
+  D3D11_RESOURCE_DIMENSION dimension{D3D11_RESOURCE_DIMENSION_UNKNOWN};
+  if (tex.m_Copies.Count() != 1 || tex.m_NumLevels != 1 ||
+      (tex.m_Flags & (Texture_t::IS_CUBEMAP | Texture_t::IS_VOLUME)) ||
+      !tex.Current().m_pResource || !views[0] || !views[1]) {
+    pReason = "it is not a 2D render target of one level";
+    return false;
+  }
+  tex.Current().m_pResource->GetType(&dimension);
+  if (dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D) {
+    pReason = "it is not a 2D render target of one level";
+    return false;
+  }
+
+  // The texture's formats: typeless resource, typed views.
+  D3D11_TEXTURE2D_DESC desc;
+  static_cast<ID3D11Texture2D *>(tex.Current().m_pResource.GetInterfacePtr())
+      ->GetDesc(&desc);
+  D3D11_RENDER_TARGET_VIEW_DESC view_desc[2];
+  views[0]->GetDesc(&view_desc[0]);
+  views[1]->GetDesc(&view_desc[1]);
+  const DXGI_FORMAT format{view_desc[0].Format};
+
+  UINT levels{0};
+  if (FAILED(Device()->CheckMultisampleQualityLevels(format, samples.Count,
+                                                     &levels)) ||
+      samples.Quality >= levels) {
+    pReason = "its format can't have the samples of the scene";
+    return false;
+  }
+  if (!IsFormatSupported(format, D3D11_FORMAT_SUPPORT_MULTISAMPLE_RESOLVE)) {
+    pReason = "its format can't be resolved";
+    return false;
+  }
+  const bool weighted{IsFloatFormat(format) &&
+                      IsFormatSupported(format,
+                                        D3D11_FORMAT_SUPPORT_MULTISAMPLE_LOAD)};
+
+  Texture_t::MultisampleTarget_t &ms = tex.m_Multisample;
+
+  desc.MipLevels = 1;
+  desc.ArraySize = 1;
+  desc.SampleDesc = samples;
+  desc.Usage = D3D11_USAGE_DEFAULT;
+  desc.BindFlags =
+      D3D11_BIND_RENDER_TARGET | (weighted ? D3D11_BIND_SHADER_RESOURCE : 0);
+  desc.CPUAccessFlags = 0;
+  desc.MiscFlags = 0;
+  hr = Device()->CreateTexture2D(&desc, nullptr, &ms.m_pTexture);
+  if (FAILED(hr)) {
+    ms.Release();
+    pReason = "ID3D11Device::CreateTexture2D failed";
+    return false;
+  }
+  SetName(ms.m_pTexture, tex.m_DebugName.String(), " MSAA");
+
+  for (int is_srgb = 0; is_srgb < 2; ++is_srgb) {
+    if (is_srgb && views[1] == views[0]) {
+      ms.m_pRTV[1] = ms.m_pRTV[0];
+      break;
+    }
+
+    D3D11_RENDER_TARGET_VIEW_DESC rtv{};
+    rtv.Format = view_desc[is_srgb].Format;
+    rtv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2DMS;
+    hr = Device()->CreateRenderTargetView(ms.m_pTexture, &rtv,
+                                          &ms.m_pRTV[is_srgb]);
+    if (FAILED(hr)) {
+      ms.Release();
+      pReason = "ID3D11Device::CreateRenderTargetView failed";
+      return false;
+    }
+    SetName(ms.m_pRTV[is_srgb], tex.m_DebugName.String(),
+            is_srgb ? " MSAA RTV sRGB" : " MSAA RTV");
+  }
+
+  if (weighted) {
+    D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
+    srv.Format = format;
+    srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMS;
+    // Without the view the hardware resolve does it.
+    if (SUCCEEDED(Device()->CreateShaderResourceView(ms.m_pTexture, &srv,
+                                                     &ms.m_pSRV))) {
+      SetName(ms.m_pSRV, tex.m_DebugName.String(), " MSAA SRV");
+    } else {
+      SafeRelease(ms.m_pSRV);
+    }
+  }
+
+  ms.m_Samples = samples;
+  ms.m_Format = format;
+  hr = S_OK;
   return true;
 }
 

@@ -508,6 +508,9 @@ void CShaderAPIDx11::ReleaseDeviceObjects() {
             textures);
   }
   ReleaseAllTextures();
+  // dimhotepus: Releasing the textures dropped their multisampled copies.
+  Assert(m_hMultisampleRenderTarget0 == INVALID_SHADERAPI_TEXTURE_HANDLE &&
+         m_nUnresolvedMultisampleTextures == 0);
 
   ReleasePooledDepthBuffers();
   SafeRelease(m_pBackBufferCopySRV);
@@ -517,6 +520,8 @@ void CShaderAPIDx11::ReleaseDeviceObjects() {
   Assert(m_OcclusionQueries.Count() == 0);
   for (auto &q : m_OcclusionQueries) SafeRelease(q);
   m_OcclusionQueries.Purge();
+  // dimhotepus: A query begun before the device went away never ends.
+  m_nOpenOcclusionQueries = 0;
   SafeRelease(m_pSyncQuery);
   SafeRelease(m_pAnnotation);
 
@@ -1293,6 +1298,12 @@ bool CShaderAPIDx11::CommitDrawState(D3DPRIMITIVETYPE mode) {
   const ShadowShaderState_t *shader = m_SnapshotTable.CurrentShadowShaderState();
   if (!shadow || !shader) return false;
 
+  // dimhotepus: Textures drawn through a multisampled copy are resolved before
+  // they are sampled.  First: a resolve draw resets the device context state
+  // the commits below set.
+  if (m_nUnresolvedMultisampleTextures > 0)
+    ResolveSampledMultisampleTextures(*shadow);
+
   CommitShaders(*shadow, *shader);
   if (!m_Bound.m_pVertexShader) {
     // Skipped combo or no shader: D3D9 would draw garbage or nothing.
@@ -1432,6 +1443,10 @@ void CShaderAPIDx11::ReportStateMismatch(const char *what, const StateKey &key,
 }
 
 bool CShaderAPIDx11::IsRenderTarget0Multisampled() {
+  // dimhotepus: A texture drawn through its multisampled copy.
+  if (m_hMultisampleRenderTarget0 != INVALID_SHADERAPI_TEXTURE_HANDLE)
+    return true;
+
   // The back buffer and the default depth buffer have the scene's samples,
   // texture render targets one (GetRenderTargetInfo).
   if (m_hRenderTargets[0] == SHADER_RENDERTARGET_NONE &&
@@ -2014,15 +2029,22 @@ void CShaderAPIDx11::BeginOcclusionQueryDrawing(
   FlushBufferedPrimitives();
   g_pShaderDeviceDx11->Context()->Begin(
       reinterpret_cast<ID3D11Query *>(handle));
+  // dimhotepus: No resolve draws while it counts.
+  ++m_nOpenOcclusionQueries;
 }
 
 void CShaderAPIDx11::EndOcclusionQueryDrawing(ShaderAPIOcclusionQuery_t handle) {
-  if (IsDeactivated() || handle == INVALID_SHADERAPI_OCCLUSION_QUERY_HANDLE)
-    return;
+  if (handle == INVALID_SHADERAPI_OCCLUSION_QUERY_HANDLE) return;
 
-  FlushBufferedPrimitives();
-  g_pShaderDeviceDx11->Context()->End(
-      reinterpret_cast<ID3D11Query *>(handle));
+  if (!IsDeactivated()) {
+    FlushBufferedPrimitives();
+    g_pShaderDeviceDx11->Context()->End(
+        reinterpret_cast<ID3D11Query *>(handle));
+  }
+
+  // dimhotepus: After the buffered draws, which are still in it.  Even when
+  // the device went away since it began.
+  if (m_nOpenOcclusionQueries > 0) --m_nOpenOcclusionQueries;
 }
 
 int CShaderAPIDx11::OcclusionQuery_GetNumPixelsRendered(

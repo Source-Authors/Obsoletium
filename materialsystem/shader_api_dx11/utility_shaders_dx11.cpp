@@ -56,6 +56,38 @@ float4 ps_blit(VsOutput i) : SV_Target0
 {
   return g_source.SampleLevel(g_sampler, i.uv, 0);
 }
+
+// dimhotepus: Resolve of a multisampled float render target (float HDR's
+// scene), each sample weighted by 1 / (1 + its brightest channel).  Float HDR
+// stores exposed values, which clamp to 1 at the end: an average with a sample
+// of 3 (bright sky) is above 1 at most edge pixels, so the edge stayed jagged.
+// Weighting keeps the dark samples' share, values stay HDR for bloom and
+// exposure.  Alpha (depth to dest alpha) is the plain average.
+Texture2DMS<float4> g_multisampled : register(t1);
+
+float4 ps_resolve_weighted(VsOutput i) : SV_Target0
+{
+  uint width, height, samples;
+  g_multisampled.GetDimensions(width, height, samples);
+
+  const int2 pixel = int2(i.position.xy);
+  float3 color = 0.0;
+  float weights = 0.0;
+  float alpha = 0.0;
+  for (uint s = 0; s < samples; ++s)
+  {
+    const float4 c = g_multisampled.Load(pixel, s);
+    // Finite (FP16 overflows to infinity, and 0 * infinity is NaN) and a
+    // positive weight.
+    const float3 rgb = min(c.rgb, 65504.0);
+    const float w = rcp(1.0 + max(max(rgb.r, rgb.g), max(rgb.b, 0.0)));
+    color += rgb * w;
+    weights += w;
+    alpha += c.a;
+  }
+
+  return float4(color / weights, alpha / float(samples));
+}
 )hlsl"};
 
 [[nodiscard]] s1::win::com::com_ptr<ID3DBlob> CompileUtilityShader(
@@ -194,6 +226,19 @@ bool CUtilityShadersDx11::Init(ID3D11Device *device) {
     return false;
   }
 
+  // dimhotepus: Optional, ResolveSubresource resolves without it.
+  if (const auto resolve_code =
+          CompileUtilityShader("ps_resolve_weighted", "ps_5_0")) {
+    hr = device->CreatePixelShader(resolve_code->GetBufferPointer(),
+                                   resolve_code->GetBufferSize(), nullptr,
+                                   &m_resolve_weighted_pixel_shader);
+    if (FAILED(hr)) {
+      Warning("Weighted resolve shader creation failed w/e %s.\n",
+              win::com::com_error_category().message(hr).c_str());
+      SafeRelease(m_resolve_weighted_pixel_shader);
+    }
+  }
+
   return true;
 }
 
@@ -201,6 +246,7 @@ void CUtilityShadersDx11::Shutdown() {
   SafeRelease(m_vertex_shader);
   SafeRelease(m_clear_pixel_shader);
   SafeRelease(m_blit_pixel_shader);
+  SafeRelease(m_resolve_weighted_pixel_shader);
   SafeRelease(m_constants);
   SafeRelease(m_point_sampler);
   SafeRelease(m_linear_sampler);
@@ -310,6 +356,48 @@ void CUtilityShadersDx11::Blit(ID3D11DeviceContext *context,
   context->Draw(4, 0);
 
   context->PSSetShaderResources(0, 1, &null_srv);
+}
+
+void CUtilityShadersDx11::ResolveWeighted(ID3D11DeviceContext *context,
+                                          ID3D11ShaderResourceView *src,
+                                          ID3D11RenderTargetView *dst,
+                                          UINT width, UINT height) {
+  if (!m_vertex_shader || !m_constants || !m_resolve_weighted_pixel_shader ||
+      !src || !dst || !width || !height)
+    return;
+
+  // The whole target, pixel for pixel: the shader loads the samples of the
+  // pixel it draws.
+  Constants c{};
+  const D3D11_RECT rect{0, 0, static_cast<LONG>(width),
+                        static_cast<LONG>(height)};
+  RectToNdc(rect, width, height, c.position);
+  UpdateConstants(context, c);
+
+  D3D11_VIEWPORT viewport{};
+  viewport.Width = static_cast<float>(width);
+  viewport.Height = static_cast<float>(height);
+  viewport.MaxDepth = 1.0f;
+
+  // Slot 1 is ps_resolve_weighted's g_multisampled.
+  ID3D11ShaderResourceView *null_srv = nullptr;
+  context->PSSetShaderResources(1, 1, &null_srv);
+  context->OMSetRenderTargets(1, &dst, nullptr);
+
+  context->IASetInputLayout(nullptr);
+  context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+  ID3D11Buffer *constants{m_constants.GetInterfacePtr()};
+  context->VSSetShader(m_vertex_shader, nullptr, 0);
+  context->VSSetConstantBuffers(0, 1, &constants);
+  context->PSSetShader(m_resolve_weighted_pixel_shader, nullptr, 0);
+  context->PSSetShaderResources(1, 1, &src);
+  context->RSSetState(m_rasterizer);
+  context->RSSetViewports(1, &viewport);
+  context->OMSetBlendState(m_blend[1], nullptr, 0xFFFFFFFF);
+  context->OMSetDepthStencilState(m_depth_stencil[0][0], 0);
+  context->Draw(4, 0);
+
+  context->PSSetShaderResources(1, 1, &null_srv);
 }
 
 }  // namespace s1::shaderapidx11

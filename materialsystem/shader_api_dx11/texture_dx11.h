@@ -86,6 +86,8 @@ struct Texture_t {
     IS_CUBEMAP = 0x0200,
     IS_VOLUME = 0x0400,
     IS_VERTEX_TEXTURE = 0x0800,
+    // dimhotepus: m_Multisample has drawing the texture lacks.
+    IS_MULTISAMPLE_DIRTY = 0x1000,
   };
 
   Texture_t();
@@ -146,6 +148,29 @@ struct Texture_t {
   // m_NumCopies resources.
   CUtlVector<TextureResourceDx11_t> m_Copies;
 
+  // dimhotepus: Render target with TEXTURE_CREATE_MULTISAMPLE when the scene is
+  // multisampled: drawn into this multisampled copy (scene samples and depth
+  // buffer) instead of the texture, which gets resolved from it when read.
+  // See CShaderAPIDx11::UpdateMultisampleTarget.
+  struct MultisampleTarget_t {
+    s1::win::com::com_ptr<ID3D11Texture2D> m_pTexture;
+    // Linear and sRGB render target views (the same without an sRGB variant).
+    s1::win::com::com_ptr<ID3D11RenderTargetView> m_pRTV[2];
+    // Texture2DMS view the weighted resolve of float formats reads, nullptr
+    // when ResolveSubresource resolves it.
+    s1::win::com::com_ptr<ID3D11ShaderResourceView> m_pSRV;
+    DXGI_SAMPLE_DESC m_Samples{1, 0};
+    // Typed format of the linear views, ResolveSubresource resolves in it.
+    DXGI_FORMAT m_Format{DXGI_FORMAT_UNKNOWN};
+
+    void Release();
+    bool IsValid() const { return m_pTexture.GetInterfacePtr() != nullptr; }
+  };
+  MultisampleTarget_t m_Multisample;
+  // Sample count the multisampled copy could not be made for: not tried
+  // again until the scene's count changes.
+  UINT m_nMultisampleFailedCount{0};
+
   TextureResourceDx11_t &Current() { return m_Copies[m_CurrentCopy]; }
   const TextureResourceDx11_t &Current() const {
     return m_Copies[m_CurrentCopy];
@@ -198,6 +223,12 @@ bool CreateD3DTexture(Texture_t &tex, int nCopy, ImageFormat dstFormat,
 bool CreateD3DDepthTexture(Texture_t &tex, ImageFormat renderFormat,
                            bool bTexture, UINT nSampleCount, UINT nQuality,
                            const char *pDebugName);
+// dimhotepus: Creates tex.m_Multisample with |samples| for the render target
+// |tex| (2D, one level).  On failure returns false with the reason in
+// |pReason| and the HRESULT in |hr| (S_OK when none).
+[[nodiscard]] bool CreateMultisampleTarget(Texture_t &tex,
+                                           const DXGI_SAMPLE_DESC &samples,
+                                           const char *&pReason, HRESULT &hr);
 
 // Texture image upload.  |face| is a cube face or a z slice of a volume
 // texture.

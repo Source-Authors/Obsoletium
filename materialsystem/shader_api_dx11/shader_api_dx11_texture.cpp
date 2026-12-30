@@ -905,6 +905,9 @@ void CShaderAPIDx11::DeleteD3DTexture( ShaderAPITextureHandle_t hTexture )
 {
 	Texture_t &texture = GetTexture( hTexture );
 
+	// dimhotepus: With its bookkeeping (render target 0, unresolved count).
+	ReleaseMultisampleTarget( hTexture );
+
 	for ( auto &copy : texture.m_Copies )
 	{
 		copy.Release();
@@ -1215,7 +1218,11 @@ void CShaderAPIDx11::SetRenderTargetEx(int nRenderTargetID,
   if (IsDeactivated()) {
     // Remember it anyway, it is applied when the device comes back.
     m_hRenderTargets[nRenderTargetID] = colorTextureHandle;
-    if (nRenderTargetID == 0) m_hDepthTarget = depthTextureHandle;
+    if (nRenderTargetID == 0) {
+      m_hDepthTarget = depthTextureHandle;
+      // dimhotepus: No device to update the multisampled copy with.
+      SetRenderTarget0Multisample(colorTextureHandle, false);
+    }
     return;
   }
 
@@ -1247,6 +1254,10 @@ void CShaderAPIDx11::SetRenderTargetEx(int nRenderTargetID,
   m_hRenderTargets[nRenderTargetID] = colorTextureHandle;
   if (nRenderTargetID == 0) {
     m_hDepthTarget = depthTextureHandle;
+    // dimhotepus: Drawn through its multisampled copy (render target 0 only:
+    // render targets have the same samples), and what the one before drew
+    // waits for a resolve.
+    SetRenderTarget0Multisample(colorTextureHandle, true);
     m_UsingTextureRenderTarget = usingTextureTarget;
     m_bUsingBackBuffer = colorTextureHandle == SHADER_RENDERTARGET_BACKBUFFER;
     m_bUsingDefaultDepth = depthTextureHandle == SHADER_RENDERTARGET_DEPTHBUFFER;
@@ -1378,6 +1389,237 @@ void CShaderAPIDx11::ReleasePooledDepthBuffers() {
   m_PooledDepthBuffers.Purge();
 }
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Multisampled copies of render target textures
+// (TEXTURE_CREATE_MULTISAMPLE).  Texture render targets are single-sampled.
+// With anti-aliasing on, such a texture gets a multisampled copy of the
+// scene's samples and size: render target 0 draws into it with the scene
+// depth buffer instead of the texture, and the texture is resolved from it
+// when it is used after drawing (weighted by brightness for float formats,
+// see CUtilityShadersDx11::ResolveWeighted and ResolveMultisampleTarget).
+// Float HDR draws the scene into _rt_FullFrameFB, so it gets the
+// anti-aliasing LDR gets from drawing into the multisampled scene target.
+//
+// The copy is what was drawn, the texture what was resolved or copied into
+// it: as LDR's scene target and its copy textures.  A texture sampled while
+// its copy is render target 0 has its last copy (UpdateScreenEffectTexture
+// copies it, a resolve then).  Before, float HDR couldn't sample the render
+// target it drew into there (CommitTextures left the slot unbound).
+//
+// The copy is made when the texture becomes render target 0: an anti-aliasing
+// change re-creates the scene targets only (ReconfigureMode), not the
+// material system's render targets.
+//
+// When render target 0 becomes the back buffer the copy is resolved right
+// away, else when the texture is sampled, copied or read: switching to water,
+// skybox and monitor views resolves nothing.
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::UpdateMultisampleTarget(ShaderAPITextureHandle_t hTexture) {
+  Texture_t &tex = GetTexture(hTexture);
+  if (!(tex.m_CreationFlags & TEXTURE_CREATE_MULTISAMPLE)) return;
+
+  // Drawn with the scene depth buffer: the scene's samples and size.
+  const DXGI_SAMPLE_DESC scene{g_pShaderDeviceDx11->SceneSampleCount(),
+                               g_pShaderDeviceDx11->SceneSampleQuality()};
+  const bool is_scene_size{
+      static_cast<UINT>(tex.GetWidth()) == g_pShaderDeviceDx11->SceneWidth() &&
+      static_cast<UINT>(tex.GetHeight()) == g_pShaderDeviceDx11->SceneHeight()};
+
+  Texture_t::MultisampleTarget_t &ms = tex.m_Multisample;
+  if (ms.IsValid()) {
+    if (is_scene_size && ms.m_Samples.Count == scene.Count &&
+        ms.m_Samples.Quality == scene.Quality)
+      return;
+
+    // Anti-aliasing or the scene size changed.
+    ReleaseMultisampleTarget(hTexture);
+  }
+
+  if (scene.Count < 2 || tex.m_nMultisampleFailedCount == scene.Count) return;
+
+  const char *reason{nullptr};
+  HRESULT hr{S_OK};
+  if (is_scene_size) {
+    if (CreateMultisampleTarget(tex, scene, reason, hr)) {
+      tex.m_nMultisampleFailedCount = 0;
+      return;
+    }
+  } else {
+    reason = "it is not the size of the scene";
+  }
+
+  // Once per sample count: not tried again until it changes.
+  tex.m_nMultisampleFailedCount = scene.Count;
+  Warning("Render target %s (%dx%d, %s) is drawn without anti-aliasing (%u "
+          "samples, quality %u): %s%s%s.\n",
+          tex.m_DebugName.String(), tex.GetWidth(), tex.GetHeight(),
+          ImageLoader::GetName(tex.m_StorageFormat), scene.Count,
+          scene.Quality, reason, FAILED(hr) ? " w/e " : "",
+          FAILED(hr) ? win::com::com_error_category().message(hr).c_str()
+                     : "");
+}
+
+void CShaderAPIDx11::ReleaseMultisampleTarget(ShaderAPITextureHandle_t hTexture) {
+  Texture_t &tex = GetTexture(hTexture);
+
+  if (hTexture == m_hMultisampleRenderTarget0) {
+    // Drawn into the texture now, D3D11 keeps the bound view alive.
+    m_hMultisampleRenderTarget0 = INVALID_SHADERAPI_TEXTURE_HANDLE;
+  } else if (tex.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY) {
+    Assert(m_nUnresolvedMultisampleTextures > 0);
+    --m_nUnresolvedMultisampleTextures;
+  }
+  tex.m_Flags = static_cast<unsigned short>(tex.m_Flags &
+                                            ~Texture_t::IS_MULTISAMPLE_DIRTY);
+  tex.m_Multisample.Release();
+}
+
+void CShaderAPIDx11::SetRenderTarget0Multisample(ShaderAPITextureHandle_t hColor,
+                                                 bool bUpdate) {
+  ShaderAPITextureHandle_t hTexture{INVALID_SHADERAPI_TEXTURE_HANDLE};
+  if (hColor != SHADER_RENDERTARGET_BACKBUFFER &&
+      hColor != SHADER_RENDERTARGET_NONE && TextureIsAllocated(hColor)) {
+    if (bUpdate) UpdateMultisampleTarget(hColor);
+    if (GetTexture(hColor).m_Multisample.IsValid()) hTexture = hColor;
+  }
+
+  if (hTexture == m_hMultisampleRenderTarget0) return;
+
+  const ShaderAPITextureHandle_t hPrevious{m_hMultisampleRenderTarget0};
+  m_hMultisampleRenderTarget0 = hTexture;
+
+  if (hPrevious != INVALID_SHADERAPI_TEXTURE_HANDLE) {
+    Texture_t &previous = GetTexture(hPrevious);
+    Assert(previous.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY);
+
+    if (hColor == SHADER_RENDERTARGET_BACKBUFFER && bUpdate) {
+      // The back buffer is where its picture is used (float HDR's post,
+      // script_intro): resolved now, not inside the first draw that samples
+      // it, which can be in an occlusion query (the exposure histogram's).
+      // Buffered primitives went first (SetRenderTargetEx).
+      ResolveMultisampleTarget(hPrevious);
+      previous.m_Flags = static_cast<unsigned short>(
+          previous.m_Flags & ~Texture_t::IS_MULTISAMPLE_DIRTY);
+    } else {
+      // What it drew waits for a resolve: nothing may read it (water, skybox
+      // and monitor views draw into other targets in between).  Also without
+      // a device (!bUpdate).
+      ++m_nUnresolvedMultisampleTextures;
+    }
+  }
+
+  if (hTexture != INVALID_SHADERAPI_TEXTURE_HANDLE) {
+    Texture_t &tex = GetTexture(hTexture);
+    if (tex.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY) {
+      // Counted while it was not render target 0.
+      Assert(m_nUnresolvedMultisampleTextures > 0);
+      --m_nUnresolvedMultisampleTextures;
+    } else {
+      // Drawn into from now on.
+      tex.m_Flags = static_cast<unsigned short>(
+          tex.m_Flags | Texture_t::IS_MULTISAMPLE_DIRTY);
+    }
+  }
+}
+
+void CShaderAPIDx11::ResolveMultisampleTarget(ShaderAPITextureHandle_t hTexture) {
+  if (IsDeactivated()) return;
+
+  Texture_t &tex = GetTexture(hTexture);
+  const Texture_t::MultisampleTarget_t &ms = tex.m_Multisample;
+  if (!ms.IsValid() || tex.m_Copies.Count() == 0 ||
+      !tex.Current().m_pResource)
+    return;
+
+  auto context = g_pShaderDeviceDx11->Context();
+  InvalidateLockShadows(tex);
+
+  // The finished picture (not render target 0 any more) gets the weighted
+  // resolve.  A texture still drawn into is resolved for a copy (refraction,
+  // depth, screen effects): the hardware resolve, cheaper, those copies get
+  // distorted or feathered anyway.  So is anything resolved inside an
+  // occlusion query: the resolve draw would be counted.
+  ID3D11RenderTargetView *const dst{tex.GetRTV(false)};
+  if (hTexture != m_hMultisampleRenderTarget0 &&
+      m_nOpenOcclusionQueries == 0 && ms.m_pSRV && dst &&
+      m_UtilityShaders.CanResolveWeighted()) {
+    UnbindShaderResources(context);
+    m_UtilityShaders.ResolveWeighted(context, ms.m_pSRV, dst, tex.GetWidth(),
+                                     tex.GetHeight());
+    // Restore our targets and state.
+    ResetDeviceContextState();
+    m_ConstantBuffers.Rebind(context);
+    return;
+  }
+
+  context->ResolveSubresource(tex.Current().m_pResource, 0, ms.m_pTexture, 0,
+                              ms.m_Format);
+}
+
+void CShaderAPIDx11::PrepareMultisampleTextureForSampling(
+    ShaderAPITextureHandle_t hTexture) {
+  if (hTexture == m_hMultisampleRenderTarget0 || !TextureIsAllocated(hTexture))
+    return;
+
+  Texture_t &tex = GetTexture(hTexture);
+  if (!(tex.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY)) return;
+
+  // Not drawn into any more: once.
+  ResolveMultisampleTarget(hTexture);
+  tex.m_Flags = static_cast<unsigned short>(tex.m_Flags &
+                                            ~Texture_t::IS_MULTISAMPLE_DIRTY);
+  Assert(m_nUnresolvedMultisampleTextures > 0);
+  --m_nUnresolvedMultisampleTextures;
+}
+
+void CShaderAPIDx11::PrepareMultisampleTextureForRead(
+    ShaderAPITextureHandle_t hTexture) {
+  if (hTexture != m_hMultisampleRenderTarget0 ||
+      hTexture == INVALID_SHADERAPI_TEXTURE_HANDLE) {
+    PrepareMultisampleTextureForSampling(hTexture);
+    return;
+  }
+
+  // Still drawn into, so it stays dirty: what is batched first.
+  FlushBufferedPrimitives();
+  ResolveMultisampleTarget(hTexture);
+}
+
+void CShaderAPIDx11::PrepareMultisampleTextureForWrite(
+    ShaderAPITextureHandle_t hTexture, bool bWhole) {
+  // Render target 0 keeps drawing into its copy, the texture gets the copy
+  // (a resolve when the copy comes from render target 0).
+  if (hTexture == m_hMultisampleRenderTarget0 || !TextureIsAllocated(hTexture))
+    return;
+
+  Texture_t &tex = GetTexture(hTexture);
+  if (!(tex.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY)) return;
+
+  // The copy is newer than what was drawn: what it doesn't cover is resolved.
+  if (!bWhole) ResolveMultisampleTarget(hTexture);
+  tex.m_Flags = static_cast<unsigned short>(tex.m_Flags &
+                                            ~Texture_t::IS_MULTISAMPLE_DIRTY);
+  Assert(m_nUnresolvedMultisampleTextures > 0);
+  --m_nUnresolvedMultisampleTextures;
+}
+
+void CShaderAPIDx11::ResolveSampledMultisampleTextures(
+    const ShadowState_t &shadow) {
+  // The samplers the draw enables, as CommitTextures binds them.
+  for (int i = 0; i < MAX_SAMPLERS; ++i) {
+    if (m_nUnresolvedMultisampleTextures == 0) return;
+    const ShaderAPITextureHandle_t h = m_DynamicState.m_SamplerState[i].m_BoundTexture;
+    if (shadow.m_SamplerState[i].m_TextureEnable &&
+        h != INVALID_SHADERAPI_TEXTURE_HANDLE)
+      PrepareMultisampleTextureForSampling(h);
+  }
+  for (const auto &state : m_DynamicState.m_VertexTextureState) {
+    if (m_nUnresolvedMultisampleTextures == 0) return;
+    if (state.m_BoundTexture != INVALID_SHADERAPI_TEXTURE_HANDLE)
+      PrepareMultisampleTextureForSampling(state.m_BoundTexture);
+  }
+}
+
 void CShaderAPIDx11::CommitRenderTargets(const ShadowState_t &shadow) {
   // sRGB write: chosen by the render target view, D3D9 used a render state.
   const bool srgb_write =
@@ -1386,6 +1628,8 @@ void CShaderAPIDx11::CommitRenderTargets(const ShadowState_t &shadow) {
 
   ID3D11RenderTargetView *rtvs[ARRAYSIZE(m_hRenderTargets)] = {};
   UINT rt_width = 0, rt_height = 0, rt_samples = 0;
+  // dimhotepus: Render target 0 is a texture's multisampled copy.
+  const Texture_t::MultisampleTarget_t *multisample = nullptr;
 
   for (UINT i = 0; i < ARRAYSIZE(m_hRenderTargets); ++i) {
     const ShaderAPITextureHandle_t h = m_hRenderTargets[i];
@@ -1399,17 +1643,41 @@ void CShaderAPIDx11::CommitRenderTargets(const ShadowState_t &shadow) {
       }
     } else if (h != SHADER_RENDERTARGET_NONE && TextureIsAllocated(h)) {
       Texture_t &tex = GetTexture(h);
-      rtvs[i] = tex.GetRTV(srgb_write);
-      if (i == 0) {
+      if (i == 0 && h == m_hMultisampleRenderTarget0 &&
+          tex.m_Multisample.IsValid()) {
+        multisample = &tex.m_Multisample;
+        rtvs[i] = multisample->m_pRTV[srgb_write ? 1 : 0];
         rt_width = tex.GetWidth();
         rt_height = tex.GetHeight();
-        rt_samples = 1;
+        rt_samples = multisample->m_Samples.Count;
+      } else {
+        rtvs[i] = tex.GetRTV(srgb_write);
+        if (i == 0) {
+          rt_width = tex.GetWidth();
+          rt_height = tex.GetHeight();
+          rt_samples = 1;
+        }
       }
     }
   }
 
   ID3D11DepthStencilView *dsv = nullptr;
-  if (m_hDepthTarget == SHADER_RENDERTARGET_DEPTHBUFFER) {
+  if (multisample && m_hDepthTarget != SHADER_RENDERTARGET_NONE) {
+    // dimhotepus: The scene depth buffer, as LDR draws the scene with it
+    // (UpdateMultisampleTarget gives the copy its samples and size).  The
+    // texture's own depth buffer is single-sampled.
+    if (rt_width == g_pShaderDeviceDx11->SceneWidth() &&
+        rt_height == g_pShaderDeviceDx11->SceneHeight() &&
+        multisample->m_Samples.Count == g_pShaderDeviceDx11->SceneSampleCount() &&
+        multisample->m_Samples.Quality ==
+            g_pShaderDeviceDx11->SceneSampleQuality()) {
+      dsv = g_pShaderDeviceDx11->D3D11DepthStencilView();
+    } else if (multisample->m_Samples.Quality == 0) {
+      // The scene changed while it was bound (the next SetRenderTargetEx
+      // updates the copy).  Pooled depth buffers have quality 0.
+      dsv = GetPooledDepthBuffer(rt_width, rt_height, rt_samples);
+    }
+  } else if (m_hDepthTarget == SHADER_RENDERTARGET_DEPTHBUFFER) {
     const UINT scene_w = g_pShaderDeviceDx11->SceneWidth();
     const UINT scene_h = g_pShaderDeviceDx11->SceneHeight();
     const UINT scene_samples = g_pShaderDeviceDx11->SceneSampleCount();
@@ -2118,6 +2386,14 @@ void CShaderAPIDx11::CopyRenderTargetToTextureEx(
   Texture_t &tex = GetTexture(textureHandle);
   if (tex.m_Copies.Count() == 0 || !tex.Current().m_pResource) return;
 
+  // dimhotepus: Render target 0 drawn through a multisampled copy: resolved
+  // into its texture (GetRenderTargetInfo), copied from there.
+  const ShaderAPITextureHandle_t hMultisampleSource =
+      nRenderTargetID == 0 ? m_hMultisampleRenderTarget0
+                           : INVALID_SHADERAPI_TEXTURE_HANDLE;
+  if (hMultisampleSource != INVALID_SHADERAPI_TEXTURE_HANDLE)
+    ResolveMultisampleTarget(hMultisampleSource);
+
   ID3D11ShaderResourceView *src_srv = nullptr;
   if (!rt.m_bBackBuffer) {
     const ShaderAPITextureHandle_t h = m_hRenderTargets[nRenderTargetID];
@@ -2126,6 +2402,20 @@ void CShaderAPIDx11::CopyRenderTargetToTextureEx(
 
   const RECT src = ToRECT(pSrcRect, rt.m_nWidth, rt.m_nHeight);
   const RECT dst = ToRECT(pDstRect, tex.GetWidth(), tex.GetHeight());
+
+  // dimhotepus: Into itself (float HDR's UpdateScreenEffectTexture(0)): the
+  // resolve was the copy.
+  if (hMultisampleSource == textureHandle && src.left == dst.left &&
+      src.top == dst.top && src.right == dst.right && src.bottom == dst.bottom)
+    return;
+
+  // dimhotepus: Into the texture, not into its multisampled copy.
+  if (m_nUnresolvedMultisampleTextures > 0) {
+    PrepareMultisampleTextureForWrite(
+        textureHandle, dst.left == 0 && dst.top == 0 &&
+                           dst.right == static_cast<LONG>(tex.GetWidth()) &&
+                           dst.bottom == static_cast<LONG>(tex.GetHeight()));
+  }
 
   InvalidateLockShadows(tex);
 
@@ -2149,6 +2439,9 @@ void CShaderAPIDx11::CopyTextureToRenderTargetEx(
 
   FlushBufferedPrimitives();
 
+  // dimhotepus: What was drawn through its multisampled copy.
+  PrepareMultisampleTextureForRead(textureHandle);
+
   RenderTargetInfo_t rt;
   if (!GetRenderTargetInfo(nRenderTargetID, rt) || !rt.m_pResource) return;
 
@@ -2156,8 +2449,16 @@ void CShaderAPIDx11::CopyTextureToRenderTargetEx(
   if (tex.m_Copies.Count() == 0 || !tex.Current().m_pResource) return;
 
   ID3D11RenderTargetView *dst_rtv = nullptr;
+  UINT dst_samples = rt.m_nSamples;
   if (rt.m_bBackBuffer) {
     dst_rtv = g_pShaderDeviceDx11->D3D11RenderTargetView(false);
+  } else if (nRenderTargetID == 0 &&
+             m_hMultisampleRenderTarget0 != INVALID_SHADERAPI_TEXTURE_HANDLE) {
+    // dimhotepus: Into the multisampled copy render target 0 draws into.
+    const Texture_t::MultisampleTarget_t &ms =
+        GetTexture(m_hMultisampleRenderTarget0).m_Multisample;
+    dst_rtv = ms.m_pRTV[0];
+    dst_samples = ms.m_Samples.Count;
   } else {
     dst_rtv = GetTexture(m_hRenderTargets[nRenderTargetID]).GetRTV(false);
   }
@@ -2165,7 +2466,7 @@ void CShaderAPIDx11::CopyTextureToRenderTargetEx(
   const RECT src = ToRECT(pSrcRect, tex.GetWidth(), tex.GetHeight());
   const RECT dst = ToRECT(pDstRect, rt.m_nWidth, rt.m_nHeight);
 
-  if (rt.m_nSamples > 1) {
+  if (dst_samples > 1) {
     // Can't copy into a multisampled surface: draw.
     D3D11_RECT src_rect{src.left, src.top, src.right, src.bottom};
     D3D11_RECT dst_rect{dst.left, dst.top, dst.right, dst.bottom};
@@ -2194,6 +2495,9 @@ void CShaderAPIDx11::CopyRenderTargetToScratchTexture(
     return;
 
   FlushBufferedPrimitives();
+
+  // dimhotepus: What was drawn through its multisampled copy.
+  PrepareMultisampleTextureForRead(srcRt);
 
   Texture_t &src = GetTexture(srcRt);
   Texture_t &dst = GetTexture(dstTex);
@@ -2237,6 +2541,12 @@ void CShaderAPIDx11::CopyTextureToTexture(ShaderAPITextureHandle_t srcTex,
 
   const int count = min(src.m_NumLevels - srcFine, dst.m_NumLevels - dstFine);
   if (count <= 0) return;
+
+  // dimhotepus: Textures drawn through a multisampled copy (render targets
+  // have one level): the source resolved, the destination when the copy
+  // doesn't replace its top level.  Streamed textures have none.
+  PrepareMultisampleTextureForRead(srcTex);
+  PrepareMultisampleTextureForWrite(dstTex, dstFine == 0);
 
   auto context = g_pShaderDeviceDx11->Context();
   const bool same_format = IsSameFormatFamily(src.m_DxgiFormat, dst.m_DxgiFormat);
@@ -2407,6 +2717,11 @@ bool CShaderAPIDx11::ReadRenderTargetPixels(const RECT &srcRect,
   if (IsDeactivated()) return false;
 
   FlushBufferedPrimitives();
+
+  // dimhotepus: Render target 0 drawn through a multisampled copy: resolved
+  // into its texture, which is read (GetRenderTargetInfo).
+  if (m_hMultisampleRenderTarget0 != INVALID_SHADERAPI_TEXTURE_HANDLE)
+    ResolveMultisampleTarget(m_hMultisampleRenderTarget0);
 
   RenderTargetInfo_t rt;
   if (!GetRenderTargetInfo(0, rt) || !rt.m_pResource) return false;

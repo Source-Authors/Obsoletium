@@ -1007,6 +1007,30 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   ID3D11DepthStencilView *GetPooledDepthBuffer(UINT width, UINT height,
                                                UINT samples);
   void ReleasePooledDepthBuffers();
+  // dimhotepus: Multisampled copies of render target textures
+  // (TEXTURE_CREATE_MULTISAMPLE), see Texture_t::m_Multisample.
+  // (Re)creates or releases the copy for the scene's samples and size.
+  void UpdateMultisampleTarget(ShaderAPITextureHandle_t hTexture);
+  void ReleaseMultisampleTarget(ShaderAPITextureHandle_t hTexture);
+  // Render target 0 is now |hColor|: drawn through its multisampled copy
+  // (updated when |bUpdate|) or not.
+  void SetRenderTarget0Multisample(ShaderAPITextureHandle_t hColor,
+                                   bool bUpdate);
+  // Resolves the multisampled copy into the texture: weighted for a finished
+  // picture, the hardware resolve while it is render target 0.
+  void ResolveMultisampleTarget(ShaderAPITextureHandle_t hTexture);
+  // The texture is sampled: resolved first when it lacks drawing and is not
+  // render target 0 any more (a texture sampled while its copy is render
+  // target 0 has its last copy, as with LDR's copies).
+  void PrepareMultisampleTextureForSampling(ShaderAPITextureHandle_t hTexture);
+  // The texture is copied or read: resolved first when it lacks drawing.
+  void PrepareMultisampleTextureForRead(ShaderAPITextureHandle_t hTexture);
+  // The texture is copied into: what it lacks is resolved first unless the
+  // copy covers all of it (bWhole).
+  void PrepareMultisampleTextureForWrite(ShaderAPITextureHandle_t hTexture,
+                                         bool bWhole);
+  // Resolves the textures the next draw samples, see CommitDrawState.
+  void ResolveSampledMultisampleTextures(const ShadowState_t &shadow);
   // Description of the current render target 0.
   struct RenderTargetInfo_t {
     ID3D11Resource *m_pResource;
@@ -1192,6 +1216,16 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   // Render targets.  Index 0 color may be the back buffer.
   ShaderAPITextureHandle_t m_hRenderTargets[4];
   ShaderAPITextureHandle_t m_hDepthTarget;
+  // dimhotepus: Texture render target 0 is drawn through the multisampled copy
+  // of, or INVALID.
+  ShaderAPITextureHandle_t m_hMultisampleRenderTarget0{
+      INVALID_SHADERAPI_TEXTURE_HANDLE};
+  // Textures with IS_MULTISAMPLE_DIRTY that are not m_hMultisampleRenderTarget0:
+  // zero almost always, so draws check nothing then.
+  int m_nUnresolvedMultisampleTextures{0};
+  // dimhotepus: Occlusion queries begun and not ended: a resolve draw then
+  // would be counted (ResolveMultisampleTarget).
+  int m_nOpenOcclusionQueries{0};
   bool m_bUsingBackBuffer;
   bool m_bUsingDefaultDepth;
 

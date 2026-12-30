@@ -296,6 +296,9 @@ private:
 // XBOX ONLY:
 #define CREATERENDERTARGETFLAGS_NOEDRAM			0x00000008 // inhibit allocation in 360 EDRAM
 #define CREATERENDERTARGETFLAGS_TEMP			0x00000010 // only allocates memory upon first resolve, destroyed at level end
+// dimhotepus: Draw into a multisampled copy with the back buffer's anti-aliasing,
+// resolved into the texture when it is read.  No effect without anti-aliasing.
+#define CREATERENDERTARGETFLAGS_MULTISAMPLE	0x00000020
 
 //-----------------------------------------------------------------------------
 // allowed stencil operations. These match the d3d operations

@@ -449,6 +449,8 @@ struct Texture_t
 		// dimhotepus: LockRect succeeded, UnlockRect pending.  A failed map is
 		// still unmapped by its caller: nothing to unlock then.
 		IS_RECT_LOCKED			 = 0x1000,
+		// dimhotepus: m_pMultisampleSurface has drawing the texture lacks.
+		IS_MULTISAMPLE_DIRTY	 = 0x2000,
 	};
 
 	short					m_Width;
@@ -456,9 +458,17 @@ struct Texture_t
 	short					m_Depth;
 	unsigned short			m_Flags;
 
-	// dimhotepus: The new flag must fit m_Flags.
-	static_assert( IS_RECT_LOCKED <= std::numeric_limits<unsigned short>::max(),
+	// dimhotepus: The new flags must fit m_Flags.
+	static_assert( IS_MULTISAMPLE_DIRTY <= std::numeric_limits<unsigned short>::max(),
 		"Texture flags must fit m_Flags." );
+
+	// dimhotepus: Render target with TEXTURE_CREATE_MULTISAMPLE when anti-aliasing
+	// is on: SetRenderTargetEx draws into this multisampled surface (back buffer
+	// samples, default depth buffer) instead of the texture, which gets resolved
+	// from it when read.  Null otherwise.  Not in the union (a render target
+	// texture has m_pTexture too), so it owns its reference: released with the
+	// entry too (m_Textures.Purge), not only by DeleteD3DTexture.
+	s1::win::com::com_ptr<IDirect3DSurface9> m_pMultisampleSurface;
 
 	typedef IDirect3DBaseTexture	*IDirect3DBaseTexturePtr;
 	typedef IDirect3DBaseTexture	**IDirect3DBaseTexturePtrPtr;
@@ -1363,6 +1373,30 @@ private:
 
 	// Deletes a D3D texture
 	void DeleteD3DTexture( ShaderAPITextureHandle_t hTexture );
+
+	// dimhotepus: Multisampled stand-ins of render target textures
+	// (TEXTURE_CREATE_MULTISAMPLE), see Texture_t::m_pMultisampleSurface.
+	void CreateMultisampleSurface( ShaderAPITextureHandle_t hTexture );
+	void ReleaseMultisampleSurface( ShaderAPITextureHandle_t hTexture );
+	// Render target 0 is now hTexture's multisampled surface, or none (INVALID);
+	// bBackBuffer: it is the back buffer.
+	void SetMultisampleRenderTarget0( ShaderAPITextureHandle_t hTexture, bool bBackBuffer );
+	// Resolves the multisampled surface into the texture.
+	void ResolveMultisampleSurface( ShaderAPITextureHandle_t hTexture );
+	// The texture is sampled: resolved first when it lacks drawing and is not
+	// render target 0 any more (a texture sampled while its multisampled
+	// surface is render target 0 has the last copy, as with LDR's copies).
+	void PrepareMultisampleTextureForSampling( ShaderAPITextureHandle_t hTexture );
+	// The texture is copied or read: resolved first when it lacks drawing.
+	void PrepareMultisampleTextureForRead( ShaderAPITextureHandle_t hTexture );
+	// The texture is copied into: what it lacks is resolved first unless the
+	// copy covers all of it (bWhole).
+	void PrepareMultisampleTextureForWrite( ShaderAPITextureHandle_t hTexture, bool bWhole );
+	// Texture whose multisampled surface is render target 0, or INVALID.
+	ShaderAPITextureHandle_t m_hMultisampleRenderTarget0 = INVALID_SHADERAPI_TEXTURE_HANDLE;
+	// Textures with IS_MULTISAMPLE_DIRTY that are not m_hMultisampleRenderTarget0:
+	// zero almost always, so sampling checks nothing then.
+	int m_nUnresolvedMultisampleTextures = 0;
 
 	// Unbinds a texture
 	void UnbindTexture( ShaderAPITextureHandle_t hTexture );
@@ -4191,6 +4225,9 @@ void CShaderAPIDx8::ReleaseShaderObjects()
 #endif
 
 	Assert( TextureCount() == 0 );
+	// dimhotepus: Deleting the textures dropped their multisampled surfaces.
+	Assert( m_hMultisampleRenderTarget0 == INVALID_SHADERAPI_TEXTURE_HANDLE &&
+		m_nUnresolvedMultisampleTextures == 0 );
 }
 
 void CShaderAPIDx8::RestoreShaderObjects()
@@ -6491,6 +6528,14 @@ inline bool CShaderAPIDx8::WouldBeOverTextureLimit( ShaderAPITextureHandle_t hTe
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::SetTextureState( Sampler_t sampler, ShaderAPITextureHandle_t hTexture, bool force )
 {
+	// dimhotepus: Drawn through its multisampled surface: resolved before it is
+	// sampled.  Also when it is bound already (it may have been bound before the
+	// drawing), so before the check below.
+	if ( m_nUnresolvedMultisampleTextures > 0 && hTexture != INVALID_SHADERAPI_TEXTURE_HANDLE )
+	{
+		PrepareMultisampleTextureForSampling( hTexture );
+	}
+
 	// Get the dynamic texture info
 	SamplerState_t &samplerState = SamplerState( sampler );
 
@@ -7035,6 +7080,15 @@ void CShaderAPIDx8::CreateTextures(
 			pTexture->m_MinFilter = pTexture->m_MagFilter = D3DTEXF_LINEAR;
 		}
 		pTexture->m_SwitchNeeded = false;
+
+		// dimhotepus: Drawn through a multisampled surface when anti-aliasing is
+		// on (float HDR's _rt_FullFrameFB).  A 2D render target of one copy.
+		Assert( !pTexture->m_pMultisampleSurface );
+		if ( ( creationFlags & TEXTURE_CREATE_MULTISAMPLE ) && isRenderTarget && !isCubeMap &&
+			 depth == 1 && pTexture->m_NumCopies == 1 )
+		{
+			CreateMultisampleSurface( pHandles[ idxFrame ] );
+		}
 		
 		ComputeStatsInfo( pHandles[idxFrame], isCubeMap, (depth > 1) );
 		SetupTextureGroup( pHandles[idxFrame], pTextureGroupName );
@@ -7095,6 +7149,9 @@ void CShaderAPIDx8::DeleteD3DTexture( ShaderAPITextureHandle_t hTexture )
 {
 	int numDeallocated = 0;
 	Texture_t &texture = GetTexture( hTexture );
+
+	// dimhotepus: With its bookkeeping (render target 0, unresolved count).
+	ReleaseMultisampleSurface( hTexture );
 
 	if ( texture.m_Flags & Texture_t::IS_DEPTH_STENCIL )
 	{
@@ -7176,6 +7233,246 @@ void CShaderAPIDx8::DeleteD3DTexture( ShaderAPITextureHandle_t hTexture )
 
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Multisampled stand-ins of render target textures
+// (TEXTURE_CREATE_MULTISAMPLE).  D3D9 can't draw into a multisampled texture.
+// With anti-aliasing on, such a texture gets a multisampled render target of
+// the back buffer's samples: SetRenderTargetEx binds it with the default
+// (multisampled) depth buffer instead of the texture, and the texture is
+// resolved from it (StretchRect) when render target 0 becomes the back buffer,
+// or else when it is sampled, copied or read after drawing.  Float HDR draws
+// the scene into _rt_FullFrameFB, so it gets the anti-aliasing LDR gets from
+// drawing into the multisampled back buffer.
+//
+// The surface is what was drawn, the texture what was resolved or copied
+// into it: as LDR's back buffer and its copy textures.  A texture sampled
+// while its surface is render target 0 has its last copy
+// (UpdateScreenEffectTexture copies it, a resolve then).  Before, float HDR
+// sampled the render target it drew into there.
+//-----------------------------------------------------------------------------
+void CShaderAPIDx8::CreateMultisampleSurface( ShaderAPITextureHandle_t hTexture )
+{
+#if !defined( DX_TO_GL_ABSTRACTION )
+	Texture_t &texture = GetTexture( hTexture );
+	Assert( !texture.m_pMultisampleSurface );
+
+	IDirect3DTexture9 *const pD3DTexture = GetAllocated2DTexture( hTexture );
+	if ( !pD3DTexture || !m_pZBufferSurface )
+		return;
+
+	D3DSURFACE_DESC depthDesc;
+	if ( FAILED( m_pZBufferSurface->GetDesc( &depthDesc ) ) ||
+		 depthDesc.MultiSampleType == D3DMULTISAMPLE_NONE )
+	{
+		// No anti-aliasing: drawn into the texture.
+		return;
+	}
+
+	D3DSURFACE_DESC colorDesc;
+	if ( FAILED( pD3DTexture->GetLevelDesc( 0, &colorDesc ) ) )
+		return;
+
+	// D3D9 draws with a depth buffer of the same multisample type and quality,
+	// at least as big as the render target.
+	HRESULT hr = S_OK;
+	const char *pReason = nullptr;
+	DWORD qualityLevels = 0;
+	if ( colorDesc.Width > depthDesc.Width || colorDesc.Height > depthDesc.Height )
+	{
+		pReason = "it is bigger than the depth buffer";
+	}
+	else if ( FAILED( D3D()->CheckDeviceMultiSampleType( m_DisplayAdapter, m_DeviceType,
+					colorDesc.Format, m_PresentParameters.Windowed, depthDesc.MultiSampleType,
+					&qualityLevels ) ) ||
+			  depthDesc.MultiSampleQuality >= qualityLevels )
+	{
+		pReason = "its format can't have the samples of the back buffer";
+	}
+	else
+	{
+		hr = Dx9Device()->CreateRenderTarget( colorDesc.Width, colorDesc.Height, colorDesc.Format,
+			depthDesc.MultiSampleType, depthDesc.MultiSampleQuality, FALSE,
+			&texture.m_pMultisampleSurface, nullptr );
+		if ( FAILED( hr ) )
+		{
+			// Null-safe: _com_ptr_t::Release throws on a null pointer.
+			s1::win::com::SafeRelease( texture.m_pMultisampleSurface );
+			pReason = "IDirect3DDevice9Ex::CreateRenderTarget failed";
+		}
+	}
+
+	if ( pReason )
+	{
+		// Once per setup: render targets are re-created on every device reset.
+		static D3DFORMAT s_LastFormat = D3DFMT_UNKNOWN;
+		static D3DMULTISAMPLE_TYPE s_LastType = D3DMULTISAMPLE_NONE;
+		static DWORD s_LastQuality = 0;
+		if ( s_LastFormat != colorDesc.Format || s_LastType != depthDesc.MultiSampleType ||
+			 s_LastQuality != depthDesc.MultiSampleQuality )
+		{
+			s_LastFormat = colorDesc.Format;
+			s_LastType = depthDesc.MultiSampleType;
+			s_LastQuality = depthDesc.MultiSampleQuality;
+
+			Warning( "Render target %s (%ux%u, %s) is drawn without anti-aliasing (%d samples, "
+				"quality %lu): %s%s%s.\n",
+				texture.m_DebugName.String(), colorDesc.Width, colorDesc.Height,
+				ImageLoader::GetName( ImageLoader::D3DFormatToImageFormat( colorDesc.Format ) ),
+				static_cast<int>( depthDesc.MultiSampleType ), depthDesc.MultiSampleQuality, pReason,
+				FAILED( hr ) ? " w/e " : "",
+				FAILED( hr ) ? s1::win::com::com_error_category().message( hr ).c_str() : "" );
+		}
+	}
+#else
+	// ToGL: no multisampled render targets of textures.
+	(void)hTexture;
+#endif
+}
+
+void CShaderAPIDx8::ReleaseMultisampleSurface( ShaderAPITextureHandle_t hTexture )
+{
+	Texture_t &texture = GetTexture( hTexture );
+
+	if ( hTexture == m_hMultisampleRenderTarget0 )
+	{
+		// The device may still draw into it: D3D9 keeps a reference.
+		m_hMultisampleRenderTarget0 = INVALID_SHADERAPI_TEXTURE_HANDLE;
+	}
+	else if ( texture.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY )
+	{
+		Assert( m_nUnresolvedMultisampleTextures > 0 );
+		--m_nUnresolvedMultisampleTextures;
+	}
+	texture.m_Flags = static_cast<unsigned short>( texture.m_Flags & ~Texture_t::IS_MULTISAMPLE_DIRTY );
+
+	s1::win::com::SafeRelease( texture.m_pMultisampleSurface );
+}
+
+void CShaderAPIDx8::SetMultisampleRenderTarget0( ShaderAPITextureHandle_t hTexture, bool bBackBuffer )
+{
+	if ( hTexture == m_hMultisampleRenderTarget0 )
+		return;
+
+	if ( m_hMultisampleRenderTarget0 != INVALID_SHADERAPI_TEXTURE_HANDLE )
+	{
+		const ShaderAPITextureHandle_t hPrevious = m_hMultisampleRenderTarget0;
+		Texture_t &previous = GetTexture( hPrevious );
+		Assert( previous.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY );
+
+		if ( !bBackBuffer )
+		{
+			// What it drew waits for a resolve: nothing may read it (water,
+			// skybox and monitor views draw into other targets in between).
+			++m_nUnresolvedMultisampleTextures;
+		}
+		else
+		{
+			// The back buffer is where its picture is used (float HDR's post,
+			// script_intro): resolved now, not inside the first draw that
+			// samples it, which can be in an occlusion query (the exposure
+			// histogram's).  Buffered primitives went first (SetRenderTargetEx).
+			ResolveMultisampleSurface( hPrevious );
+			previous.m_Flags = static_cast<unsigned short>( previous.m_Flags & ~Texture_t::IS_MULTISAMPLE_DIRTY );
+		}
+	}
+
+	m_hMultisampleRenderTarget0 = hTexture;
+	if ( hTexture != INVALID_SHADERAPI_TEXTURE_HANDLE )
+	{
+		Texture_t &texture = GetTexture( hTexture );
+		if ( texture.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY )
+		{
+			// Counted while it was not render target 0.
+			Assert( m_nUnresolvedMultisampleTextures > 0 );
+			--m_nUnresolvedMultisampleTextures;
+		}
+		else
+		{
+			// Drawn into from now on.
+			texture.m_Flags = static_cast<unsigned short>( texture.m_Flags | Texture_t::IS_MULTISAMPLE_DIRTY );
+		}
+	}
+}
+
+void CShaderAPIDx8::ResolveMultisampleSurface( ShaderAPITextureHandle_t hTexture )
+{
+	Texture_t &texture = GetTexture( hTexture );
+	IDirect3DTexture9 *const pD3DTexture = GetAllocated2DTexture( hTexture );
+
+	HRESULT hr = E_POINTER;
+	s1::win::com::com_ptr<IDirect3DSurface9> pTextureSurface;
+	if ( texture.m_pMultisampleSurface && pD3DTexture )
+	{
+		hr = pD3DTexture->GetSurfaceLevel( 0, &pTextureSurface );
+	}
+	if ( SUCCEEDED( hr ) && pTextureSurface )
+	{
+		// Same size and format: a resolve, no filtering.
+		hr = Dx9Device()->StretchRect( texture.m_pMultisampleSurface, nullptr, pTextureSurface, nullptr, D3DTEXF_NONE );
+	}
+
+	if ( FAILED( hr ) )
+	{
+		static std::atomic_bool s_bWarned{ false };
+		if ( !s_bWarned.exchange( true ) )
+		{
+			Warning( "Unable to resolve the multisampled surface of %s w/e %s.\n",
+				texture.m_DebugName.String(), s1::win::com::com_error_category().message( hr ).c_str() );
+		}
+	}
+}
+
+void CShaderAPIDx8::PrepareMultisampleTextureForSampling( ShaderAPITextureHandle_t hTexture )
+{
+	if ( hTexture == m_hMultisampleRenderTarget0 || !TextureIsAllocated( hTexture ) )
+		return;
+
+	Texture_t &texture = GetTexture( hTexture );
+	if ( !( texture.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY ) )
+		return;
+
+	// Not drawn into any more: once.  A failed resolve is not retried per draw.
+	ResolveMultisampleSurface( hTexture );
+	texture.m_Flags = static_cast<unsigned short>( texture.m_Flags & ~Texture_t::IS_MULTISAMPLE_DIRTY );
+	Assert( m_nUnresolvedMultisampleTextures > 0 );
+	--m_nUnresolvedMultisampleTextures;
+}
+
+void CShaderAPIDx8::PrepareMultisampleTextureForRead( ShaderAPITextureHandle_t hTexture )
+{
+	if ( hTexture != m_hMultisampleRenderTarget0 || hTexture == INVALID_SHADERAPI_TEXTURE_HANDLE )
+	{
+		PrepareMultisampleTextureForSampling( hTexture );
+		return;
+	}
+
+	// Still drawn into, so it stays dirty: what is batched first.
+	FlushBufferedPrimitives();
+	ResolveMultisampleSurface( hTexture );
+}
+
+void CShaderAPIDx8::PrepareMultisampleTextureForWrite( ShaderAPITextureHandle_t hTexture, bool bWhole )
+{
+	// Render target 0 keeps drawing into its surface, the texture gets the copy
+	// (a resolve when the copy comes from that surface).
+	if ( hTexture == m_hMultisampleRenderTarget0 || !TextureIsAllocated( hTexture ) )
+		return;
+
+	Texture_t &texture = GetTexture( hTexture );
+	if ( !( texture.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY ) )
+		return;
+
+	// The copy is newer than what was drawn: what it doesn't cover is resolved.
+	if ( !bWhole )
+	{
+		ResolveMultisampleSurface( hTexture );
+	}
+	texture.m_Flags = static_cast<unsigned short>( texture.m_Flags & ~Texture_t::IS_MULTISAMPLE_DIRTY );
+	Assert( m_nUnresolvedMultisampleTextures > 0 );
+	--m_nUnresolvedMultisampleTextures;
+}
+
+
+//-----------------------------------------------------------------------------
 // Unbinds a texture from all texture stages
 //-----------------------------------------------------------------------------
 void CShaderAPIDx8::UnbindTexture( ShaderAPITextureHandle_t hTexture )
@@ -7232,6 +7529,9 @@ void CShaderAPIDx8::DeleteTexture( ShaderAPITextureHandle_t textureHandle )
 
 void CShaderAPIDx8::WriteTextureToFile( ShaderAPITextureHandle_t hTexture, const char *szFileName )
 {
+	// dimhotepus: What was drawn through its multisampled surface.
+	PrepareMultisampleTextureForRead( hTexture );
+
 	// dimhotepus: nullptr when its creation failed or it is not a 2D texture.
 	IDirect3DTexture *const pD3DTexture = GetAllocated2DTexture( hTexture );
 	if ( !pD3DTexture )
@@ -7444,6 +7744,8 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 	s1::win::com::com_ptr<IDirect3DSurface9> pColorSurface;
 	// NOTE!!!!  If this code changes, also change Dx8SetRenderTarget in playback.cpp
 	bool usingTextureTarget = false;
+	// dimhotepus: Texture whose multisampled surface is drawn into instead.
+	ShaderAPITextureHandle_t hMultisampleTarget = INVALID_SHADERAPI_TEXTURE_HANDLE;
 
 	if ( colorTextureHandle == SHADER_RENDERTARGET_BACKBUFFER )
 	{
@@ -7453,8 +7755,20 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 	{
 		UnbindTexture( colorTextureHandle );
 
-		// get the texture
-		pColorSurface = std::move( GetTextureSurface( colorTextureHandle ) );
+		// dimhotepus: Render target 0 only, render targets must have the same
+		// samples.  Not without the default depth buffer it is drawn with.
+		if ( nRenderTargetID == 0 && m_pZBufferSurface && TextureIsAllocated( colorTextureHandle ) &&
+			 GetTexture( colorTextureHandle ).m_pMultisampleSurface )
+		{
+			pColorSurface = GetTexture( colorTextureHandle ).m_pMultisampleSurface;
+			hMultisampleTarget = colorTextureHandle;
+		}
+		else
+		{
+			// get the texture
+			pColorSurface = std::move( GetTextureSurface( colorTextureHandle ) );
+		}
+
 		if ( !pColorSurface )
 		{
 			return;
@@ -7466,7 +7780,15 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 	HRESULT hr;
 
 	s1::win::com::com_ptr<IDirect3DSurface9> pZSurface;
-	if ( depthTextureHandle == SHADER_RENDERTARGET_DEPTHBUFFER )
+	if ( hMultisampleTarget != INVALID_SHADERAPI_TEXTURE_HANDLE &&
+		 depthTextureHandle != SHADER_RENDERTARGET_NONE )
+	{
+		// dimhotepus: The default depth buffer has the samples of the multisampled
+		// surface, the texture's own depth buffer has none: the scene shares the
+		// depth buffer with the back buffer, as in LDR.
+		pZSurface = m_pZBufferSurface;
+	}
+	else if ( depthTextureHandle == SHADER_RENDERTARGET_DEPTHBUFFER )
 	{
 		// using the default depth buffer
 		pZSurface = m_pZBufferSurface;
@@ -7558,14 +7880,23 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 		m_bRenderTarget0Multisampled = SUCCEEDED( pColorSurface->GetDesc( &colorDesc ) ) &&
 			( colorDesc.MultiSampleType != D3DMULTISAMPLE_NONE );
 		UpdateAlphaToCoverage();
+
+		// dimhotepus: What gets drawn into a multisampled surface, and what the
+		// one before drew waits for a resolve, or is resolved now.
+		SetMultisampleRenderTarget0( hMultisampleTarget,
+			colorTextureHandle == SHADER_RENDERTARGET_BACKBUFFER );
 	}
 
 	// The 0th render target defines the viewport, therefore it also defines
 	// the viewport limits.
 	if ( m_UsingTextureRenderTarget && nRenderTargetID == 0 )
 	{
+		// dimhotepus: Not by the default depth buffer of a multisampled surface:
+		// it can be bigger.
 		D3DSURFACE_DESC  desc;
-		hr = !pZSurface ? pColorSurface->GetDesc( &desc ) : pZSurface->GetDesc( &desc );
+		hr = !pZSurface || hMultisampleTarget != INVALID_SHADERAPI_TEXTURE_HANDLE
+			? pColorSurface->GetDesc( &desc )
+			: pZSurface->GetDesc( &desc );
 		Assert( !FAILED(hr) );
 
 		m_ViewportMaxWidth = desc.Width;
@@ -8494,6 +8825,17 @@ void CShaderAPIDx8::CopyRenderTargetToTextureEx( ShaderAPITextureHandle_t textur
 	if ( !pD3DTexture )
 		return;
 
+	// dimhotepus: Into the texture, not into its multisampled surface.  Render
+	// target 0 is that surface when it is the texture's own: a resolve then.
+	if ( m_nUnresolvedMultisampleTextures > 0 )
+	{
+		const Texture_t &texture = GetTexture( textureHandle );
+		PrepareMultisampleTextureForWrite( textureHandle, !pDstRect ||
+			( pDstRect->x <= 0 && pDstRect->y <= 0 &&
+			  pDstRect->x + pDstRect->width >= texture.m_Width &&
+			  pDstRect->y + pDstRect->height >= texture.m_Height ) );
+	}
+
 	s1::win::com::com_ptr<IDirect3DSurface> pRenderTargetSurface;
 	const HRESULT hrTarget = Dx9Device()->GetRenderTarget( nRenderTargetID, &pRenderTargetSurface );
 	s1::win::com::com_ptr<IDirect3DSurface> pDstSurf;
@@ -8525,6 +8867,9 @@ void CShaderAPIDx8::CopyRenderTargetToScratchTexture( ShaderAPITextureHandle_t s
 
 	AssertValidTextureHandle( srcRt );
 	AssertValidTextureHandle( dstTex );
+
+	// dimhotepus: What was drawn through its multisampled surface.
+	PrepareMultisampleTextureForRead( srcRt );
 
 	// dimhotepus: nullptr when its creation failed or it is not a 2D texture:
 	// were dereferenced.
@@ -8776,6 +9121,12 @@ void CShaderAPIDx8::CopyTextureToTexture( ShaderAPITextureHandle_t srcTex, Shade
 		return;
 	}
 
+	// dimhotepus: Textures drawn through a multisampled surface (render targets
+	// have one level): the source resolved, the destination when the copy
+	// doesn't replace its top level.
+	PrepareMultisampleTextureForRead( srcTex );
+	PrepareMultisampleTextureForWrite( dstTex, dstFine == 0 );
+
 	for ( int i = 0; i < mipmapCount; ++i )
 	{
 		const int srcMipmap = srcFine + i;
@@ -8812,6 +9163,9 @@ void CShaderAPIDx8::CopyTextureToRenderTargetEx( int nRenderTargetID, ShaderAPIT
 
 	if ( !TextureIsAllocated( textureHandle ) )
 		return;
+
+	// dimhotepus: What was drawn through its multisampled surface.
+	PrepareMultisampleTextureForRead( textureHandle );
 
 	// Don't flush here!!  If you have to flush here, then there is a driver bug.
 	// FlushHardware( );

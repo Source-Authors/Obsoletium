@@ -1278,7 +1278,15 @@ void InitWellKnownRenderTargets( void )
 	g_TeenyFBTexture1.Init( CreateTeenyFBTexture( 1 ) );
 	g_TeenyFBTexture2.Init( CreateTeenyFBTexture( 2 ) );
 
-	g_FullFrameFBTexture0.Init( CreateFullFrameFBTexture( 0 ) );
+	// dimhotepus: Float HDR draws the scene into _rt_FullFrameFB, not into the
+	// back buffer: with anti-aliasing on, the shader API draws it through a
+	// multisampled copy, as LDR draws into the multisampled back buffer.  Only
+	// the scene: water and monitor views stay single-sampled, as in LDR.
+	// EnableHDR re-creates the targets when the HDR type changes.
+	const int nSceneFlags = g_pMaterialSystemHardwareConfig->GetHDRType() == HDR_TYPE_FLOAT
+		? CREATERENDERTARGETFLAGS_MULTISAMPLE
+		: 0;
+	g_FullFrameFBTexture0.Init( CreateFullFrameFBTexture( 0, nSceneFlags ) );
 	g_FullFrameFBTexture1.Init( CreateFullFrameFBTexture( 1 ) );
 
 	// dimhotepus: Only float HDR needs them, and EnableHDR re-creates the

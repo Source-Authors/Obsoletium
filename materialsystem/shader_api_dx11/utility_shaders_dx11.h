@@ -5,6 +5,8 @@
 //   viewport, D3D11 ClearDepthStencilView clears everything).  Partial color
 //   clears use ID3D11DeviceContext1::ClearView.
 // * StretchRect between surfaces of different size or format.
+// * dimhotepus: Resolve of multisampled float render targets weighted by
+//   brightness (float HDR's scene drawn with anti-aliasing).
 
 #ifndef SE_MATERIALSYSTEM_SHADERAPIDX11_UTILITY_SHADERS_DX11_H_
 #define SE_MATERIALSYSTEM_SHADERAPIDX11_UTILITY_SHADERS_DX11_H_
@@ -40,6 +42,18 @@ class CUtilityShadersDx11 {
             ID3D11RenderTargetView *dst, UINT dstWidth, UINT dstHeight,
             const D3D11_RECT &dstRect, bool bLinear);
 
+  // dimhotepus: Resolves the multisampled |src| (Texture2DMS view) into |dst|
+  // of the same size (width x height), each sample weighted by
+  // 1 / (1 + its brightest channel), see ps_resolve_weighted.  Changes device
+  // context state like ClearRect.
+  void ResolveWeighted(ID3D11DeviceContext *context,
+                       ID3D11ShaderResourceView *src,
+                       ID3D11RenderTargetView *dst, UINT width, UINT height);
+  // False when its shader failed to compile: ResolveSubresource then.
+  [[nodiscard]] bool CanResolveWeighted() const {
+    return m_resolve_weighted_pixel_shader.GetInterfacePtr() != nullptr;
+  }
+
  private:
   struct alignas(16) Constants {
     // xy = position scale, zw = position offset (NDC).
@@ -56,6 +70,7 @@ class CUtilityShadersDx11 {
   win::com::com_ptr<ID3D11VertexShader> m_vertex_shader;
   win::com::com_ptr<ID3D11PixelShader> m_clear_pixel_shader;
   win::com::com_ptr<ID3D11PixelShader> m_blit_pixel_shader;
+  win::com::com_ptr<ID3D11PixelShader> m_resolve_weighted_pixel_shader;
   win::com::com_ptr<ID3D11Buffer> m_constants;
   win::com::com_ptr<ID3D11SamplerState> m_point_sampler;
   win::com::com_ptr<ID3D11SamplerState> m_linear_sampler;

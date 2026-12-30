@@ -42,3 +42,35 @@ float4 ps_blit(VsOutput i) : SV_Target0
 {
   return g_source.SampleLevel(g_sampler, i.uv, 0);
 }
+
+// dimhotepus: Resolve of a multisampled float render target (float HDR's
+// scene), each sample weighted by 1 / (1 + its brightest channel).  Float HDR
+// stores exposed values, which clamp to 1 at the end: an average with a sample
+// of 3 (bright sky) is above 1 at most edge pixels, so the edge stayed jagged.
+// Weighting keeps the dark samples' share, values stay HDR for bloom and
+// exposure.  Alpha (depth to dest alpha) is the plain average.
+Texture2DMS<float4> g_multisampled : register(t1);
+
+float4 ps_resolve_weighted(VsOutput i) : SV_Target0
+{
+  uint width, height, samples;
+  g_multisampled.GetDimensions(width, height, samples);
+
+  const int2 pixel = int2(i.position.xy);
+  float3 color = 0.0;
+  float weights = 0.0;
+  float alpha = 0.0;
+  for (uint s = 0; s < samples; ++s)
+  {
+    const float4 c = g_multisampled.Load(pixel, s);
+    // Finite (FP16 overflows to infinity, and 0 * infinity is NaN) and a
+    // positive weight.
+    const float3 rgb = min(c.rgb, 65504.0);
+    const float w = rcp(1.0 + max(max(rgb.r, rgb.g), max(rgb.b, 0.0)));
+    color += rgb * w;
+    weights += w;
+    alpha += c.a;
+  }
+
+  return float4(color / weights, alpha / float(samples));
+}

@@ -83,7 +83,9 @@ enum CreateTextureFlags_t
 	TEXTURE_CREATE_FALLBACK            = 0x0080,	// 360 only
 	TEXTURE_CREATE_NOD3DMEMORY         = 0x0100,	// 360 only
 	TEXTURE_CREATE_SYSMEM              = 0x0200,	// This texture should be alloc'd in the sysmem pool
-	TEXTURE_CREATE_UNUSED4             = 0x0400,	// Dead
+	// dimhotepus: Render target drawn through a multisampled copy, see
+	// CREATERENDERTARGETFLAGS_MULTISAMPLE.  Was the dead TEXTURE_CREATE_UNUSED4.
+	TEXTURE_CREATE_MULTISAMPLE         = 0x0400,
 	TEXTURE_CREATE_UNUSED5		       = 0x0800,	// Dead
 	TEXTURE_CREATE_UNFILTERABLE_OK     = 0x1000,
 	TEXTURE_CREATE_CANCONVERTFORMAT    = 0x2000,	// 360 only, allow format conversions at load

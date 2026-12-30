@@ -169,6 +169,9 @@ enum InternalTextureFlags
 	TEXTUREFLAGSINTERNAL_TEMPRENDERTARGET	= 0x00000080, // 360: should only allocate texture bits upon first resolve, destroy at level end
 	// dimhotepus: Texture bits come from a file (InitFileTexture).
 	TEXTUREFLAGSINTERNAL_FILE				= 0x00000100,
+	// dimhotepus: Render target drawn through a multisampled copy
+	// (CREATERENDERTARGETFLAGS_MULTISAMPLE, TEXTURE_CREATE_MULTISAMPLE).
+	TEXTUREFLAGSINTERNAL_MULTISAMPLE		= 0x00000200,
 };
 
 static int  GetThreadId();
@@ -1662,6 +1665,17 @@ void CTexture::InitRenderTarget(
 		m_nInternalFlags |= TEXTUREFLAGSINTERNAL_TEMPRENDERTARGET;
 	}
 
+	// dimhotepus: Cleared too: ChangeRenderTarget re-inits a texture in place
+	// (EnableHDR re-creates _rt_FullFrameFB with or without it).
+	if ( renderTargetFlags & CREATERENDERTARGETFLAGS_MULTISAMPLE )
+	{
+		m_nInternalFlags |= TEXTUREFLAGSINTERNAL_MULTISAMPLE;
+	}
+	else
+	{
+		m_nInternalFlags &= ~TEXTUREFLAGSINTERNAL_MULTISAMPLE;
+	}
+
 	m_nOriginalRenderTargetType = type;
 	m_RenderTargetSizeMode = sizeMode;
 	m_nOriginalRTWidth = w;
@@ -1851,6 +1865,11 @@ bool CTexture::AllocateShaderAPITextures()
 	if ( m_nFlags & TEXTUREFLAGS_RENDERTARGET )
 	{
 		nCreateFlags |= TEXTURE_CREATE_RENDERTARGET;
+
+		if ( m_nInternalFlags & TEXTUREFLAGSINTERNAL_MULTISAMPLE )
+		{
+			nCreateFlags |= TEXTURE_CREATE_MULTISAMPLE;
+		}
 
 		// This here is simply so we can use a different call to
 		// create the depth texture below	
