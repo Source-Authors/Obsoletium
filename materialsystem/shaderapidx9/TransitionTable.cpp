@@ -93,9 +93,22 @@ bool CTransitionTable::SnapshotDictLessFunc::Less( const CTransitionTable::Snaps
 	return src1.m_nChecksum < src2.m_nChecksum;
 }
 
-bool CTransitionTable::UniqueSnapshotLessFunc::Less( const CTransitionTable::TransitionList_t &src1, const CTransitionTable::TransitionList_t &src2, void * )
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Hash and equality of the operations of transition lists
+//-----------------------------------------------------------------------------
+unsigned int CTransitionTable::TransitionOpsHash::operator()( const UniqueTransition_t &list ) const
 {
-	return src1.m_NumOperations > src2.m_NumOperations;
+	static_assert( sizeof( TransitionOp_t ) == 1, "Operations are hashed and compared as bytes." );
+
+	return CRC32_ProcessSingleBuffer( m_pOps->Base() + list.m_nFirstOperation, static_cast<intp>( list.m_nNumOperations ) );
+}
+
+bool CTransitionTable::TransitionOpsEqual::operator()( const UniqueTransition_t &list1, const UniqueTransition_t &list2 ) const
+{
+	const TransitionOp_t *pOps = m_pOps->Base();
+	return list1.m_nNumOperations == list2.m_nNumOperations &&
+		!memcmp( pOps + list1.m_nFirstOperation, pOps + list2.m_nFirstOperation, list1.m_nNumOperations * sizeof( TransitionOp_t ) );
 }
 
 	
@@ -106,8 +119,8 @@ CTransitionTable::CTransitionTable() : m_DefaultStateSnapshot(-1),
 	m_CurrentShadowId(-1), m_CurrentSnapshotId(-1), m_ShadowStateList( (intp)0, 256 ),
 	m_ShadowStateDict( (intp)0, 256 ), 
 	m_TransitionTable( (intp)0, 256 ),
-	m_UniqueTransitions( (intp)0, 4096 ),
 	m_TransitionOps( (intp)0, 8192 ),
+	m_UniqueTransitions( 4096, TransitionOpsHash( m_TransitionOps ), TransitionOpsEqual( m_TransitionOps ) ),
 	m_SnapshotList( (intp)0, 256 ),
 	m_SnapshotDict( (intp)0, 256 )
 {
@@ -1233,7 +1246,12 @@ void CTransitionTable::CreateTransitionTableEntry( ShadowStateId_t to, ShadowSta
 	if (identicalListFirstElem == INVALID_TRANSITION_OP)
 	{
 		transition.m_FirstOperation = firstElem;
-		m_UniqueTransitions.Insert( transition );
+		// dimhotepus: Not past the 24 bits of the index (overflow below): a
+		// transition sharing it would get the cut index.
+		if ( firstElem + numOps < INVALID_TRANSITION_OP )
+		{
+			m_UniqueTransitions.Insert( UniqueTransition_t{ firstElem, numOps } );
+		}
 		Assert( (int)firstElem + (int)numOps < 16777215 );
 
 		if( (int)firstElem + (int)numOps >= 16777215 )
@@ -1336,43 +1354,16 @@ unsigned int CTransitionTable::FindIdenticalTransitionList( unsigned int firstEl
 			return nFirstTest;	
 	}
 
-	// Look for a common list
-	const TransitionOp_t &op = m_TransitionOps[firstElem];
+	// dimhotepus: Look up a common list by its operations.  This scanned every
+	// unique list for one containing them, and TakeSnapshot creates the
+	// transitions to and from every shadow state for each new one: a map
+	// change that switches HDR (many new states on top of the last map's)
+	// stalled for seconds here.  Only whole lists are shared now, not a run
+	// inside a longer list: a few more operations stored, one byte each.
+	const UtlHashHandle_t hList = m_UniqueTransitions.Find( UniqueTransition_t{ firstElem, numOps } );
+	if ( hList != m_UniqueTransitions.InvalidHandle() )
+		return m_UniqueTransitions.Key( hList ).m_nFirstOperation;
 
-	intp nCount = m_UniqueTransitions.Count();
-	for ( intp i = 0; i < nCount; ++i )
-	{
-		const TransitionList_t &list = m_UniqueTransitions[i];
-
-		// We can early out here because we've sorted the unique transitions
-		// descending by count 
-		if ( list.m_NumOperations < numOps )
-			return INVALID_TRANSITION_OP;
-
-		// If we don't find a match in the first 
-		int nPotentialMatch;
-		int nLastTest = list.m_FirstOperation + list.m_NumOperations - numOps;
-		for ( nPotentialMatch = list.m_FirstOperation; nPotentialMatch <= nLastTest; ++nPotentialMatch )
-		{
-			// Find the first match
-			const TransitionOp_t &testOp = m_TransitionOps[nPotentialMatch];
-			if ( testOp.m_nBits == op.m_nBits )
-				break;
-		}
-
-		// No matches found, continue
-		if ( nPotentialMatch > nLastTest )
-			continue;
-
-		// Ok, found a match of the first op, lets see if they all match
-		if ( numOps == 1 )
-			return nPotentialMatch;
-
-		const TransitionOp_t *pCurrOp = &m_TransitionOps[firstElem + 1];
-		const TransitionOp_t *pTestOp = &m_TransitionOps[nPotentialMatch + 1];
-		if ( !memcmp( pCurrOp, pTestOp, (numOps - 1) * sizeof(TransitionOp_t) ) )
-			return nPotentialMatch;	
-	}
 	return INVALID_TRANSITION_OP;
 }
 

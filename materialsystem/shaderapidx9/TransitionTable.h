@@ -16,6 +16,7 @@
 #include "utlvector.h"
 #include "shadershadowdx8.h"
 #include "UtlSortVector.h"
+#include "utlhashtable.h"
 #include "checksum_crc.h"
 #include "shaderapi/ishaderapi.h"
 
@@ -280,10 +281,34 @@ private:
 		bool Less( const SnapshotDictEntry_t &src1, const SnapshotDictEntry_t &src2, void *pCtx );
 	};
 
-	class UniqueSnapshotLessFunc
+	// dimhotepus: A unique transition list, found by its operations: hash
+	// and equality read them in m_TransitionOps, through the vector (it
+	// reallocates as it grows).  Full width index: a lookup for a list past
+	// the 24 bits of TransitionList_t still compares the right operations.
+	struct UniqueTransition_t
+	{
+		unsigned int m_nFirstOperation;
+		unsigned int m_nNumOperations;
+	};
+
+	class TransitionOpsHash
 	{
 	public:
-		bool Less( const TransitionList_t &src1, const TransitionList_t &src2, void *pCtx );
+		explicit TransitionOpsHash( const CUtlVector< TransitionOp_t > &ops ) : m_pOps( &ops ) {}
+		[[nodiscard]] unsigned int operator()( const UniqueTransition_t &list ) const;
+
+	private:
+		const CUtlVector< TransitionOp_t > *m_pOps;
+	};
+
+	class TransitionOpsEqual
+	{
+	public:
+		explicit TransitionOpsEqual( const CUtlVector< TransitionOp_t > &ops ) : m_pOps( &ops ) {}
+		[[nodiscard]] bool operator()( const UniqueTransition_t &list1, const UniqueTransition_t &list2 ) const;
+
+	private:
+		const CUtlVector< TransitionOp_t > *m_pOps;
 	};
 
 	CurrentTextureStageState_t &TextureStage( int stage ) { return m_CurrentState.m_TextureStage[stage]; }
@@ -365,11 +390,12 @@ private:
 	// The snapshot transition table
 	CUtlVector< CUtlVector< TransitionList_t > >	m_TransitionTable;
 
-	// List of unique transitions
-	CUtlSortVector< TransitionList_t, UniqueSnapshotLessFunc >	m_UniqueTransitions;
-
 	// Stores all state transition operations
 	CUtlVector< TransitionOp_t > m_TransitionOps;
+
+	// List of unique transitions.  dimhotepus: Looked up by their operations,
+	// see FindIdenticalTransitionList.
+	CUtlHashtable< UniqueTransition_t, empty_t, TransitionOpsHash, TransitionOpsEqual >	m_UniqueTransitions;
 
 	// Stores all state for a particular snapshot
 	CUtlVector< SnapshotShaderState_t >	m_SnapshotList;
