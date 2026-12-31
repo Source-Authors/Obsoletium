@@ -99,6 +99,13 @@ public:
 	//virtual void					DoAnimationEvents( void ) { NULL; }; //TODO: find out if there's something we should be doing with this
 	//virtual IPVSNotify*				GetPVSNotifyInterface() { return NULL; };
 	//virtual bool					ShouldReceiveProjectedTextures( int flags ) { return false; };//{ return m_pGhostedRenderable->ShouldReceiveProjectedTextures( flags ); };
+	// dimhotepus: The ghost shares the ghosted entity's model instance
+	// (GetModelInstance): an NPC or player shadow projected over the ghost would
+	// land on the ghosted entity, at its own place.  The flashlight as before.
+	bool							ShouldReceiveProjectedTextures( int flags ) override
+	{
+		return ( flags & SHADOW_FLAGS_FLASHLIGHT ) && C_BaseAnimating::ShouldReceiveProjectedTextures( SHADOW_FLAGS_FLASHLIGHT );
+	}
 	//virtual bool					IsShadowDirty( ) { return m_bDirtyShadow; };
 	//virtual void					MarkShadowDirty( bool bDirty ) { m_bDirtyShadow = bDirty; };
 	//virtual IClientRenderable *		GetShadowParent() { return NULL; };

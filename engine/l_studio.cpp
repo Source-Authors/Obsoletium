@@ -60,6 +60,8 @@
 // #define VISUALIZE_TIME_AVERAGE 1
 
 extern ConVar r_flashlight_version2;
+// dimhotepus: NPC and player shadows on static props (staticpropmgr.cpp).
+extern ConVar r_shadows_on_static_props;
 
 //-----------------------------------------------------------------------------
 // Forward declarations
@@ -2099,7 +2101,13 @@ void CModelRender::DrawModelExecute( const DrawModelState_t &state, const ModelR
 		return;
 
 	// Shadow state...
-	g_pShadowMgr->SetModelShadowState( pInfo.instance );
+	// dimhotepus: r_shadows_on_static_props 0 leaves a static prop drawn here (its
+	// debug modes) its flashlights only.  Other models take all theirs: the client
+	// gives them NPC and player shadows per r_shadows_on_dynamic_props.
+	const bool bStaticProp = pInfo.pRenderable && StaticPropMgr()->IsStaticProp( pInfo.pRenderable->GetIClientUnknown() );
+	const bool bAllShadows = !bStaticProp || r_shadows_on_static_props.GetBool();
+	g_pShadowMgr->SetModelShadowState( pInfo.instance, pInfo.origin, bStaticProp, bAllShadows ?
+		IShadowMgrInternal::ModelShadows_t::kAll : IShadowMgrInternal::ModelShadows_t::kFlashlight );
 
 	if ( g_bTextMode )
 		return;
@@ -2584,7 +2592,9 @@ int	CModelRender::DrawModelExStaticProp( ModelRenderInfo_t &pInfo )
 	}
 
 	// Shadow state...
-	g_pShadowMgr->SetModelShadowState( pInfo.instance );
+	// dimhotepus: The NPC and player shadows per r_shadows_on_static_props.
+	g_pShadowMgr->SetModelShadowState( pInfo.instance, pInfo.origin, true, r_shadows_on_static_props.GetBool() ?
+		IShadowMgrInternal::ModelShadows_t::kAll : IShadowMgrInternal::ModelShadows_t::kFlashlight );
 
 	// OPTIMIZE: Try to precompute part of this mess once a frame at the very least.
 	bool bUsesBumpmapping = ( g_pMaterialSystemHardwareConfig->GetDXSupportLevel() >= 80 ) && ( pInfo.pModel->flags & MODELFLAG_STUDIOHDR_USES_BUMPMAPPING );
@@ -2760,6 +2770,8 @@ struct rdecalmodel_t
 	intp			objectIndex;
 	// dimhotepus: short -> intp
 	intp			lightIndex;
+	// dimhotepus: The prop has shadows (flashlights among them, maybe).
+	bool			bHasShadows;
 };
 /*
 // ----------------------------------------
@@ -2807,6 +2819,9 @@ inline intp FindModel( const rmodel_t* pList, intp listCount, const model_t *pMo
 // UNDONE: Build a similar pipeline for non-static prop models
 // UNDONE: Split this into several functions in a sub-object
 ConVar r_staticprop_lod("r_staticprop_lod", "-1");
+// dimhotepus: The flashlight on the decals of static props in the fast pipeline.
+static ConVar r_flashlight_static_prop_decals( "r_flashlight_static_prop_decals", "1", FCVAR_NONE,
+	"Light the decals on static props with the flashlight (pipeline_static_props 1), as on the world and other models: 1 = on, 0 = off (unlit in the beam, as stock)." );
 int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int count, bool bShadowDepth )
 {
 #ifndef SWDS
@@ -2921,6 +2936,7 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 			bool bVertexLit = model.bVertexLit;
 			bool bNeedsEnvCubemap = bForceCubemap || model.bNeedsCubemap;
 			bool bHasDecals = ( m_ModelInstances[obj.instance].m_DecalHandle != STUDIORENDER_DECAL_INVALID ) ? true : false;
+			const bool bHasShadows = g_pShadowMgr->ModelHasShadows( obj.instance );
 			LightingState_t *pDecalLightState = NULL;
 			if ( bHasDecals )
 			{
@@ -2928,10 +2944,11 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 				decalModel.lightIndex = lightStates.AddToTail();
 				pDecalLightState = &lightStates[decalModel.lightIndex];
 				decalModel.objectIndex = i;
+				decalModel.bHasShadows = bHasShadows;
 				decalObjects.AddToTail( decalModel );
 			}
 			// for now we skip models that have shadows - will update later to include them in a post-pass
-			if ( g_pShadowMgr->ModelHasShadows( obj.instance ) )
+			if ( bHasShadows )
 			{
 				shadowObjects.AddToTail(i);
 			}
@@ -3143,7 +3160,10 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 			rmodel_t &model = modelList[obj.modelIndex];
 			// dimhotepus: The flashlights here, the render to texture shadows after
 			// the decals below.  Nothing to draw for a prop with none.
-			if ( g_pShadowMgr->SetModelShadowState( obj.instance, IShadowMgrInternal::ModelShadows_t::kFlashlight ) )
+			Vector vecOrigin;
+			MatrixPosition( *obj.pMatrix, vecOrigin );
+			if ( g_pShadowMgr->SetModelShadowState( obj.instance, vecOrigin, true,
+				IShadowMgrInternal::ModelShadows_t::kFlashlight ) )
 			{
 				info.m_pStudioHdr = model.pStudioHdr;
 				info.m_pHardwareData = model.pStudioHWData;
@@ -3157,10 +3177,33 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 		g_pStudioRender->ClearAllShadows();
 	}
 
+	// dimhotepus: The flashlights on the decals: DrawStaticPropDecals draws them over
+	// the decals when given the prop's flashlights, as the world draws its decals and
+	// then its flashlight decals over the flashlit surfaces.  This pipeline never drew
+	// them, so a decal stayed unlit in the beam (pipeline_static_props 0 and other
+	// models did).  As the flashlight loop above: not with r_flashlight_version2.
+	const bool bFlashlightDecals = !IsX360() && ( r_flashlight_version2.GetInt() == 0 ) &&
+		r_flashlight_static_prop_decals.GetBool();
+	bool bDecalShadowState = false;
 	for ( intp i = 0; i < decalObjects.Count(); i++ )
 	{
 		// draw just the decals!
 		robject_t &obj = objectList[decalObjects[i].objectIndex];
+		if ( bFlashlightDecals && decalObjects[i].bHasShadows )
+		{
+			// Sets this prop's flashlights (none: cleared).
+			Vector vecOrigin;
+			MatrixPosition( *obj.pMatrix, vecOrigin );
+			g_pShadowMgr->SetModelShadowState( obj.instance, vecOrigin, true,
+				IShadowMgrInternal::ModelShadows_t::kFlashlight );
+			bDecalShadowState = true;
+		}
+		else if ( bDecalShadowState )
+		{
+			// Not the previous prop's.
+			g_pStudioRender->ClearAllShadows();
+			bDecalShadowState = false;
+		}
 		rmodel_t &model = modelList[obj.modelIndex];
 		LightingState_t *pState = &lightStates[decalObjects[i].lightIndex];
 		g_pStudioRender->SetAmbientLightColors( pState->r_boxcolor );
@@ -3175,11 +3218,15 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 		info.m_pColorMeshes = obj.pColorMeshes;
 		g_pStudioRender->DrawStaticPropDecals( info, *obj.pMatrix );
 	}
+	if ( bDecalShadowState )
+	{
+		g_pStudioRender->ClearAllShadows();
+	}
 
 	// dimhotepus: NPC and player shadows on the props (r_shadows_on_static_props)
 	// after their decals: the world draws its shadows after its decals, so a
 	// decal in a shadow is shadowed too.  Not tied to r_flashlight_version2.
-	if ( !IsX360() && shadowObjects.Count() )
+	if ( !IsX360() && shadowObjects.Count() && r_shadows_on_static_props.GetBool() )
 	{
 		drawFlags = STUDIORENDER_DRAW_ENTIRE_MODEL;
 		info.m_Decals = STUDIORENDER_DECAL_INVALID;
@@ -3187,7 +3234,10 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 		{
 			robject_t &obj = objectList[shadowObjects[i]];
 			rmodel_t &model = modelList[obj.modelIndex];
-			if ( g_pShadowMgr->SetModelShadowState( obj.instance, IShadowMgrInternal::ModelShadows_t::kProjected ) )
+			Vector vecOrigin;
+			MatrixPosition( *obj.pMatrix, vecOrigin );
+			if ( g_pShadowMgr->SetModelShadowState( obj.instance, vecOrigin, true,
+				IShadowMgrInternal::ModelShadows_t::kProjected ) )
 			{
 				info.m_pStudioHdr = model.pStudioHdr;
 				info.m_pHardwareData = model.pStudioHWData;

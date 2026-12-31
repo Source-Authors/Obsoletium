@@ -82,6 +82,8 @@ static ConVar  cl_interp_npcs( "cl_interp_npcs", "0.0", FCVAR_USERINFO, "Interpo
 static ConVar  cl_interp_all( "cl_interp_all", "0", 0, "Disable interpolation list optimizations.", 0, 0, 0, 0, cc_cl_interp_all_changed );
 ConVar  r_drawmodeldecals( "r_drawmodeldecals", "1", FCVAR_ALLOWED_IN_COMPETITIVE );
 extern ConVar	cl_showerror;
+// dimhotepus: NPC and player shadows on studio models (clientshadowmgr.cpp).
+extern ConVar	r_shadows_on_dynamic_props;
 int C_BaseEntity::m_nPredictionRandomSeed = -1;
 C_BasePlayer *C_BaseEntity::m_pPredictionPlayer = NULL;
 bool C_BaseEntity::s_bAbsQueriesValid = true;
@@ -1553,8 +1555,11 @@ bool C_BaseEntity::ShouldReceiveProjectedTextures( int flags )
 	if ( IsEffectActive( EF_NORECEIVESHADOW ) )
 		 return false;
 
+	// dimhotepus: Studio models (dynamic props, NPCs, players, ragdolls, weapons)
+	// take NPC and player shadows (CClientShadowMgr::ShouldShadowGoOnStudioModel)
+	// when r_shadows_on_dynamic_props is on.
 	if (modelinfo->GetModelType( model ) == mod_studio)
-		return false;
+		return r_shadows_on_dynamic_props.GetBool();
 
 	return true;
 }

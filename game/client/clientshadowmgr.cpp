@@ -90,6 +90,19 @@ static ConVar r_flashlightdrawfrustum( "r_flashlightdrawfrustum", "0" );
 static ConVar r_flashlightmodels( "r_flashlightmodels", "1" );
 static ConVar r_shadowrendertotexture( "r_shadowrendertotexture", "0" );
 static ConVar r_flashlight_version2( "r_flashlight_version2", "0", FCVAR_CHEAT | FCVAR_DEVELOPMENTONLY );
+// dimhotepus: NPC and player shadows on studio models other than static props
+// (those have the engine's r_shadows_on_static_props).
+ConVar r_shadows_on_dynamic_props( "r_shadows_on_dynamic_props", "1", FCVAR_NONE,
+	"Draw NPC and player shadows on physics and dynamic props, NPCs, players, ragdolls and weapons: 1 = on, 0 = off (as stock Source)." );
+// dimhotepus: Clip NPC and player shadows on models with the shadow's extra clip
+// planes, as the engine clips them on the world (CShadowMgr::ProjectAndClipVertices).
+static ConVar r_shadows_on_props_clip( "r_shadows_on_props_clip", "1", FCVAR_NONE,
+	"Clip NPC and player shadows on props and other models at the caster's bounds, as on the world (no shadow on the lit side of a model touching the caster): 1 = on, 0 = off." );
+
+// dimhotepus: Extra clip planes a shadow keeps for its ShadowModel proxy: the 3 of
+// ComputeExtraClipPlanes and an entity's rendering clip plane, as the engine's
+// MAX_CLIP_PLANE_COUNT; a row each of $shadowclipplanes (a 4x4 matrix).
+constexpr int kMaxShadowClipPlanes = 4;
 
 ConVar r_flashlightdepthtexture( "r_flashlightdepthtexture", "1", FCVAR_ALLOWED_IN_COMPETITIVE );
 // dimhotepus: Increase default flashlight depth resolution 1024 -> 2048.
@@ -750,6 +763,10 @@ public:
 	// Returns shadow information
 	const ShadowInfo_t& GetShadowInfo( ClientShadowHandle_t h );
 
+	// dimhotepus: The shadow's extra clip planes as rows ( normal, dist ) of the
+	// ShadowModel proxy's $shadowclipplanes, the rest keeping all.
+	void GetShadowClipPlanes( ClientShadowHandle_t h, VMatrix &planes ) const;
+
 	// Renders the shadow texture to screen...
 	void RenderShadowTexture( int w, int h );
 
@@ -810,6 +827,10 @@ private:
 		CTextureReference		m_ShadowDepthTexture;
 		int						m_nRenderFrame;
 		EHANDLE					m_hTargetEntity;
+		// dimhotepus: The extra clip planes ( normal, dist ) given to the engine,
+		// for the ShadowModel proxy.
+		Vector4D				m_ExtraClipPlanes[kMaxShadowClipPlanes];
+		int						m_nExtraClipPlanes;
 	};
 
 private:
@@ -931,6 +952,10 @@ private:
 
 	bool	IsFlashlightTarget( ClientShadowHandle_t shadowHandle, IClientRenderable *pRenderable );
 
+	// dimhotepus: Whether a render to texture shadow goes on a studio model.
+	bool	ShouldShadowGoOnStudioModel( ClientShadowHandle_t handle, IClientRenderable *pRenderable,
+		IClientRenderable *pSourceRenderable ) const;
+
 	// Builds a list of active shadows requiring shadow depth renders
 	int		BuildActiveShadowDepthList( const CViewSetup &viewSetup, int nMaxDepthShadows, ClientShadowHandle_t *pActiveDepthShadows );
 
@@ -948,6 +973,8 @@ private:
 	CTextureAllocator m_ShadowAllocator;
 
 	bool m_RenderToTextureActive;
+	// dimhotepus: r_shadows_on_dynamic_props as the shadows were projected.
+	bool m_bShadowsOnDynamicProps;
 	bool m_bRenderTargetNeedsClear;
 	bool m_bUpdatingDirtyShadows;
 	bool m_bThreaded;
@@ -1160,6 +1187,7 @@ int CVisibleShadowList::FindShadows( const CViewSetup *pView, int nLeafCount, Le
 //-----------------------------------------------------------------------------
 CClientShadowMgr::CClientShadowMgr() :
 	m_RenderToTextureActive( false ),
+	m_bShadowsOnDynamicProps( r_shadows_on_dynamic_props.GetBool() ),
 	m_DirtyShadows( 0, 0, ShadowHandleCompareFunc ),
 	m_bDepthTextureActive( false )
 	
@@ -1732,6 +1760,27 @@ const ShadowInfo_t& CClientShadowMgr::GetShadowInfo( ClientShadowHandle_t h )
 	return shadowmgr->GetInfo( m_Shadows[h].m_ShadowHandle );
 }
 
+//-----------------------------------------------------------------------------
+// dimhotepus: The extra clip planes for the model proxy (r_shadows_on_props_clip)
+//-----------------------------------------------------------------------------
+void CClientShadowMgr::GetShadowClipPlanes( ClientShadowHandle_t h, VMatrix &planes ) const
+{
+	static_assert( kMaxShadowClipPlanes <= 4, "A plane per row of a 4x4 matrix." );
+
+	const ClientShadow_t &shadow = m_Shadows[h];
+	const int nPlanes = r_shadows_on_props_clip.GetBool() ? shadow.m_nExtraClipPlanes : 0;
+	// dist - dot( normal, pos ) = 1: keeps all.
+	const Vector4D vecKeepAll( 0.0f, 0.0f, 0.0f, 1.0f );
+	for ( int i = 0; i < 4; ++i )
+	{
+		const Vector4D &plane = i < nPlanes ? shadow.m_ExtraClipPlanes[i] : vecKeepAll;
+		for ( int j = 0; j < 4; ++j )
+		{
+			planes.m[i][j] = plane[j];
+		}
+	}
+}
+
 
 //-----------------------------------------------------------------------------
 // Renders the shadow texture to screen...
@@ -1800,6 +1849,8 @@ ClientShadowHandle_t CClientShadowMgr::CreateProjectedTexture( ClientEntityHandl
 	// dimhotepus: Initialize world to shadow matrix, as nans cause issues later.
 	MatrixSetIdentity( shadow.m_WorldToShadow );
 	shadow.m_nRenderFrame = -1;
+	// dimhotepus: As the engine's new shadow, none.
+	shadow.m_nExtraClipPlanes = 0;
 	shadow.m_LastOrigin.Init( FLT_MAX, FLT_MAX, FLT_MAX );
 	shadow.m_LastAngles.Init( FLT_MAX, FLT_MAX, FLT_MAX );
 	Assert( ( ( shadow.m_Flags & SHADOW_FLAGS_FLASHLIGHT ) == 0 ) != 
@@ -2141,12 +2192,24 @@ static void BuildOrthoWorldToShadowMatrix( VMatrix& worldToShadow,
 //-----------------------------------------------------------------------------
 void CClientShadowMgr::ClearExtraClipPlanes( ClientShadowHandle_t h )
 {
-	shadowmgr->ClearExtraClipPlanes( m_Shadows[h].m_ShadowHandle );
+	ClientShadow_t &shadow = m_Shadows[h];
+	// dimhotepus: The copy for the ShadowModel proxy too.
+	shadow.m_nExtraClipPlanes = 0;
+	shadowmgr->ClearExtraClipPlanes( shadow.m_ShadowHandle );
 }
 
 void CClientShadowMgr::AddExtraClipPlane( ClientShadowHandle_t h, const Vector& normal, float dist )
 {
-	shadowmgr->AddExtraClipPlane( m_Shadows[h].m_ShadowHandle, normal, dist );
+	ClientShadow_t &shadow = m_Shadows[h];
+	// dimhotepus: Keep a copy for the ShadowModel proxy: models clip the shadow
+	// with them too, as the engine clips the world.  Not past the engine's
+	// MAX_CLIP_PLANE_COUNT either: it only asserts.
+	if ( shadow.m_nExtraClipPlanes < kMaxShadowClipPlanes )
+	{
+		shadow.m_ExtraClipPlanes[shadow.m_nExtraClipPlanes].Init( normal.x, normal.y, normal.z, dist );
+		++shadow.m_nExtraClipPlanes;
+		shadowmgr->AddExtraClipPlane( shadow.m_ShadowHandle, normal, dist );
+	}
 }
 
 
@@ -2190,7 +2253,10 @@ void CClientShadowMgr::ComputeExtraClipPlanes( IClientRenderable* pRenderable,
 			if ( pEntity && !pEntity->ShouldReceiveProjectedTextures( SHADOW_FLAGS_SHADOW ) )
 				return false;
 
-			return true;
+			// dimhotepus: Brushes only.  A physics prop receives NPC shadows too
+			// (r_shadows_on_dynamic_props), but a corner inside one must not clip
+			// the shadow off it.
+			return !pEntity || modelinfo->GetModelType( pEntity->GetModel() ) != mod_studio;
 		}
 	};
 
@@ -2948,6 +3014,15 @@ void CClientShadowMgr::PreRender()
 		return;
 	}
 
+	// dimhotepus: r_shadows_on_dynamic_props changed: project the shadows again,
+	// so the studio models they lie on follow this frame, both ways.
+	const bool bShadowsOnDynamicProps = r_shadows_on_dynamic_props.GetBool();
+	if ( bShadowsOnDynamicProps != m_bShadowsOnDynamicProps )
+	{
+		m_bShadowsOnDynamicProps = bShadowsOnDynamicProps;
+		UpdateAllShadows();
+	}
+
 	m_bUpdatingDirtyShadows = true;
 
 	unsigned short i = m_DirtyShadows.FirstInorder();
@@ -3447,6 +3522,19 @@ bool CClientShadowMgr::CullReceiver( ClientShadowHandle_t handle, IClientRendera
 
 
 //-----------------------------------------------------------------------------
+// dimhotepus: Whether a render to texture shadow may go on a prop (static or
+// not), which is costly: only an NPC's or a player's.  By class, not by
+// FL_NPC | FL_CLIENT: m_fFlags is networked for players alone, so on the client
+// no NPC has FL_NPC and no NPC shadow ever reached a prop.
+//-----------------------------------------------------------------------------
+static bool IsPropShadowCaster( IClientRenderable *pSourceRenderable )
+{
+	C_BaseEntity *const pEnt = pSourceRenderable ? pSourceRenderable->GetIClientUnknown()->GetBaseEntity() : nullptr;
+	return pEnt && ( pEnt->IsNPC() || pEnt->IsPlayer() );
+}
+
+
+//-----------------------------------------------------------------------------
 // deals with shadows being added to shadow receivers
 //-----------------------------------------------------------------------------
 void CClientShadowMgr::AddShadowToReceiver( ClientShadowHandle_t handle,
@@ -3459,6 +3547,12 @@ void CClientShadowMgr::AddShadowToReceiver( ClientShadowHandle_t handle,
 
 	// NOTE: if pSourceRenderable == NULL, the source is probably a flashlight since there is no entity.
 	if (pSourceRenderable == pRenderable)
+		return;
+
+	// dimhotepus: Shadows on studio models: before CullReceiver, the costly part.
+	// The leaf system has asked the receiver (ShouldReceiveProjectedTextures).
+	if ( type == SHADOW_RECEIVER_STUDIO_MODEL && !( shadow.m_Flags & SHADOW_FLAGS_FLASHLIGHT ) &&
+		!ShouldShadowGoOnStudioModel( handle, pRenderable, pSourceRenderable ) )
 		return;
 
 	// Don't bother if this renderable doesn't receive shadows or light from flashlights
@@ -3501,8 +3595,8 @@ void CClientShadowMgr::AddShadowToReceiver( ClientShadowHandle_t handle,
 		{
 			// Also don't add them unless an NPC or player casts them..
 			// They are wickedly expensive!!!
-			C_BaseEntity *pEnt = pSourceRenderable->GetIClientUnknown()->GetBaseEntity();
-			if ( pEnt && ( pEnt->GetFlags() & (FL_NPC | FL_CLIENT)) )
+			// dimhotepus: By class (IsPropShadowCaster): FL_NPC is server only.
+			if ( IsPropShadowCaster( pSourceRenderable ) )
 			{
 				staticpropmgr->AddShadowToStaticProp( shadow.m_ShadowHandle, pRenderable );
 			}
@@ -3532,9 +3626,44 @@ void CClientShadowMgr::AddShadowToReceiver( ClientShadowHandle_t handle,
 				shadowmgr->AddFlashlightRenderable( shadow.m_ShadowHandle, pRenderable );
 			}
 		}
+		else
+		{
+			// dimhotepus: An NPC or player shadow (ShouldShadowGoOnStudioModel).
+			pRenderable->CreateModelInstance();
+			shadowmgr->AddShadowToModel( shadow.m_ShadowHandle, pRenderable->GetModelInstance() );
+		}
 		break;
 //	default:
 	}
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Whether a render to texture shadow goes on a studio model (dynamic
+// and physics props, NPCs, players, ragdolls, weapons): as on static props only
+// an NPC's or a player's, never on anything the caster carries (its move
+// hierarchy is drawn into its shadow).
+//-----------------------------------------------------------------------------
+bool CClientShadowMgr::ShouldShadowGoOnStudioModel( ClientShadowHandle_t handle,
+	IClientRenderable *pRenderable, IClientRenderable *pSourceRenderable ) const
+{
+	if ( !r_shadows_on_dynamic_props.GetBool() || !pSourceRenderable ||
+		GetActualShadowCastType( handle ) != SHADOWS_RENDER_TO_TEXTURE ||
+		g_pMaterialSystemHardwareConfig->GetDXSupportLevel() < 90 )	// The asm ShadowModel_DX8.
+	{
+		return false;
+	}
+
+	if ( !IsPropShadowCaster( pSourceRenderable ) )
+		return false;
+
+	for ( IClientRenderable *pParent = pRenderable->GetShadowParent(); pParent; pParent = pParent->GetShadowParent() )
+	{
+		if ( pParent == pSourceRenderable )
+			return false;
+	}
+
+	return true;
 }
 
 
@@ -3545,7 +3674,11 @@ void CClientShadowMgr::RemoveAllShadowsFromReceiver(
 					IClientRenderable* pRenderable, ShadowReceiver_t type )
 {
 	// Don't bother if this renderable doesn't receive shadows
-	if ( !pRenderable->ShouldReceiveProjectedTextures( SHADOW_FLAGS_PROJECTED_TEXTURE_TYPE_MASK ) )
+	// dimhotepus: Except studio models: one hidden (EF_NODRAW) or faded out after
+	// it got NPC shadows says no here and kept them, then got them again on top
+	// when shown (darker, and counted twice against the cap).
+	if ( type != SHADOW_RECEIVER_STUDIO_MODEL &&
+		!pRenderable->ShouldReceiveProjectedTextures( SHADOW_FLAGS_PROJECTED_TEXTURE_TYPE_MASK ) )
 		return;
 
 	// Do different things depending on the receiver type
@@ -4310,6 +4443,8 @@ private:
 	// dimhotepus: Optional, older ShadowModel shaders have neither.
 	IMaterialVar* m_FalloffBiasVar;
 	IMaterialVar* m_ShadowColorVar;
+	// dimhotepus: Optional too: the shadow's extra clip planes.
+	IMaterialVar* m_ShadowClipPlanesVar;
 };
 
 CShadowModelProxy::CShadowModelProxy()
@@ -4323,6 +4458,7 @@ CShadowModelProxy::CShadowModelProxy()
 	m_FalloffAmountVar = NULL;
 	m_FalloffBiasVar = NULL;
 	m_ShadowColorVar = NULL;
+	m_ShadowClipPlanesVar = NULL;
 }
 
 CShadowModelProxy::~CShadowModelProxy()
@@ -4363,6 +4499,10 @@ bool CShadowModelProxy::Init( IMaterial *pMaterial, KeyValues *pKeyValues )
 	m_ShadowColorVar = pMaterial->FindVar( "$shadowcolor", &foundVar, false );
 	if (!foundVar)
 		m_ShadowColorVar = NULL;
+	// dimhotepus: The extra clip planes, as the world shadows are clipped.
+	m_ShadowClipPlanesVar = pMaterial->FindVar( "$shadowclipplanes", &foundVar, false );
+	if (!foundVar)
+		m_ShadowClipPlanesVar = NULL;
 	return true;
 }
 
@@ -4392,6 +4532,13 @@ void CShadowModelProxy::OnBind( void *pProxyData )
 		unsigned char r, g, b;
 		s_ClientShadowMgr.GetShadowColor( &r, &g, &b );
 		m_ShadowColorVar->SetVecValue( r / 255.0f, g / 255.0f, b / 255.0f );
+	}
+
+	if ( m_ShadowClipPlanesVar )
+	{
+		VMatrix planes;
+		s_ClientShadowMgr.GetShadowClipPlanes( clientShadowHandle, planes );
+		m_ShadowClipPlanesVar->SetMatrixValue( planes );
 	}
 
 	if ( ToolsEnabled() )

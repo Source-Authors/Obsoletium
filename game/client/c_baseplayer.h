@@ -205,9 +205,11 @@ public:
 	// Should this object cast shadows?
 	ShadowType_t		ShadowCastType() override { return SHADOWS_NONE; }
 
-	bool				ShouldReceiveProjectedTextures( [[maybe_unused]] int flags ) override
+	bool				ShouldReceiveProjectedTextures( int flags ) override
 	{
-		return false;
+		// dimhotepus: NPC and player shadows as other studio models get them
+		// (r_shadows_on_dynamic_props); still no flashlight.
+		return ( flags & SHADOW_FLAGS_SHADOW ) && BaseClass::ShouldReceiveProjectedTextures( SHADOW_FLAGS_SHADOW );
 	}
 
 

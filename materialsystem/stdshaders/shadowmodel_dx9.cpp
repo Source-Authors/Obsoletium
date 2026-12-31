@@ -26,6 +26,18 @@
 
 DEFINE_FALLBACK_SHADER( ShadowModel, ShadowModel_DX9 )
 
+#if !defined( _X360 )
+// dimhotepus: Clip planes as $shadowclipplanes rows ( normal, dist ) that keep every
+// position: dist - dot( normal, pos ) = 1.
+static VMatrix KeepAllClipPlanes()
+{
+	return VMatrix( 0.0f, 0.0f, 0.0f, 1.0f,
+		0.0f, 0.0f, 0.0f, 1.0f,
+		0.0f, 0.0f, 0.0f, 1.0f,
+		0.0f, 0.0f, 0.0f, 1.0f );
+}
+#endif
+
 
 #if !defined( _X360 ) //not used for anything at time of 360 ship, and we want to avoid storing/loading assembly shaders
 
@@ -42,6 +54,15 @@ SHADER_PARAM( FALLOFFAMOUNT, SHADER_PARAM_TYPE_FLOAT, "240", "Amount to brighten
 // dimhotepus: Set by the client's ShadowModel proxy, as the world shadows get them.
 SHADER_PARAM( FALLOFFBIAS, SHADER_PARAM_TYPE_FLOAT, "0", "Amount to brighten the whole shadow, 0..255 (its caster fading out)" )
 SHADER_PARAM( SHADOWCOLOR, SHADER_PARAM_TYPE_COLOR, "[0.25098 0.25098 0.25098]", "Shadow color (gamma)" )
+// dimhotepus: Set by the client's ShadowModel proxy: the shadow's extra clip planes
+// (CClientShadowMgr::ComputeExtraClipPlanes), as the world shadows are clipped.
+SHADER_PARAM( SHADOWCLIPPLANES, SHADER_PARAM_TYPE_MATRIX, "", "A row per plane ( normal, dist ): keeps dot( normal, pos ) < dist; 0 0 0 1 keeps all" )
+// dimhotepus: Set by studiorender for an alpha tested receiver: its texture cuts the
+// shadow where it cuts the model.
+SHADER_PARAM( ALPHATESTTEXTURE, SHADER_PARAM_TYPE_TEXTURE, "", "The receiver's $basetexture (undefined: no alpha test)" )
+SHADER_PARAM( ALPHATESTFRAME, SHADER_PARAM_TYPE_INTEGER, "0", "The receiver's $frame" )
+SHADER_PARAM( ALPHATESTREFERENCE, SHADER_PARAM_TYPE_FLOAT, "0", "The receiver's $alphatestreference (0: 0.7, as its alpha test)" )
+SHADER_PARAM( ALPHATESTTRANSFORM, SHADER_PARAM_TYPE_MATRIX, "center .5 .5 scale 1 1 rotate 0 translate 0 0", "The receiver's $basetexturetransform" )
 END_SHADER_PARAMS
 
 SHADER_INIT_PARAMS()
@@ -66,6 +87,12 @@ SHADER_INIT_PARAMS()
 		// dimhotepus: The client's default shadow colour, 64 64 64.
 		constexpr float flDefaultShadowColor = 64.0f / 255.0f;
 		params[SHADOWCOLOR]->SetVecValue( flDefaultShadowColor, flDefaultShadowColor, flDefaultShadowColor );
+	}
+
+	if (!params[SHADOWCLIPPLANES]->IsDefined())
+	{
+		// dimhotepus: No planes (an older client): every row keeps all.
+		params[SHADOWCLIPPLANES]->SetMatrixValue( KeepAllClipPlanes() );
 	}
 }
 
@@ -112,6 +139,8 @@ SHADER_DRAW
 	{
 		// Base texture on stage 0
 		pShaderShadow->EnableTexture( SHADER_SAMPLER0, true );
+		// dimhotepus: The alpha tested receiver's texture (white for the others).
+		pShaderShadow->EnableTexture( SHADER_SAMPLER1, true );
 
 		// Multiplicative blending state...
 		EnableAlphaBlending( SHADER_BLEND_DST_COLOR, SHADER_BLEND_ZERO );
@@ -160,6 +189,33 @@ SHADER_DRAW
 			params[FALLOFFAMOUNT]->GetFloatValue() * ( 1.0f / 255.0f ),
 			params[FALLOFFBIAS]->GetFloatValue() * ( 1.0f / 255.0f ) );
 		pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_5, vecFalloff.Base(), 1 );
+
+		// dimhotepus: The shadow's extra clip planes, a row each.  Old shaders
+		// (no such constants) ignore them.
+		IMaterialVar *const pClipPlanesVar = params[SHADOWCLIPPLANES];
+		const VMatrix matClipPlanes = pClipPlanesVar->GetType() == MATERIAL_VAR_TYPE_MATRIX
+			? pClipPlanesVar->GetMatrixValue() : KeepAllClipPlanes();
+		pShaderAPI->SetVertexShaderConstant( VERTEX_SHADER_SHADER_SPECIFIC_CONST_6, matClipPlanes.Base(), 4 );
+
+		// dimhotepus: An alpha tested receiver cuts the shadow with its texture,
+		// as its own alpha test does (reference 0: the default 0.7; above 1: 1, as
+		// the alpha test state clamps it).  The others read white with a reference
+		// below 0: nothing cut.
+		const bool bAlphaTest = params[ALPHATESTTEXTURE]->IsTexture();
+		if ( bAlphaTest )
+		{
+			BindTexture( SHADER_SAMPLER1, ALPHATESTTEXTURE, ALPHATESTFRAME );
+		}
+		else
+		{
+			pShaderAPI->BindStandardTexture( SHADER_SAMPLER1, TEXTURE_WHITE );
+		}
+		SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_10, ALPHATESTTRANSFORM );
+		const float flAlphaTestReference = params[ALPHATESTREFERENCE]->GetFloatValue();
+		const float flAlphaTestRef = flAlphaTestReference > 0.0f
+			? ( flAlphaTestReference < 1.0f ? flAlphaTestReference : 1.0f ) : 0.7f;
+		const float vecAlphaTest[4] = { bAlphaTest ? flAlphaTestRef : -1.0f, 0.0f, 0.0f, 0.0f };
+		pShaderAPI->SetPixelShaderConstant( 5, vecAlphaTest, 1 );
 
 		// dimhotepus: The shadow colour comes from $shadowcolor: studiorender sets
 		// $color of a forced material to the model's colour modulation (white

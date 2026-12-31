@@ -16,9 +16,14 @@
 #include "tier0/vprof.h"
 #include "tier3/tier3.h"
 #include "datacache/imdlcache.h"
+#include "tier1/convar.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"
+
+// dimhotepus: NPC and player shadows on alpha tested models, cut by their texture.
+static ConVar r_shadows_on_alphatested_props( "r_shadows_on_alphatested_props", "1", FCVAR_NONE,
+	"Draw NPC and player shadows on alpha tested models (crates, fences, foliage), cut where their texture cuts them: 1 = on, 0 = off (no shadow on them)." );
 
 //-----------------------------------------------------------------------------
 // Figures out what kind of lighting we're gonna want
@@ -65,6 +70,137 @@ FORCEINLINE StudioModelLighting_t CStudioRender::R_StudioComputeLighting( IMater
 		lighting = LIGHTING_SOFTWARE;
 
 	return lighting;
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Whether a receiver's alpha test cuts by its base texture's alpha, as
+// VertexLitGeneric and UnlitGeneric compute the alpha: not when the base alpha
+// means something else there (self illumination, the tint blend, the envmap mask
+// without a bump map), then the alpha is the modulation only and nothing is cut.
+//-----------------------------------------------------------------------------
+static bool AlphaTestReadsBaseAlpha( IMaterial *pMaterial )
+{
+	if ( pMaterial->GetMaterialVarFlag( MATERIAL_VAR_SELFILLUM ) )
+	{
+		return false;
+	}
+
+	static unsigned int blendTintCache = 0;
+	IMaterialVar *const pBlendTintVar = pMaterial->FindVarFast( "$blendtintbybasealpha", &blendTintCache );
+	if ( pBlendTintVar && pBlendTintVar->GetIntValue() != 0 )
+	{
+		return false;
+	}
+
+	if ( pMaterial->GetMaterialVarFlag( MATERIAL_VAR_BASEALPHAENVMAPMASK ) )
+	{
+		// The bump shader reads the base alpha anyway.
+		static unsigned int bumpCache = 0;
+		IMaterialVar *const pBumpVar = pMaterial->FindVarFast( "$bumpmap", &bumpCache );
+		return pBumpVar && pBumpVar->IsTexture();
+	}
+
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: The alpha test of the shadow material (ShadowModel) for a receiver's
+// mesh, in the render to texture shadow passes: an alpha tested receiver cuts the
+// shadow with its texture's alpha, as it cuts itself ($alphatestreference, $frame,
+// $basetexturetransform); the others cut nothing.  False: no shadow on the mesh
+// (alpha tested with r_shadows_on_alphatested_props 0, or a ShadowModel without
+// $alphatesttexture: an older shader DLL).  Runs where studiorender draws (the
+// render thread with mat_queue_mode), as the DepthWrite override's texture setup.
+//-----------------------------------------------------------------------------
+bool CStudioRender::SetupShadowAlphaTest( IMaterial *pShadowMaterial, IMaterial *pReceiverMaterial )
+{
+	static unsigned int alphaTestTextureCache = 0;
+	IMaterialVar *const pAlphaTestTextureVar = pShadowMaterial->FindVarFast( "$alphatesttexture", &alphaTestTextureCache );
+	static unsigned int baseTextureCache = 0;
+	IMaterialVar *const pBaseTextureVar = pReceiverMaterial->FindVarFast( "$basetexture", &baseTextureCache );
+
+	// As the DepthWrite override: alpha tested without a base texture cuts nothing,
+	// nor one whose alpha the base texture doesn't give (AlphaTestReadsBaseAlpha).
+	const bool bAlphaTested = pReceiverMaterial->IsAlphaTested() && pBaseTextureVar && pBaseTextureVar->IsTexture() &&
+		AlphaTestReadsBaseAlpha( pReceiverMaterial );
+	if ( !bAlphaTested )
+	{
+		// The previous receiver's texture goes (and its reference with it).
+		ClearShadowAlphaTest( pShadowMaterial );
+		return true;
+	}
+
+	if ( !pAlphaTestTextureVar || !r_shadows_on_alphatested_props.GetBool() )
+	{
+		return false;
+	}
+
+	// The sets only when changed: a texture set adds and drops references, a
+	// matrix set allocates.
+	ITexture *const pTexture = pBaseTextureVar->GetTextureValue();
+	if ( !pAlphaTestTextureVar->IsTexture() || pAlphaTestTextureVar->GetTextureValue() != pTexture )
+	{
+		pAlphaTestTextureVar->SetTextureValue( pTexture );
+	}
+
+	static unsigned int frameCache = 0;
+	IMaterialVar *const pFrameVar = pReceiverMaterial->FindVarFast( "$frame", &frameCache );
+	static unsigned int alphaTestFrameCache = 0;
+	IMaterialVar *const pAlphaTestFrameVar = pShadowMaterial->FindVarFast( "$alphatestframe", &alphaTestFrameCache );
+	if ( pAlphaTestFrameVar )
+	{
+		pAlphaTestFrameVar->SetIntValue( pFrameVar ? pFrameVar->GetIntValue() : 0 );
+	}
+
+	static unsigned int alphaRefCache = 0;
+	IMaterialVar *const pAlphaRefVar = pReceiverMaterial->FindVarFast( "$alphatestreference", &alphaRefCache );
+	static unsigned int shadowAlphaRefCache = 0;
+	IMaterialVar *const pShadowAlphaRefVar = pShadowMaterial->FindVarFast( "$alphatestreference", &shadowAlphaRefCache );
+	if ( pShadowAlphaRefVar )
+	{
+		// 0 (none): the shader takes 0.7, as the receiver's own alpha test.
+		pShadowAlphaRefVar->SetFloatValue( pAlphaRefVar ? pAlphaRefVar->GetFloatValue() : 0.0f );
+	}
+
+	static unsigned int transformCache = 0;
+	IMaterialVar *const pTransformVar = pReceiverMaterial->FindVarFast( "$basetexturetransform", &transformCache );
+	static unsigned int alphaTestTransformCache = 0;
+	IMaterialVar *const pAlphaTestTransformVar = pShadowMaterial->FindVarFast( "$alphatesttransform", &alphaTestTransformCache );
+	if ( pAlphaTestTransformVar )
+	{
+		VMatrix matTransform;
+		if ( pTransformVar && pTransformVar->GetType() == MATERIAL_VAR_TYPE_MATRIX )
+		{
+			matTransform = pTransformVar->GetMatrixValue();
+		}
+		else
+		{
+			MatrixSetIdentity( matTransform );
+		}
+
+		if ( pAlphaTestTransformVar->GetType() != MATERIAL_VAR_TYPE_MATRIX ||
+			pAlphaTestTransformVar->GetMatrixValue() != matTransform )
+		{
+			pAlphaTestTransformVar->SetMatrixValue( matTransform );
+		}
+	}
+
+	return true;
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: No alpha test on the shadow material: drops the last alpha tested
+// receiver's texture (and the reference the material held on it).
+//-----------------------------------------------------------------------------
+void CStudioRender::ClearShadowAlphaTest( IMaterial *pShadowMaterial )
+{
+	static unsigned int alphaTestTextureCache = 0;
+	IMaterialVar *const pAlphaTestTextureVar = pShadowMaterial->FindVarFast( "$alphatesttexture", &alphaTestTextureCache );
+	if ( pAlphaTestTextureVar && pAlphaTestTextureVar->IsTexture() )
+	{
+		pAlphaTestTextureVar->SetUndefined();
+	}
 }
 
 
@@ -207,15 +343,22 @@ IMaterial* CStudioRender::R_StudioSetupSkinAndLighting( IMatRenderContext *pRend
 					}
 				}
 			}
-			// dimhotepus: A render to texture shadow (static props) skips the meshes the
-			// world shadows skip (shadowmgr: SURFDRAW_TRANS | SURFDRAW_ALPHATEST), else it
-			// darkens the see-through parts of fences and foliage too.  The model's alpha
-			// modulation (a fading prop) fades the shadow instead: IsTranslucent counts it
-			// in, so below 1 go by the material flags.
+			// dimhotepus: A render to texture shadow skips translucent meshes, as the
+			// world shadows do (shadowmgr: SURFDRAW_TRANS).  The model's alpha modulation
+			// (a fading prop) fades the shadow instead: IsTranslucent counts it in, so
+			// below 1 go by the material flags.  Alpha tested meshes take it cut by their
+			// texture (SetupShadowAlphaTest), else none: their see-through parts would
+			// darken too (the world skips SURFDRAW_ALPHATEST).
 			else if ( m_bInProjectedShadowPasses )
 			{
 				IMaterial *const pOriginalMaterial = ppMaterials ? ppMaterials[index] : NULL;
-				if ( !pOriginalMaterial || pOriginalMaterial->IsAlphaTested() )
+				if ( !pOriginalMaterial )
+				{
+					return NULL;
+				}
+
+				// The back face pass: two-sided ($nocull) meshes only.
+				if ( m_bInProjectedShadowBackFaces && !pOriginalMaterial->IsTwoSided() )
 				{
 					return NULL;
 				}
@@ -225,6 +368,11 @@ IMaterial* CStudioRender::R_StudioSetupSkinAndLighting( IMatRenderContext *pRend
 						pOriginalMaterial->GetMaterialVarFlag( MATERIAL_VAR_ADDITIVE ) )
 					: pOriginalMaterial->IsTranslucent();
 				if ( bTranslucent )
+				{
+					return NULL;
+				}
+
+				if ( !SetupShadowAlphaTest( pMaterial, pOriginalMaterial ) )
 				{
 					return NULL;
 				}

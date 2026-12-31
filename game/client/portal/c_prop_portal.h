@@ -69,6 +69,12 @@ public:
 	virtual void			OnPreDataChanged( DataUpdateType_t updateType );
 	virtual void			OnDataChanged( DataUpdateType_t updateType );
 	virtual int				DrawModel( int flags );
+	// dimhotepus: A portal is a hole into another place: no NPC or player shadows
+	// on it (r_shadows_on_dynamic_props); the flashlight as before.
+	bool					ShouldReceiveProjectedTextures( int flags ) override
+	{
+		return ( flags & SHADOW_FLAGS_FLASHLIGHT ) && BaseClass::ShouldReceiveProjectedTextures( SHADOW_FLAGS_FLASHLIGHT );
+	}
 	void					UpdateOriginPlane( void );
 	void					UpdateGhostRenderables( void );
 

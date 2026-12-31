@@ -333,8 +333,10 @@ void CStudioRender::GenerateMorphAccumulator( mstudiomodel_t *pSubModel )
 {
 	// Deal with all flexes
 	// FIXME: HW Morphing doesn't work with translucent models yet
+	// dimhotepus: Nor in the render to texture shadow passes: ShadowModel is
+	// vs_2_0, they take the flex stream (R_StudioDrawStaticMesh).
 	if ( !m_pRC->m_Config.m_bEnableHWMorph || !m_pRC->m_Config.bFlex || m_bDrawTranslucentSubModels || 
-		 !g_pMaterialSystemHardwareConfig->HasFastVertexTextures() )
+		 m_bInProjectedShadowPasses || !g_pMaterialSystemHardwareConfig->HasFastVertexTextures() )
 		return;
 
 	int nActiveMeshCount = 0;
@@ -444,6 +446,25 @@ int CStudioRender::R_StudioRenderFinal( IMatRenderContext *pRenderContext,
 }
 
 static ConVar r_flashlightscissor( "r_flashlightscissor", "1", 0 );
+// dimhotepus: NPC and player shadows on the back faces of two-sided models.
+static ConVar r_shadows_on_twosided_props( "r_shadows_on_twosided_props", "1", FCVAR_NONE,
+	"Draw NPC and player shadows on the back faces of two-sided ($nocull) models too (fences, handrails, foliage), lit as their front faces: 1 = on, 0 = off (front faces only)." );
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Whether a LOD of a model has a two-sided ($nocull) material.
+//-----------------------------------------------------------------------------
+static bool HasTwoSidedMaterials( const studioloddata_t &lod )
+{
+	for ( int i = 0; i < lod.numMaterials; ++i )
+	{
+		IMaterial *const pMaterial = lod.ppMaterials[i];
+		if ( pMaterial && pMaterial->IsTwoSided() )
+		{
+			return true;
+		}
+	}
+	return false;
+}
 
 void CStudioRender::EnableScissor( FlashlightState_t *state )
 {
@@ -516,6 +537,12 @@ void CStudioRender::DrawShadows( const DrawModelInfo_t& info, int flags, int bon
 		m_bInProjectedShadowPasses = true;
 		RunCodeAtScopeExit( m_bInProjectedShadowPasses = false );
 
+		// dimhotepus: A two-sided ($nocull) receiver shows its back faces lit as
+		// the front ones (the normal is not flipped), but ShadowModel culls them:
+		// those meshes are drawn once more with the cull flipped.
+		const bool bBackFaces = r_shadows_on_twosided_props.GetBool() &&
+			HasTwoSidedMaterials( info.m_pHardwareData->m_pLODs[info.m_Lod] );
+
 		for (auto &state : m_ShadowState)
 		{
 			if( state.m_pMaterial )
@@ -534,6 +561,24 @@ void CStudioRender::DrawShadows( const DrawModelInfo_t& info, int flags, int bon
 				R_StudioRenderModel( pRenderContext, info.m_Skin, info.m_Body, 0, state.m_pProxyData,
 					info.m_pHardwareData->m_pLODs[info.m_Lod].ppMaterials,
 					info.m_pHardwareData->m_pLODs[info.m_Lod].pMaterialFlags, flags, boneMask, info.m_Lod, NULL );
+
+				if ( bBackFaces )
+				{
+					// The shadow passes run with the default cull (counter-clockwise
+					// culled); only the viewmodel, which takes no shadows, is drawn
+					// clockwise.
+					m_bInProjectedShadowBackFaces = true;
+					pRenderContext->CullMode( MATERIAL_CULLMODE_CW );
+					RunCodeAtScopeExit( pRenderContext->CullMode( MATERIAL_CULLMODE_CCW ); m_bInProjectedShadowBackFaces = false );
+
+					R_StudioRenderModel( pRenderContext, info.m_Skin, info.m_Body, 0, state.m_pProxyData,
+						info.m_pHardwareData->m_pLODs[info.m_Lod].ppMaterials,
+						info.m_pHardwareData->m_pLODs[info.m_Lod].pMaterialFlags, flags, boneMask, info.m_Lod, NULL );
+				}
+
+				// dimhotepus: The shadows share the material: no alpha tested
+				// receiver's texture (or a reference on it) left on it.
+				ClearShadowAlphaTest( state.m_pMaterial );
 			}
 		}
 	}
@@ -2143,7 +2188,10 @@ int CStudioRender::R_StudioDrawStaticMesh( IMatRenderContext *pRenderContext, ms
 	}
 
 	// Build separate flex stream containing deltas, which will get copied into another vertex stream
-	bool bUseHWFlex = m_pRC->m_Config.m_bEnableHWMorph && pGroup->m_pMorph && !m_bDrawTranslucentSubModels;
+	// dimhotepus: Not the morph texture in the render to texture shadow passes:
+	// ShadowModel (vs_2_0) reads the flex stream, computed once per model.
+	const bool bUseHWFlex = m_pRC->m_Config.m_bEnableHWMorph && pGroup->m_pMorph && !m_bDrawTranslucentSubModels &&
+		!m_bInProjectedShadowPasses;
 	bool bUseSOFlex = g_pMaterialSystemHardwareConfig->SupportsStreamOffset() && !bUseHWFlex;
 	if ( (pGroup->m_Flags & MESHGROUP_IS_DELTA_FLEXED) && m_pRC->m_Config.bFlex )
 	{

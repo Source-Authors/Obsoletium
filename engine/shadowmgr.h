@@ -103,9 +103,12 @@ public:
 	// dimhotepus: Which of a model's shadows SetModelShadowState gives studiorender.
 	// The static prop pipeline draws its flashlight passes before the prop decals
 	// and its render to texture shadows after them, as the world does.
-	// Returns whether it gave any.
+	// Render to texture shadows: at most r_shadows_on_static_props_max or
+	// r_shadows_on_dynamic_props_max (bStaticProp), the darkest at the model's
+	// origin first.  Returns whether it gave any.
 	enum class ModelShadows_t { kAll, kFlashlight, kProjected };
-	virtual bool SetModelShadowState( ModelInstanceHandle_t instance, ModelShadows_t shadows = ModelShadows_t::kAll ) = 0;
+	virtual bool SetModelShadowState( ModelInstanceHandle_t instance, const Vector &vecModelOrigin, bool bStaticProp,
+		ModelShadows_t shadows = ModelShadows_t::kAll ) = 0;
 
 	virtual void SetNumWorldMaterialBuckets( int numMaterialSortBins ) = 0;
 

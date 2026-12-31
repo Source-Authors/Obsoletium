@@ -15,8 +15,12 @@ const float3 g_EyePos							: register( c2 );
 const float4 g_FogParams						: register( c3 );
 // One texel of the shadow texture: { 1/w, 1/h, 1/w, -1/h }.
 const float4 g_TextureJitter					: register( c4 );
+// dimhotepus: x: the alpha test reference of an alpha tested receiver, below 0 for
+// the others (they read white).
+const float4 g_AlphaTestParams					: register( c5 );
 
 sampler ShadowSampler	: register( s0 );
+sampler AlphaTestSampler	: register( s1 );
 
 struct PS_INPUT
 {
@@ -25,6 +29,8 @@ struct PS_INPUT
 	float3 T2				: TEXCOORD2;
 	float  T3				: TEXCOORD3;
 	float4 worldPos_projPosZ: TEXCOORD4;
+	float4 vClipDist		: TEXCOORD5;
+	float2 vAlphaTestCoord	: TEXCOORD6;
 };
 
 float4 main( PS_INPUT i ) : COLOR
@@ -33,6 +39,14 @@ float4 main( PS_INPUT i ) : COLOR
 	clip ( i.T1 );
 	clip ( i.T2 );
 	clip ( i.T3 ); // Backface cull
+	// dimhotepus: The shadow's extra clip planes, as the world shadows: no shadow
+	// on the lit side of a model touching the caster.  One scalar: ps_2_x texkill
+	// tests the first three components of a register only.
+	clip ( min( min( i.vClipDist.x, i.vClipDist.y ), min( i.vClipDist.z, i.vClipDist.w ) ) );
+	// dimhotepus: Not on what an alpha tested receiver cuts away (its holes).  Its
+	// alpha test takes the texture's alpha times the model's alpha modulation (a
+	// fading prop's holes grow), as g_ShadowColor.a holds it.
+	clip ( tex2D( AlphaTestSampler, i.vAlphaTestCoord ).a * g_ShadowColor.a - g_AlphaTestParams.x );
 
 	float4 samples[5];
 	samples[0] = tex2D( ShadowSampler, i.T0.xy );

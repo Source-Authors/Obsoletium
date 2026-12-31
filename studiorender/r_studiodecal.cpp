@@ -1955,11 +1955,40 @@ void CStudioRender::DrawStaticPropDecals( const DrawModelInfo_t &drawInfo, const
 	const DecalModelList_t& list = m_DecalList[(intp)handle];
 	// Gotta do this for all LODs
 	// Draw each set of decals using a particular material
-	unsigned short mat = list.m_pLod[drawInfo.m_Lod].m_FirstMaterial;
-	for ( ; mat != m_DecalMaterial.InvalidIndex(); mat = m_DecalMaterial.Next(mat))
+	const unsigned short firstMat = list.m_pLod[drawInfo.m_Lod].m_FirstMaterial;
+	for ( unsigned short mat = firstMat; mat != m_DecalMaterial.InvalidIndex(); mat = m_DecalMaterial.Next(mat))
 	{
 		DecalMaterial_t& decalMaterial = m_DecalMaterial[mat];
 		DrawDecalMaterial( pRenderContext, decalMaterial, drawInfo.m_pStudioHdr, NULL );
+	}
+
+	// dimhotepus: The prop's flashlights on its decals, over them, as
+	// DrawFlashlightDecals for the other models and the world's flashlight decals:
+	// the fast static prop pipeline sets them (the shadow state) for a prop with
+	// flashlights, and nothing else here reads that state.  Was: unlit in the beam.
+	if ( m_ShadowState.Count() )
+	{
+		pRenderContext->SetFlashlightMode( true );
+		for ( const ShadowState_t &state : m_ShadowState )
+		{
+			// A flashlight has no material; the render to texture shadows draw later.
+			if ( state.m_pMaterial )
+				continue;
+
+			Assert( state.m_pFlashlightState && state.m_pWorldToTexture );
+			pRenderContext->SetFlashlightStateEx( *state.m_pFlashlightState, *state.m_pWorldToTexture, state.m_pFlashlightDepthTexture );
+
+			EnableScissor( state.m_pFlashlightState );
+
+			for ( unsigned short mat = firstMat; mat != m_DecalMaterial.InvalidIndex(); mat = m_DecalMaterial.Next(mat))
+			{
+				DecalMaterial_t& decalMaterial = m_DecalMaterial[mat];
+				DrawDecalMaterial( pRenderContext, decalMaterial, drawInfo.m_pStudioHdr, NULL );
+			}
+
+			DisableScissor();
+		}
+		pRenderContext->SetFlashlightMode( false );
 	}
 
 	m_pRC = NULL;

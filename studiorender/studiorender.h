@@ -578,6 +578,10 @@ private:
 	void DrawShadows( const DrawModelInfo_t& info, int flags, int boneMask, ShadowPasses_t passes = ShadowPasses_t::kAll );
 	// dimhotepus: Sets the vars AddProxyShadow kept back on the shadow's material.
 	void RestoreShadowVars( const ShadowState_t &state );
+	// dimhotepus: The shadow material's alpha test for a receiver's mesh (false: no
+	// shadow on it), and none.
+	bool SetupShadowAlphaTest( IMaterial *pShadowMaterial, IMaterial *pReceiverMaterial );
+	void ClearShadowAlphaTest( IMaterial *pShadowMaterial );
 
 	// Draw flashlight lighting on decals.
 	void DrawFlashlightDecals( const DrawModelInfo_t& info, int lod );
@@ -629,9 +633,13 @@ private:
 	bool m_bInFlashlightPasses{ false };
 
 	// dimhotepus: True while DrawShadows draws the model again for each render to texture
-	// shadow (static props): R_StudioSetupSkinAndLighting skips the meshes the world shadows
-	// skip too (translucent, alpha tested).
+	// shadow: R_StudioSetupSkinAndLighting skips the translucent meshes, as the world shadows,
+	// and cuts the shadow on alpha tested ones with their texture (SetupShadowAlphaTest).
 	bool m_bInProjectedShadowPasses{ false };
+
+	// dimhotepus: True while DrawShadows draws the back faces of two-sided receivers in those
+	// passes (the cull flipped): R_StudioSetupSkinAndLighting skips the one-sided meshes.
+	bool m_bInProjectedShadowBackFaces{ false };
 
 	matrix3x4_t m_StaticPropRootToWorld;
 	matrix3x4_t	*m_pBoneToWorld;	// bone transformation matrix( comes from queue )

@@ -109,9 +109,14 @@ struct ShadowClipState_t
 //-----------------------------------------------------------------------------
 ConVar r_shadows("r_shadows", "1");
 ConVar r_shadows_gamecontrol("r_shadows_gamecontrol", "-1", FCVAR_CHEAT );	// Shadow override controlled by game entities (shadow_controller)
-// dimhotepus: NPC and player shadows on static props (staticpropmgr.cpp).
-extern ConVar r_shadows_on_static_props;
 static ConVar r_shadowwireframe("r_shadowwireframe", "0", FCVAR_CHEAT );
+// dimhotepus: Most NPC and player shadows drawn on one model, the darkest at its
+// origin first: a crowd costs a few passes per model, not one per neighbour.
+static ConVar r_shadows_on_static_props_max( "r_shadows_on_static_props_max", "2", FCVAR_NONE,
+	"Most NPC and player shadows drawn on one static prop, the darkest first. 0 = no limit.", true, 0, false, 0 );
+static ConVar r_shadows_on_dynamic_props_max( "r_shadows_on_dynamic_props_max", "2", FCVAR_NONE,
+	"Most NPC and player shadows drawn on one dynamic or physics prop, NPC, player, ragdoll or weapon, the darkest first. 0 = no limit.",
+	true, 0, false, 0 );
 static ConVar r_shadowids("r_shadowids", "0", FCVAR_CHEAT );
 static ConVar r_flashlightdrawsweptbbox( "r_flashlightdrawsweptbbox", "0" );
 static ConVar r_flashlightdrawfrustumbbox( "r_flashlightdrawfrustumbbox", "0" );
@@ -164,7 +169,8 @@ public:
 	virtual void AddShadowsOnSurfaceToRenderList( ShadowDecalHandle_t decalHandle );
 	virtual void ClearShadowRenderList();
 	virtual void ComputeRenderInfo( ShadowDecalRenderInfo_t* pInfo, ShadowHandle_t handle ) const;
-	virtual bool SetModelShadowState( ModelInstanceHandle_t instance, ModelShadows_t shadows = ModelShadows_t::kAll );
+	virtual bool SetModelShadowState( ModelInstanceHandle_t instance, const Vector &vecModelOrigin, bool bStaticProp,
+		ModelShadows_t shadows = ModelShadows_t::kAll );
 	virtual unsigned short InvalidShadowIndex( );
 
 	// Methods of ISpatialLeafEnumerator
@@ -203,6 +209,10 @@ public:
 	virtual bool ModelHasShadows( ModelInstanceHandle_t instance );
 
 private:
+	// dimhotepus: Render to texture shadows on one model, darkest first.
+	using ModelShadowList_t = CUtlVectorFixedGrowable<ShadowHandle_t, 8>;
+	void SortModelShadowsByDarkness( ModelShadowList_t &shadows, const Vector &vecModelOrigin ) const;
+
 	// dimhotepus: int -> unsigned short to match ShadowCreateFlags_t 
 	enum : unsigned short
 	{
@@ -1307,7 +1317,8 @@ void CShadowMgr::RemoveAllModelsFromShadow( ShadowHandle_t handle )
 //-----------------------------------------------------------------------------
 // Shadow state...
 //-----------------------------------------------------------------------------
-bool CShadowMgr::SetModelShadowState( ModelInstanceHandle_t instance, ModelShadows_t shadows )
+bool CShadowMgr::SetModelShadowState( ModelInstanceHandle_t instance, [[maybe_unused]] const Vector &vecModelOrigin,
+	[[maybe_unused]] bool bStaticProp, [[maybe_unused]] ModelShadows_t shadows )
 {
 	bool bAdded = false;
 #ifndef SWDS
@@ -1315,41 +1326,33 @@ bool CShadowMgr::SetModelShadowState( ModelInstanceHandle_t instance, ModelShado
 	if (instance != MODEL_INSTANCE_INVALID && r_shadows.GetInt() )
 	{
 		bool bWireframe = r_shadowwireframe.GetBool();
-		// dimhotepus: Shadows on models other than the flashlight are render to
-		// texture shadows on static props.
-		const bool bProjectedOn = r_shadows_gamecontrol.GetInt() != 0 && r_shadows_on_static_props.GetBool();
+		// dimhotepus: Shadows on models other than the flashlight are NPC and
+		// player render to texture shadows: on static props (the static prop
+		// paths of l_studio.cpp check r_shadows_on_static_props), dynamic props,
+		// NPCs, players, ragdolls and weapons (the client, per
+		// r_shadows_on_dynamic_props).
+		const bool bProjectedOn = r_shadows_gamecontrol.GetInt() != 0;
+		ModelShadowList_t projected;
 		unsigned short i = m_ShadowsOnModels.FirstElement( instance );
 		while ( i != m_ShadowsOnModels.InvalidIndex() )
 		{
-			Shadow_t& shadow = m_Shadows[m_ShadowsOnModels.Element(i)];
+			const ShadowHandle_t handle = m_ShadowsOnModels.Element(i);
+			Shadow_t& shadow = m_Shadows[handle];
 			i = m_ShadowsOnModels.NextElement(i);
 
 			const bool bFlashlight = ( to_underlying( shadow.m_Flags ) & SHADOW_FLASHLIGHT ) != 0;
 			// dimhotepus: Only the kind asked for.
 			const bool bWanted = shadows == ModelShadows_t::kAll ||
 				( shadows == ModelShadows_t::kFlashlight ) == bFlashlight;
-			// dimhotepus: Render to texture shadows only with a model material
-			// ($model).  The client gives a shadow it has no texture room for its
-			// blobby world material, without projecting it again, and that one
-			// can't draw on model meshes ("does not support vertex format used by
-			// the mesh").
-			if ( bWanted && ( bFlashlight || ( bProjectedOn && shadow.m_pModelMaterial &&
-				shadow.m_pModelMaterial->GetMaterialVarFlag( MATERIAL_VAR_MODEL ) ) ) )
+			if ( bWanted && bFlashlight )
 			{
 				if( !bWireframe )
 				{
-					if ( bFlashlight )
-					{
-						// NULL means that the models material should be used.
-						// This is what we want in the case of the flashlight
-						// since we need to render the models material again with different lighting.
-						// Need to add something here to specify which flashlight.
-						g_pStudioRender->AddShadow( NULL, NULL, &m_FlashlightStates[shadow.m_FlashlightHandle].m_FlashlightState, &shadow.m_WorldToShadow, shadow.m_pFlashlightDepthTexture );
-					}
-					else
-					{
-						g_pStudioRender->AddShadow( shadow.m_pModelMaterial, shadow.m_pBindProxy );
-					}
+					// NULL means that the models material should be used.
+					// This is what we want in the case of the flashlight
+					// since we need to render the models material again with different lighting.
+					// Need to add something here to specify which flashlight.
+					g_pStudioRender->AddShadow( NULL, NULL, &m_FlashlightStates[shadow.m_FlashlightHandle].m_FlashlightState, &shadow.m_WorldToShadow, shadow.m_pFlashlightDepthTexture );
 				}
 				else
 				{
@@ -1357,10 +1360,90 @@ bool CShadowMgr::SetModelShadowState( ModelInstanceHandle_t instance, ModelShado
 				}
 				bAdded = true;
 			}
+			// dimhotepus: Render to texture shadows only with a model material
+			// ($model).  The client gives a shadow it has no texture room for its
+			// blobby world material, without projecting it again, and that one
+			// can't draw on model meshes ("does not support vertex format used by
+			// the mesh").
+			else if ( bWanted && bProjectedOn && shadow.m_pModelMaterial &&
+				shadow.m_pModelMaterial->GetMaterialVarFlag( MATERIAL_VAR_MODEL ) )
+			{
+				projected.AddToTail( handle );
+			}
+		}
+
+		// dimhotepus: At most r_shadows_on_static_props_max / _dynamic_props_max
+		// of them (0 = all), the darkest at the model's origin first.
+		const int nMax = bStaticProp ? r_shadows_on_static_props_max.GetInt() : r_shadows_on_dynamic_props_max.GetInt();
+		if ( nMax > 0 && projected.Count() > nMax )
+		{
+			SortModelShadowsByDarkness( projected, vecModelOrigin );
+			projected.RemoveMultipleFromTail( projected.Count() - nMax );
+		}
+
+		for ( const ShadowHandle_t handle : projected )
+		{
+			const Shadow_t &shadow = m_Shadows[handle];
+			if ( !bWireframe )
+			{
+				g_pStudioRender->AddShadow( shadow.m_pModelMaterial, shadow.m_pBindProxy );
+			}
+			else
+			{
+				g_pStudioRender->AddShadow( g_pMaterialMRMWireframe, NULL );
+			}
+			bAdded = true;
 		}
 	}
 #endif
 	return bAdded;
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Render to texture shadows on one model, the darkest at its origin
+// first (CShadowMgr::ComputeDarkness, as the world shadows fade), then the
+// nearest along the light, then by handle: the order holds still from frame to
+// frame.
+//-----------------------------------------------------------------------------
+void CShadowMgr::SortModelShadowsByDarkness( ModelShadowList_t &shadows, const Vector &vecModelOrigin ) const
+{
+	struct RankedShadow_t
+	{
+		unsigned char m_nFade;	// ComputeDarkness: 0 is black.
+		float m_flDepth;
+		ShadowHandle_t m_hShadow;
+	};
+
+	CUtlVectorFixedGrowable<RankedShadow_t, 8> ranked;
+	ranked.EnsureCapacity( shadows.Count() );
+	for ( const ShadowHandle_t handle : shadows )
+	{
+		Vector vecShadow;
+		Vector3DMultiplyPosition( m_Shadows[handle].m_WorldToShadow, vecModelOrigin, vecShadow );
+		// A NaN would break the sort, an infinity ComputeDarkness (inf * 0).
+		const float flDepth = IsFinite( vecShadow.z ) ? clamp( vecShadow.z, -1.0e9f, 1.0e9f ) : 1.0e9f;
+
+		// Behind the shadow's start (z < 0) the shaders clip it: none at the origin,
+		// though the bias would call it the darkest.
+		ShadowDecalRenderInfo_t info;
+		ComputeRenderInfo( &info, handle );
+		const unsigned char nFade = flDepth >= 0.0f ? ComputeDarkness( flDepth, info ) : 255;
+		ranked.AddToTail( { nFade, flDepth, handle } );
+	}
+
+	std::sort( ranked.begin(), ranked.end(), []( const RankedShadow_t &a, const RankedShadow_t &b )
+	{
+		if ( a.m_nFade != b.m_nFade )
+			return a.m_nFade < b.m_nFade;
+		if ( a.m_flDepth != b.m_flDepth )
+			return a.m_flDepth < b.m_flDepth;
+		return a.m_hShadow < b.m_hShadow;
+	} );
+
+	for ( intp i = 0; i < ranked.Count(); ++i )
+	{
+		shadows[i] = ranked[i].m_hShadow;
+	}
 }
 
 bool CShadowMgr::ModelHasShadows( ModelInstanceHandle_t instance )

@@ -19,6 +19,12 @@ const float4 cShadowConstants					:  register( SHADER_SPECIFIC_CONST_5 );
 #define flShadowFalloffAmount	cShadowConstants.z
 #define flShadowFalloffBias		cShadowConstants.w
 
+// dimhotepus: The shadow's extra clip planes, a row each ( normal, dist ): the world
+// shadows keep dot( normal, pos ) < dist (CShadowMgr::ProjectAndClipVertices).
+const float4 cShadowClipPlanes[4]				:  register( SHADER_SPECIFIC_CONST_6 );
+// dimhotepus: $basetexturetransform of an alpha tested receiver.
+const float4 cAlphaTestTexCoordTransform[2]		:  register( SHADER_SPECIFIC_CONST_10 );
+
 
 struct VS_INPUT
 {
@@ -27,6 +33,11 @@ struct VS_INPUT
 	float4 vNormal			: NORMAL;
 	float4 vBoneWeights		: BLENDWEIGHT;
 	float4 vBoneIndices		: BLENDINDICES;
+	// dimhotepus: Flex deltas (faces); a zero stream when the model has none.
+	float3 vPosFlex			: POSITION1;
+	float3 vNormalFlex		: NORMAL1;
+	// dimhotepus: For the alpha test of an alpha tested receiver.
+	float4 vTexCoord0		: TEXCOORD0;
 };
 
 struct VS_OUTPUT
@@ -39,6 +50,10 @@ struct VS_OUTPUT
 	float  T3				: TEXCOORD3;
 	// dimhotepus: For the pixel fog, as the world shadows.
 	float4 worldPos_projPosZ: TEXCOORD4;
+	// dimhotepus: Distances to the clip planes, the alpha test texture coordinates
+	// (before the fog: the pixel shader reads all but the fog, in this order).
+	float4 vClipDist		: TEXCOORD5;
+	float2 vAlphaTestCoord	: TEXCOORD6;
 	float  fog				: FOG;
 };
 
@@ -50,9 +65,14 @@ VS_OUTPUT main( const VS_INPUT v )
 	float3 vNormal;
 	DecompressVertex_Normal( v.vNormal, vNormal );
 
+	// dimhotepus: An animated face (flex) as its own material draws it, so the
+	// shadow lies on the surface the model shows.
+	float4 vPosition = v.vPos;
+	ApplyMorph( v.vPosFlex, v.vNormalFlex, vPosition.xyz, vNormal );
+
 	// Perform skinning
 	float3 worldNormal, worldPos;
-	SkinPositionAndNormal( g_bSkinning, v.vPos, vNormal, v.vBoneWeights, v.vBoneIndices, worldPos, worldNormal );
+	SkinPositionAndNormal( g_bSkinning, vPosition, vNormal, v.vBoneWeights, v.vBoneIndices, worldPos, worldNormal );
 
 	// Transform into projection space
 	float4 projPos = mul( float4( worldPos, 1 ), cViewProj );
@@ -62,6 +82,16 @@ VS_OUTPUT main( const VS_INPUT v )
 	// Compute fog
 	o.fog = CalcFog( worldPos, projPos, g_FogType );
 	o.worldPos_projPosZ = float4( worldPos, projPos.z );
+
+	// dimhotepus: Clip as the world shadows: >= 0 inside every plane.  The planes are
+	// planar in world space, so the interpolated distances are exact per pixel.
+	o.vClipDist = float4( cShadowClipPlanes[0].w - dot( cShadowClipPlanes[0].xyz, worldPos ),
+		cShadowClipPlanes[1].w - dot( cShadowClipPlanes[1].xyz, worldPos ),
+		cShadowClipPlanes[2].w - dot( cShadowClipPlanes[2].xyz, worldPos ),
+		cShadowClipPlanes[3].w - dot( cShadowClipPlanes[3].xyz, worldPos ) );
+
+	o.vAlphaTestCoord.x = dot( float4( v.vTexCoord0.xy, 0.0f, 1.0f ), cAlphaTestTexCoordTransform[0] );
+	o.vAlphaTestCoord.y = dot( float4( v.vTexCoord0.xy, 0.0f, 1.0f ), cAlphaTestTexCoordTransform[1] );
 
 	// Transform position into texture space (from 0 to 1)
 	// dimhotepus: The matrix has its translation in w.  dot( worldPos.xyz, row.xyz )
