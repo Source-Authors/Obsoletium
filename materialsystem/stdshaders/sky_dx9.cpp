@@ -45,8 +45,21 @@ BEGIN_VS_SHADER( Sky_DX9, "Help for Sky_DX9 shader" )
 	{
 		if (params[BASETEXTURE]->IsDefined())
 		{
-			ImageFormat fmt = params[BASETEXTURE]->GetTextureValue()->GetImageFormat();
-			LoadTexture( BASETEXTURE, (fmt==IMAGE_FORMAT_RGBA16161616F) || (fmt==IMAGE_FORMAT_RGBA16161616) ? 0 : TEXTUREFLAGS_SRGB );
+			// dimhotepus: The format only of a texture loaded already, as
+			// Sky_HDR_DX9 does.  Before loading, $basetexture is a name: asking it
+			// for its texture warned "Requesting texture value from var
+			// $basetexture" (every _hdr sky without HDR falls back here) and gave
+			// the error texture's format, so sRGB anyway.
+			int nFlags = TEXTUREFLAGS_SRGB;
+			if ( params[BASETEXTURE]->IsTexture() )
+			{
+				const ImageFormat fmt = params[BASETEXTURE]->GetTextureValue()->GetImageFormat();
+				if ( fmt == IMAGE_FORMAT_RGBA16161616F || fmt == IMAGE_FORMAT_RGBA16161616 )
+				{
+					nFlags = 0;
+				}
+			}
+			LoadTexture( BASETEXTURE, nFlags );
 		}
 	}
 	SHADER_DRAW
@@ -57,8 +70,9 @@ BEGIN_VS_SHADER( Sky_DX9, "Help for Sky_DX9 shader" )
 
 //			pShaderShadow->EnableAlphaWrites( true );
 			pShaderShadow->EnableTexture( SHADER_SAMPLER0, true );
-			ITexture *txtr=params[BASETEXTURE]->GetTextureValue();
-			ImageFormat fmt=txtr->GetImageFormat();
+			// dimhotepus: No texture (no $basetexture), no format to ask for.
+			const ImageFormat fmt = params[BASETEXTURE]->IsTexture() ?
+				params[BASETEXTURE]->GetTextureValue()->GetImageFormat() : IMAGE_FORMAT_UNKNOWN;
 			if ((fmt==IMAGE_FORMAT_RGBA16161616F) || (fmt==IMAGE_FORMAT_RGBA16161616))
 				pShaderShadow->EnableSRGBRead(SHADER_SAMPLER0,false);
 			else
@@ -106,8 +120,8 @@ BEGIN_VS_SHADER( Sky_DX9, "Help for Sky_DX9 shader" )
 			{
 				memcpy(c0,params[COLOR]->GetVecValue(),3*sizeof(float));
 			}
-			ITexture *txtr=params[BASETEXTURE]->GetTextureValue();
-			ImageFormat fmt=txtr->GetImageFormat();
+			const ImageFormat fmt = params[BASETEXTURE]->IsTexture() ?
+				params[BASETEXTURE]->GetTextureValue()->GetImageFormat() : IMAGE_FORMAT_UNKNOWN;
 			if (
 				(fmt==IMAGE_FORMAT_RGBA16161616) ||
 				( (fmt==IMAGE_FORMAT_RGBA16161616F) && 

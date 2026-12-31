@@ -32,7 +32,12 @@
 
 #include "convar.h"
 
-static ConVar mat_use_compressed_hdr_textures( "mat_use_compressed_hdr_textures", "1" );
+// dimhotepus: Help text; read when a sky material loads (see SHADER_INIT_PARAMS).
+static ConVar mat_use_compressed_hdr_textures( "mat_use_compressed_hdr_textures", "1", FCVAR_NONE,
+	"HDR skies: 1 = draw $hdrcompressedtexture where a material has one, 0 = draw its other sky "
+	"texture instead ($hdrcompressedtexture0-2, $hdrbasetexture or $basetexture) if it has one.  "
+	"Takes effect when the sky materials load again: mat_reloadallmaterials, mat_reloadmaterial "
+	"skybox, HDR turned on or off, or a map with another sky (the same sky stays loaded)." );
 
 DEFINE_FALLBACK_SHADER( Sky, Sky_HDR_DX9 )
 
@@ -59,12 +64,46 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 	{
 		SET_FLAGS( MATERIAL_VAR_NOFOG );
 		SET_FLAGS( MATERIAL_VAR_IGNOREZ );
+
+		// dimhotepus: Which textures draw the sky is decided once, here: SHADER_INIT
+		// and both draw states go by which ones are defined.  They each read
+		// mat_use_compressed_hdr_textures, so a change while the material was
+		// loaded drew with the static shader of one set and the dynamic shader
+		// and textures of another.  It applies when the material is loaded again.
+		//
+		// Method B takes all three exposures (the draw binds all three).
+		if ( params[HDRCOMPRESSEDTEXTURE0]->IsDefined() &&
+			 !( params[HDRCOMPRESSEDTEXTURE1]->IsDefined() && params[HDRCOMPRESSEDTEXTURE2]->IsDefined() ) )
+		{
+			Warning( "Sky material %s has $hdrcompressedtexture0 without $hdrcompressedtexture1 and "
+				"$hdrcompressedtexture2: not used.\n", pMaterialName );
+			params[HDRCOMPRESSEDTEXTURE0]->SetUndefined();
+		}
+
+		// Not the compressed texture if the convar says so and the material has
+		// another one (with nothing else it drew the error texture).
+		if ( params[HDRCOMPRESSEDTEXTURE]->IsDefined() && !mat_use_compressed_hdr_textures.GetBool() &&
+			 ( params[HDRCOMPRESSEDTEXTURE0]->IsDefined() || params[HDRBASETEXTURE]->IsDefined() ||
+			   params[BASETEXTURE]->IsDefined() ) )
+		{
+			params[HDRCOMPRESSEDTEXTURE]->SetUndefined();
+		}
+
+		// No HDR texture (none given, or only a compressed one while
+		// mat_use_compressed_hdr_textures is 0): the LDR one, at its brightness.
+		// The draw asked an undefined $hdrbasetexture for its texture before
+		// (the error texture).
+		if ( !params[HDRCOMPRESSEDTEXTURE]->IsDefined() && !params[HDRCOMPRESSEDTEXTURE0]->IsDefined() &&
+			 !params[HDRBASETEXTURE]->IsDefined() && params[BASETEXTURE]->IsDefined() )
+		{
+			params[HDRBASETEXTURE]->SetStringValue( params[BASETEXTURE]->GetStringValue() );
+		}
 	}
 	SHADER_INIT
 	{
 		// First figure out if sampler zero wants to be sRGB
 		int nSamplerZeroFlags = 0;
-		if ( (params[HDRCOMPRESSEDTEXTURE]->IsDefined()) &&	mat_use_compressed_hdr_textures.GetBool() )
+		if ( params[HDRCOMPRESSEDTEXTURE]->IsDefined() )
 		{
 			nSamplerZeroFlags = 0;
 		}
@@ -92,7 +131,7 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 
 		// Next, figure out which texture will be on sampler zero
 		int nSampler0 = HDRCOMPRESSEDTEXTURE;
-		if ( params[HDRCOMPRESSEDTEXTURE]->IsDefined() && mat_use_compressed_hdr_textures.GetBool() )
+		if ( params[HDRCOMPRESSEDTEXTURE]->IsDefined() )
 		{
 			nSampler0 = HDRCOMPRESSEDTEXTURE;
 		}
@@ -109,7 +148,7 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 		}
 
 		// Load the appropriate textures, making sure that the texture set on sampler 0 is sRGB if necessary
-		if ( params[HDRCOMPRESSEDTEXTURE]->IsDefined() && (mat_use_compressed_hdr_textures.GetBool() ) )
+		if ( params[HDRCOMPRESSEDTEXTURE]->IsDefined() )
 		{
 			LoadTexture( HDRCOMPRESSEDTEXTURE, HDRCOMPRESSEDTEXTURE == nSampler0 ? nSamplerZeroFlags : 0 );
 		}
@@ -155,8 +194,7 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 			SET_STATIC_VERTEX_SHADER( sky_vs20 );
 #endif
 
-			if ( (params[HDRCOMPRESSEDTEXTURE]->IsDefined()) &&
-				 mat_use_compressed_hdr_textures.GetBool() )
+			if ( params[HDRCOMPRESSEDTEXTURE]->IsDefined() )
 			{
 				pShaderShadow->EnableSRGBRead(SHADER_SAMPLER0,false);
 				if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
@@ -203,8 +241,10 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 				}
 				else
 				{
-					ITexture *txtr=params[HDRBASETEXTURE]->GetTextureValue();
-					ImageFormat fmt=txtr->GetImageFormat();
+					// dimhotepus: No texture (no $hdrbasetexture nor $basetexture), no
+					// format to ask for.
+					const ImageFormat fmt = params[HDRBASETEXTURE]->IsTexture() ?
+						params[HDRBASETEXTURE]->GetTextureValue()->GetImageFormat() : IMAGE_FORMAT_UNKNOWN;
 					if ((fmt==IMAGE_FORMAT_RGBA16161616F) || (fmt==IMAGE_FORMAT_RGBA16161616))
 						pShaderShadow->EnableSRGBRead(SHADER_SAMPLER0,false);
 					else
@@ -251,10 +291,7 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 			{
 				memcpy(c0,params[COLOR]->GetVecValue(),3*sizeof(float));
 			}
-			if ( 
-				params[HDRCOMPRESSEDTEXTURE]->IsDefined() &&
-				mat_use_compressed_hdr_textures.GetBool()
-				)
+			if ( params[HDRCOMPRESSEDTEXTURE]->IsDefined() )
 			{
 				// set up data needs for pixel shader interpolation
 				ITexture *txtr=params[HDRCOMPRESSEDTEXTURE]->GetTextureValue();
@@ -322,8 +359,8 @@ BEGIN_VS_SHADER( Sky_HDR_DX9, "Help for Sky_HDR_DX9 shader" )
 				else
 				{
 					BindTexture( SHADER_SAMPLER0, HDRBASETEXTURE, FRAME );
-					ITexture *txtr=params[HDRBASETEXTURE]->GetTextureValue();
-					ImageFormat fmt=txtr->GetImageFormat();
+					const ImageFormat fmt = params[HDRBASETEXTURE]->IsTexture() ?
+						params[HDRBASETEXTURE]->GetTextureValue()->GetImageFormat() : IMAGE_FORMAT_UNKNOWN;
 					if (
 						(fmt==IMAGE_FORMAT_RGBA16161616) ||
 						( (fmt==IMAGE_FORMAT_RGBA16161616F) && 

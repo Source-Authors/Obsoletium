@@ -11,6 +11,9 @@
 sampler ExposureTextureSampler0	: register( s0 );
 sampler ExposureTextureSampler1	: register( s1 );
 sampler ExposureTextureSampler2	: register( s2 );
+// dimhotepus: $color, as the other sky shaders (Sky_HDR_DX9 sets it for every
+// path, 1 1 1 by default).
+float4 InputScale				: register( c0 );
 
 struct PS_INPUT
 {
@@ -19,11 +22,15 @@ struct PS_INPUT
 
 float4 main( PS_INPUT i ) : COLOR
 {
-	float3 color0 = 0.25*tex2D( ExposureTextureSampler0, i.baseTexCoord );
-	float3 color1 = 2.0*tex2D( ExposureTextureSampler1, i.baseTexCoord );
-	float3 color2 = 16.0*tex2D( ExposureTextureSampler2, i.baseTexCoord );
+	float3 color0 = 0.25*tex2D( ExposureTextureSampler0, i.baseTexCoord ).rgb;
+	float3 color1 = 2.0*tex2D( ExposureTextureSampler1, i.baseTexCoord ).rgb;
+	float3 color2 = 16.0*tex2D( ExposureTextureSampler2, i.baseTexCoord ).rgb;
+
+	// dimhotepus: Valve's combine of the three exposures: the brightest.  It
+	// was commented out for a debug output of solid red, so a sky drawn from
+	// $hdrcompressedtexture0-2 (HDR on) was solid red.
+	const float3 color = InputScale.rgb * max( max( color0, color1 ), color2 );
 
 	// This is never fogged.
-//	return FinalOutput( float4( max(max(color0,color1),color2), 1.0f ), 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_LINEAR, WRITE_DEPTH_TO_DESTALPHA, 1e20 ); //when writing depth to dest alpha, write a value guaranteed to saturate
-	return FinalOutput( float4(1,0,0,1 ), 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_LINEAR, WRITE_DEPTH_TO_DESTALPHA, 1e20 ); //when writing depth to dest alpha, write a value guaranteed to saturate
+	return FinalOutput( float4( color, 1.0f ), 0, PIXEL_FOG_TYPE_NONE, TONEMAP_SCALE_LINEAR, WRITE_DEPTH_TO_DESTALPHA, 1e20 ); //when writing depth to dest alpha, write a value guaranteed to saturate
 }

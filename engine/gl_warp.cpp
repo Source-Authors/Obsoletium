@@ -25,6 +25,11 @@
 #define SQRT3INV		(0.57735f)		// a little less than 1 / sqrt(3)
 
 static ConVar	r_drawskybox(  "r_drawskybox", "1", FCVAR_CHEAT	);
+// dimhotepus: R_DrawSkyBox skips the faces outside the view frustum, see there.
+static ConVar	r_skybox_frustumcull( "r_skybox_frustumcull", "1", FCVAR_NONE,
+	"Which sky faces are skipped: 1 = those outside the view frustum, 0 = those more than "
+	"fov_desired + 26 degrees from the view direction (old test: skips faces partly in view in "
+	"rolled views, at 21:9, at a low fov_desired, and in views wider than fov_desired)." );
 
 extern ConVar		mat_loadtextures;
 static IMaterial	*skyboxMaterials[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
@@ -257,6 +262,23 @@ void MakeSkyVec( float s, float t, int axis, float zFar, Vector& position, Vecto
 }
 
 //-----------------------------------------------------------------------------
+// dimhotepus: The old face test (r_skybox_frustumcull 0): the cosine of the
+// largest angle between the view direction and a face to draw.
+//-----------------------------------------------------------------------------
+static float SkyFaceCullDot()
+{
+	// dimhotepus: Fix skybox culling on low and high FOVs.
+	ConVarRef fov_desired("fov_desired");
+	Assert( fov_desired.IsValid() );
+
+	// dimhotepus: For old mods with no fov_desired fallback to 90.0.
+	const float fovDegrees = fov_desired.IsValid() ? fov_desired.GetFloat() : 90.0f;
+
+	// Assuming a 90 fov looking at face is 0 degrees, so reject at fov + 26
+	return cosf( DEG2RAD( min( 180.0f, fovDegrees + 26.0f ) ) ); // < cos(DEG2RAD(107.0311))
+}
+
+//-----------------------------------------------------------------------------
 // Purpose: 
 //-----------------------------------------------------------------------------
 void R_DrawSkyBox( float zFar, int nDrawFlags /*= 0x3F*/  )
@@ -274,84 +296,105 @@ void R_DrawSkyBox( float zFar, int nDrawFlags /*= 0x3F*/  )
 
 	CMatRenderContextPtr pRenderContext( materials );
 
+	// dimhotepus: Once per sky draw, not per face.
+	const bool bFrustumCull = r_skybox_frustumcull.GetBool();
+	const float flCullDot = bFrustumCull ? -1.0f : SkyFaceCullDot();
+
 	for (i=0 ; i<6 ; i++, nDrawFlags >>= 1 )
 	{
 		// Don't draw this panel of the skybox if the flag isn't set:
 		if ( !(nDrawFlags & 1) )
 			continue;
 
-		VectorCopy( vec3_origin, normal );
-		switch( gFakePlaneType[i] )
-		{
-		case 1:
-			normal[0] = 1;
-			break;
-
-		case -1:
-			normal[0] = -1;
-			break;
-
-		case 2:
-			normal[1] = 1;
-			break;
-
-		case -2:
-			normal[1] = -1;
-			break;
-
-		case 3:
-			normal[2] = 1;
-			break;
-
-		case -3:
-			normal[2] = -1;
-			break;
-		}
-
-		// dimhotepus: Fix skybox culling on low and high FOVs.
-		ConVarRef fov_desired("fov_desired");
-		Assert( fov_desired.IsValid() );
-
-		// dimhotepus: For old mods with no fov_desired fallback to 90.0.
-		const float fovDegrees = fov_desired.IsValid() ? fov_desired.GetFloat() : 90.0f;
-
-		// Normals are reversed so looking at face dots to 1.0, looking away from is -1.0
-		// Reject backfacing surfaces on the inside of the cube to avoid binding their texture
-		// Assuming a 90 fov looking at face is 0 degrees, so reject at fov + 26
-		if ( DotProduct( CurrentViewForward(), normal ) < cosf( DEG2RAD( min( 180.0f, fovDegrees + 26.0f ) ) ) ) // < cos(DEG2RAD(107.0311))
+		IMaterial *const pSkyMaterial = skyboxMaterials[skytexorder[i]];
+		if ( !pSkyMaterial )
 			continue;
 
 		Vector positionArray[4];
 		Vector2D texCoordArray[4];
-		if (skyboxMaterials[skytexorder[i]])
+		MakeSkyVec( -1.0f, -1.0f, i, zFar, positionArray[0], texCoordArray[0] );
+		MakeSkyVec( -1.0f, 1.0f, i, zFar, positionArray[1], texCoordArray[1] );
+		MakeSkyVec( 1.0f, 1.0f, i, zFar, positionArray[2], texCoordArray[2] );
+		MakeSkyVec( 1.0f, -1.0f, i, zFar, positionArray[3], texCoordArray[3] );
+
+		if ( bFrustumCull )
 		{
-			pRenderContext->Bind( skyboxMaterials[skytexorder[i]] );
-
-			MakeSkyVec( -1.0f, -1.0f, i, zFar, positionArray[0], texCoordArray[0] );
-			MakeSkyVec( -1.0f, 1.0f, i, zFar, positionArray[1], texCoordArray[1] );
-			MakeSkyVec( 1.0f, 1.0f, i, zFar, positionArray[2], texCoordArray[2] );
-			MakeSkyVec( 1.0f, -1.0f, i, zFar, positionArray[3], texCoordArray[3] );
-
-			IMesh* pMesh = pRenderContext->GetDynamicMesh();
-
-			CMeshBuilder meshBuilder;
-			meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 4, 6 );
-
-			// meshbuilder Begin can fail if dynamic mesh is not available (eg, alt-tabbed away)
-			if ( meshBuilder.BaseVertexData() == NULL )
-				continue;
-
-			for (int j = 0; j < 4; ++j)
+			// dimhotepus: The face against the view frustum (g_Frustum, which culls
+			// the world too): right for every view, with its own field of view,
+			// aspect and roll (monitors, zoom, cubemaps, portal views with their
+			// own frustum).  The angle test below skipped faces partly in view in
+			// a corner: rolled views (16:9, fov_desired 75: in view up to 104
+			// degrees away, skipped from 101), upright views at fov_desired 54 or
+			// at 21:9, and views wider than fov_desired (cameras).  A face is
+			// axis aligned, so its box is the face itself.  The near plane skips
+			// the face behind the view, which no side plane skips in views up to
+			// 90 degrees wide.
+			Vector mins = positionArray[0], maxs = positionArray[0];
+			for ( const Vector &corner : positionArray )
 			{
-				meshBuilder.Position3fv( positionArray[j].Base() );
-				meshBuilder.TexCoord2fv( 0, texCoordArray[j].Base() );
-				meshBuilder.AdvanceVertex();
+				VectorMin( mins, corner, mins );
+				VectorMax( maxs, corner, maxs );
 			}
-			CIndexBuilder &indexBuilder = meshBuilder;
-			indexBuilder.FastQuad( 0 );
-		
-			meshBuilder.End();
-			pMesh->Draw();
+			if ( R_CullBox( mins, maxs ) )
+				continue;
 		}
+		else
+		{
+			VectorCopy( vec3_origin, normal );
+			switch( gFakePlaneType[i] )
+			{
+			case 1:
+				normal[0] = 1;
+				break;
+
+			case -1:
+				normal[0] = -1;
+				break;
+
+			case 2:
+				normal[1] = 1;
+				break;
+
+			case -2:
+				normal[1] = -1;
+				break;
+
+			case 3:
+				normal[2] = 1;
+				break;
+
+			case -3:
+				normal[2] = -1;
+				break;
+			}
+
+			// Normals are reversed so looking at face dots to 1.0, looking away from is -1.0
+			// Reject backfacing surfaces on the inside of the cube to avoid binding their texture
+			if ( DotProduct( CurrentViewForward(), normal ) < flCullDot )
+				continue;
+		}
+
+		pRenderContext->Bind( pSkyMaterial );
+
+		IMesh* pMesh = pRenderContext->GetDynamicMesh();
+
+		CMeshBuilder meshBuilder;
+		meshBuilder.Begin( pMesh, MATERIAL_TRIANGLES, 4, 6 );
+
+		// meshbuilder Begin can fail if dynamic mesh is not available (eg, alt-tabbed away)
+		if ( meshBuilder.BaseVertexData() == NULL )
+			continue;
+
+		for (int j = 0; j < 4; ++j)
+		{
+			meshBuilder.Position3fv( positionArray[j].Base() );
+			meshBuilder.TexCoord2fv( 0, texCoordArray[j].Base() );
+			meshBuilder.AdvanceVertex();
+		}
+		CIndexBuilder &indexBuilder = meshBuilder;
+		indexBuilder.FastQuad( 0 );
+	
+		meshBuilder.End();
+		pMesh->Draw();
 	}
 }
