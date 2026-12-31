@@ -119,6 +119,22 @@ ConVar mat_texture_limit( "mat_texture_limit", "-1", FCVAR_NEVER_AS_STRING,
 ConVar mat_frame_sync_enable( "mat_frame_sync_enable", "1", FCVAR_CHEAT );
 ConVar mat_frame_sync_force_texture( "mat_frame_sync_force_texture", "0", FCVAR_CHEAT, "Force frame syncing to lock a managed texture." );
 
+// dimhotepus: The render textures of views (TEXTURE_CREATE_MULTISAMPLE_VIEW:
+// water, monitors, portals) are anti-aliased as the scene.  Read when such a
+// texture becomes render target 0, so a change applies from the next view
+// drawn into it.  The DX11 shader API has the same.
+static ConVar mat_antialias_rendertargets( "mat_antialias_rendertargets", "1", FCVAR_ARCHIVE,
+	"Anti-alias water reflections and refractions, monitors and portal views as the scene "
+	"(mat_antialias): 1 = on, 0 = off." );
+
+// dimhotepus: Whether a render target of these creation flags is drawn through
+// a multisampled surface when anti-aliasing is on.
+[[nodiscard]] static bool IsMultisampleWanted( int nCreationFlags )
+{
+	return ( nCreationFlags & TEXTURE_CREATE_MULTISAMPLE ) != 0 ||
+		( ( nCreationFlags & TEXTURE_CREATE_MULTISAMPLE_VIEW ) != 0 && mat_antialias_rendertargets.GetBool() );
+}
+
 
 #define ALLOW_SMP_ACCESS 0
 
@@ -451,6 +467,9 @@ struct Texture_t
 		IS_RECT_LOCKED			 = 0x1000,
 		// dimhotepus: m_pMultisampleSurface has drawing the texture lacks.
 		IS_MULTISAMPLE_DIRTY	 = 0x2000,
+		// dimhotepus: m_pMultisampleSurface could not be made: not tried again
+		// until the texture is created again (device reset, mode change).
+		IS_MULTISAMPLE_FAILED	 = 0x4000,
 	};
 
 	short					m_Width;
@@ -459,15 +478,17 @@ struct Texture_t
 	unsigned short			m_Flags;
 
 	// dimhotepus: The new flags must fit m_Flags.
-	static_assert( IS_MULTISAMPLE_DIRTY <= std::numeric_limits<unsigned short>::max(),
+	static_assert( IS_MULTISAMPLE_FAILED <= std::numeric_limits<unsigned short>::max(),
 		"Texture flags must fit m_Flags." );
 
-	// dimhotepus: Render target with TEXTURE_CREATE_MULTISAMPLE when anti-aliasing
-	// is on: SetRenderTargetEx draws into this multisampled surface (back buffer
-	// samples, default depth buffer) instead of the texture, which gets resolved
-	// from it when read.  Null otherwise.  Not in the union (a render target
-	// texture has m_pTexture too), so it owns its reference: released with the
-	// entry too (m_Textures.Purge), not only by DeleteD3DTexture.
+	// dimhotepus: Render target with TEXTURE_CREATE_MULTISAMPLE (or _VIEW) when
+	// anti-aliasing is on: SetRenderTargetEx draws into this multisampled surface
+	// (back buffer samples) instead of the texture, which gets resolved from it
+	// when read.  A depth stencil surface (IS_DEPTH_STENCIL): its multisampled
+	// counterpart, which such a surface draws with instead.  Null otherwise.
+	// Not in the union (a render target texture has m_pTexture too), so it owns
+	// its reference: released with the entry too (m_Textures.Purge), not only
+	// by DeleteD3DTexture.
 	s1::win::com::com_ptr<IDirect3DSurface9> m_pMultisampleSurface;
 
 	typedef IDirect3DBaseTexture	*IDirect3DBaseTexturePtr;
@@ -1375,9 +1396,12 @@ private:
 	void DeleteD3DTexture( ShaderAPITextureHandle_t hTexture );
 
 	// dimhotepus: Multisampled stand-ins of render target textures
-	// (TEXTURE_CREATE_MULTISAMPLE), see Texture_t::m_pMultisampleSurface.
+	// (TEXTURE_CREATE_MULTISAMPLE, _VIEW), see Texture_t::m_pMultisampleSurface.
 	void CreateMultisampleSurface( ShaderAPITextureHandle_t hTexture );
 	void ReleaseMultisampleSurface( ShaderAPITextureHandle_t hTexture );
+	// Creates or releases the surface of a texture about to be render target 0
+	// as mat_antialias_rendertargets wants it now.
+	void UpdateMultisampleSurface( ShaderAPITextureHandle_t hTexture );
 	// Render target 0 is now hTexture's multisampled surface, or none (INVALID);
 	// bBackBuffer: it is the back buffer.
 	void SetMultisampleRenderTarget0( ShaderAPITextureHandle_t hTexture, bool bBackBuffer );
@@ -1397,6 +1421,31 @@ private:
 	// Textures with IS_MULTISAMPLE_DIRTY that are not m_hMultisampleRenderTarget0:
 	// zero almost always, so sampling checks nothing then.
 	int m_nUnresolvedMultisampleTextures = 0;
+
+	// dimhotepus: Depth buffers of texture render targets.  They have no own
+	// ones (DoRenderTargetsNeedSeparateDepthBuffer): they draw with the default
+	// one when it fits (same samples, at least as big), as without
+	// anti-aliasing, else with a pooled one of their samples, shared with the
+	// targets that fit it.  Null when there is none.
+	[[nodiscard]] s1::win::com::com_ptr<IDirect3DSurface9> GetCompatibleDepthSurface(
+		UINT nWidth, UINT nHeight, D3DMULTISAMPLE_TYPE type, DWORD nQuality );
+	// Multisampled counterpart of the depth stencil surface hDepth (its own:
+	// MATERIAL_RT_DEPTH_SEPARATE), for a multisampled surface of this size
+	// (at least).
+	[[nodiscard]] s1::win::com::com_ptr<IDirect3DSurface9> GetMultisampleDepthSurface(
+		ShaderAPITextureHandle_t hDepth, UINT nWidth, UINT nHeight, D3DMULTISAMPLE_TYPE type, DWORD nQuality );
+	struct PooledDepthSurface_t
+	{
+		UINT m_nWidth;
+		UINT m_nHeight;
+		D3DMULTISAMPLE_TYPE m_Type;
+		DWORD m_nQuality;
+		s1::win::com::com_ptr<IDirect3DSurface9> m_pSurface;
+	};
+	CUtlVector<PooledDepthSurface_t> m_PooledDepthSurfaces;
+	// Description of m_pZBufferSurface (zeroes without one), see
+	// AcquireInternalRenderTargets.
+	D3DSURFACE_DESC m_ZBufferDesc{};
 
 	// Unbinds a texture
 	void UnbindTexture( ShaderAPITextureHandle_t hTexture );
@@ -2149,6 +2198,18 @@ void CShaderAPIDx8::AcquireInternalRenderTargets()
 		
 		Assert( m_pZBufferSurface );
 	}
+
+	// dimhotepus: Depth buffers of texture render targets go by it
+	// (GetCompatibleDepthSurface), and so do their multisampled surfaces.
+	D3DSURFACE_DESC zDesc{};
+	if ( m_pZBufferSurface && SUCCEEDED( m_pZBufferSurface->GetDesc( &zDesc ) ) )
+	{
+		m_ZBufferDesc = zDesc;
+	}
+	else
+	{
+		m_ZBufferDesc = {};
+	}
 	GLMPRINTF(( "<-A- CShaderAPIDx8::AcquireInternalRenderTargets...complete "));
 }
 
@@ -2212,6 +2273,11 @@ void CShaderAPIDx8::ReleaseInternalRenderTargets( )
 		m_pZBufferSurface.Release();
 #endif
 	}
+
+	// dimhotepus: Depth buffers of texture render targets that the default one
+	// does not fit (GetCompatibleDepthSurface): D3DPOOL_DEFAULT, of this device.
+	m_PooledDepthSurfaces.Purge();
+	m_ZBufferDesc = {};
 
 	// dimhotepus: D3DPOOL_DEFAULT render target made by GetBackBufferImageHDR
 	// (HDR ReadPixels).  It was never released: after a GPU reset ResetEx failed
@@ -7082,10 +7148,12 @@ void CShaderAPIDx8::CreateTextures(
 		pTexture->m_SwitchNeeded = false;
 
 		// dimhotepus: Drawn through a multisampled surface when anti-aliasing is
-		// on (float HDR's _rt_FullFrameFB).  A 2D render target of one copy.
+		// on (float HDR's _rt_FullFrameFB).  A 2D render target of one copy
+		// (CreateMultisampleSurface checks).  Those of views
+		// (TEXTURE_CREATE_MULTISAMPLE_VIEW) get theirs when first drawn into
+		// (UpdateMultisampleSurface): none on maps without water or monitors.
 		Assert( !pTexture->m_pMultisampleSurface );
-		if ( ( creationFlags & TEXTURE_CREATE_MULTISAMPLE ) && isRenderTarget && !isCubeMap &&
-			 depth == 1 && pTexture->m_NumCopies == 1 )
+		if ( ( creationFlags & TEXTURE_CREATE_MULTISAMPLE ) && isRenderTarget )
 		{
 			CreateMultisampleSurface( pHandles[ idxFrame ] );
 		}
@@ -7234,14 +7302,16 @@ void CShaderAPIDx8::DeleteD3DTexture( ShaderAPITextureHandle_t hTexture )
 
 //-----------------------------------------------------------------------------
 // dimhotepus: Multisampled stand-ins of render target textures
-// (TEXTURE_CREATE_MULTISAMPLE).  D3D9 can't draw into a multisampled texture.
-// With anti-aliasing on, such a texture gets a multisampled render target of
-// the back buffer's samples: SetRenderTargetEx binds it with the default
-// (multisampled) depth buffer instead of the texture, and the texture is
-// resolved from it (StretchRect) when render target 0 becomes the back buffer,
-// or else when it is sampled, copied or read after drawing.  Float HDR draws
-// the scene into _rt_FullFrameFB, so it gets the anti-aliasing LDR gets from
-// drawing into the multisampled back buffer.
+// (TEXTURE_CREATE_MULTISAMPLE, TEXTURE_CREATE_MULTISAMPLE_VIEW).  D3D9 can't
+// draw into a multisampled texture.  With anti-aliasing on, such a texture
+// gets a multisampled render target of the back buffer's samples:
+// SetRenderTargetEx binds it with a multisampled depth buffer (the default one
+// when it fits, see GetCompatibleDepthSurface) instead of the texture, and the
+// texture is resolved from it (StretchRect) when render target 0 becomes the
+// back buffer, or else when it is sampled, copied or read after drawing.
+// Float HDR draws the scene into _rt_FullFrameFB, so it gets the
+// anti-aliasing LDR gets from drawing into the multisampled back buffer; the
+// water, monitor and portal views get the anti-aliasing of the scene.
 //
 // The surface is what was drawn, the texture what was resolved or copied
 // into it: as LDR's back buffer and its copy textures.  A texture sampled
@@ -7255,13 +7325,15 @@ void CShaderAPIDx8::CreateMultisampleSurface( ShaderAPITextureHandle_t hTexture 
 	Texture_t &texture = GetTexture( hTexture );
 	Assert( !texture.m_pMultisampleSurface );
 
+	// A 2D render target of one copy.
 	IDirect3DTexture9 *const pD3DTexture = GetAllocated2DTexture( hTexture );
-	if ( !pD3DTexture || !m_pZBufferSurface )
+	if ( !pD3DTexture || !m_pZBufferSurface || texture.m_NumCopies != 1 ||
+		 !( texture.m_CreationFlags & TEXTURE_CREATE_RENDERTARGET ) )
 		return;
 
-	D3DSURFACE_DESC depthDesc;
-	if ( FAILED( m_pZBufferSurface->GetDesc( &depthDesc ) ) ||
-		 depthDesc.MultiSampleType == D3DMULTISAMPLE_NONE )
+	// The scene's samples: the default depth buffer's.
+	const D3DSURFACE_DESC &depthDesc = m_ZBufferDesc;
+	if ( depthDesc.MultiSampleType == D3DMULTISAMPLE_NONE )
 	{
 		// No anti-aliasing: drawn into the texture.
 		return;
@@ -7272,15 +7344,12 @@ void CShaderAPIDx8::CreateMultisampleSurface( ShaderAPITextureHandle_t hTexture 
 		return;
 
 	// D3D9 draws with a depth buffer of the same multisample type and quality,
-	// at least as big as the render target.
+	// at least as big as the render target: the default one, or a pooled one
+	// for a bigger target (SetRenderTargetEx).
 	HRESULT hr = S_OK;
 	const char *pReason = nullptr;
 	DWORD qualityLevels = 0;
-	if ( colorDesc.Width > depthDesc.Width || colorDesc.Height > depthDesc.Height )
-	{
-		pReason = "it is bigger than the depth buffer";
-	}
-	else if ( FAILED( D3D()->CheckDeviceMultiSampleType( m_DisplayAdapter, m_DeviceType,
+	if ( FAILED( D3D()->CheckDeviceMultiSampleType( m_DisplayAdapter, m_DeviceType,
 					colorDesc.Format, m_PresentParameters.Windowed, depthDesc.MultiSampleType,
 					&qualityLevels ) ) ||
 			  depthDesc.MultiSampleQuality >= qualityLevels )
@@ -7302,6 +7371,9 @@ void CShaderAPIDx8::CreateMultisampleSurface( ShaderAPITextureHandle_t hTexture 
 
 	if ( pReason )
 	{
+		// Not tried again (UpdateMultisampleSurface) until it is created again.
+		texture.m_Flags = static_cast<unsigned short>( texture.m_Flags | Texture_t::IS_MULTISAMPLE_FAILED );
+
 		// Once per setup: render targets are re-created on every device reset.
 		static D3DFORMAT s_LastFormat = D3DFMT_UNKNOWN;
 		static D3DMULTISAMPLE_TYPE s_LastType = D3DMULTISAMPLE_NONE;
@@ -7345,6 +7417,181 @@ void CShaderAPIDx8::ReleaseMultisampleSurface( ShaderAPITextureHandle_t hTexture
 	texture.m_Flags = static_cast<unsigned short>( texture.m_Flags & ~Texture_t::IS_MULTISAMPLE_DIRTY );
 
 	s1::win::com::SafeRelease( texture.m_pMultisampleSurface );
+}
+
+void CShaderAPIDx8::UpdateMultisampleSurface( ShaderAPITextureHandle_t hTexture )
+{
+	Texture_t &texture = GetTexture( hTexture );
+	if ( IsMultisampleWanted( texture.m_CreationFlags ) )
+	{
+		// Views' ones are made when first drawn into, or again when
+		// mat_antialias_rendertargets was turned on (with anti-aliasing on).
+		if ( !texture.m_pMultisampleSurface && ( texture.m_CreationFlags & TEXTURE_CREATE_MULTISAMPLE_VIEW ) &&
+			 !( texture.m_Flags & Texture_t::IS_MULTISAMPLE_FAILED ) &&
+			 m_ZBufferDesc.MultiSampleType != D3DMULTISAMPLE_NONE )
+		{
+			CreateMultisampleSurface( hTexture );
+		}
+		return;
+	}
+
+	if ( texture.m_pMultisampleSurface )
+	{
+		// mat_antialias_rendertargets was turned off: what it drew is kept.
+		// Buffered primitives went first (SetRenderTargetEx).
+		if ( texture.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY )
+		{
+			ResolveMultisampleSurface( hTexture );
+		}
+		ReleaseMultisampleSurface( hTexture );
+	}
+}
+
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Depth buffers of texture render targets.  They had their own
+// ones with anti-aliasing on (DoRenderTargetsNeedSeparateDepthBuffer), as
+// they could not use the multisampled default one: one of their size each,
+// most of them of the size of the screen (the frame buffer copies).  Now they
+// share the default one when it fits, as without anti-aliasing, else a pooled
+// one of their samples (the smallest that fits), made at their size when none
+// fits.  Released with the default one (ReleaseInternalRenderTargets).
+//-----------------------------------------------------------------------------
+s1::win::com::com_ptr<IDirect3DSurface9> CShaderAPIDx8::GetCompatibleDepthSurface(
+	UINT nWidth, UINT nHeight, D3DMULTISAMPLE_TYPE type, DWORD nQuality )
+{
+	// No default one (null device): none, as before.
+	if ( !m_pZBufferSurface )
+		return {};
+
+	const D3DSURFACE_DESC &mainDesc = m_ZBufferDesc;
+	if ( mainDesc.MultiSampleType == type && mainDesc.MultiSampleQuality == nQuality &&
+		 mainDesc.Width >= nWidth && mainDesc.Height >= nHeight )
+	{
+		return m_pZBufferSurface;
+	}
+
+#if !defined( DX_TO_GL_ABSTRACTION )
+	// The smallest that fits.  A failed one (null) is found for its own size
+	// only: not made again on every bind.
+	const PooledDepthSurface_t *pBest = nullptr;
+	for ( const auto &pooled : m_PooledDepthSurfaces )
+	{
+		if ( pooled.m_Type != type || pooled.m_nQuality != nQuality ||
+			 pooled.m_nWidth < nWidth || pooled.m_nHeight < nHeight )
+			continue;
+
+		if ( !pooled.m_pSurface && ( pooled.m_nWidth != nWidth || pooled.m_nHeight != nHeight ) )
+			continue;
+
+		if ( !pBest || static_cast<uint64>( pooled.m_nWidth ) * pooled.m_nHeight <
+				static_cast<uint64>( pBest->m_nWidth ) * pBest->m_nHeight )
+		{
+			pBest = &pooled;
+		}
+	}
+	if ( pBest )
+	{
+		return pBest->m_pSurface;
+	}
+
+	// The format of the default one: what texture render targets drew with
+	// without anti-aliasing.
+	const D3DFORMAT format = mainDesc.Format;
+	PooledDepthSurface_t &pooled = m_PooledDepthSurfaces[ m_PooledDepthSurfaces.AddToTail() ];
+	pooled.m_nWidth = nWidth;
+	pooled.m_nHeight = nHeight;
+	pooled.m_Type = type;
+	pooled.m_nQuality = nQuality;
+
+	// Not discarded: a target drawn in parts (render target 0 changes in
+	// between) keeps its depth, as with the default one.
+	const HRESULT hr = Dx9Device()->CreateDepthStencilSurface( nWidth, nHeight, format, type, nQuality,
+		FALSE, &pooled.m_pSurface, nullptr );
+	if ( SUCCEEDED( hr ) && pooled.m_pSurface )
+	{
+		return pooled.m_pSurface;
+	}
+
+	// Null-safe: _com_ptr_t::Release throws on a null pointer.
+	s1::win::com::SafeRelease( pooled.m_pSurface );
+	Warning( "Unable to create a %ux%u depth buffer (%d samples, quality %lu) for render targets w/e %s.\n",
+		nWidth, nHeight, static_cast<int>( type ), nQuality,
+		s1::win::com::com_error_category().message( hr ).c_str() );
+	return {};
+#else
+	// ToGL: render targets keep their own depth buffers with anti-aliasing on
+	// (DoRenderTargetsNeedSeparateDepthBuffer).
+	return m_pZBufferSurface;
+#endif
+}
+
+s1::win::com::com_ptr<IDirect3DSurface9> CShaderAPIDx8::GetMultisampleDepthSurface(
+	ShaderAPITextureHandle_t hDepth, UINT nWidth, UINT nHeight, D3DMULTISAMPLE_TYPE type, DWORD nQuality )
+{
+#if !defined( DX_TO_GL_ABSTRACTION )
+	Texture_t &depth = GetTexture( hDepth );
+	if ( depth.m_Flags & Texture_t::IS_DEPTH_STENCIL )
+	{
+		// Its own multisampled one (MATERIAL_RT_DEPTH_SEPARATE: water views
+		// inside portal views draw in turns, each into its own pair).
+		if ( depth.m_pMultisampleSurface )
+		{
+			D3DSURFACE_DESC desc;
+			if ( SUCCEEDED( depth.m_pMultisampleSurface->GetDesc( &desc ) ) &&
+				 desc.Width >= nWidth && desc.Height >= nHeight &&
+				 desc.MultiSampleType == type && desc.MultiSampleQuality == nQuality )
+			{
+				return depth.m_pMultisampleSurface;
+			}
+
+			// Bound with a bigger color target, or anti-aliasing changed.
+			s1::win::com::SafeRelease( depth.m_pMultisampleSurface );
+		}
+
+		HRESULT hr = E_POINTER;
+		if ( !( depth.m_Flags & Texture_t::IS_MULTISAMPLE_FAILED ) && depth.GetDepthStencilSurface() )
+		{
+			D3DSURFACE_DESC desc;
+			hr = depth.GetDepthStencilSurface()->GetDesc( &desc );
+			if ( SUCCEEDED( hr ) )
+			{
+				// Its size, or the color target's when that is bigger (D3D9
+				// takes a bigger depth buffer).  Not discarded: see
+				// GetCompatibleDepthSurface.
+				hr = Dx9Device()->CreateDepthStencilSurface( Max( desc.Width, nWidth ), Max( desc.Height, nHeight ),
+					desc.Format, type, nQuality, FALSE, &depth.m_pMultisampleSurface, nullptr );
+			}
+			if ( SUCCEEDED( hr ) && depth.m_pMultisampleSurface )
+			{
+				return depth.m_pMultisampleSurface;
+			}
+
+			// Null-safe: _com_ptr_t::Release throws on a null pointer.
+			s1::win::com::SafeRelease( depth.m_pMultisampleSurface );
+			// Not tried again until it is created again.
+			depth.m_Flags = static_cast<unsigned short>( depth.m_Flags | Texture_t::IS_MULTISAMPLE_FAILED );
+			Warning( "Unable to create a %ux%u multisampled depth buffer (%d samples, quality %lu) for %s "
+				"w/e %s: drawn with a shared one.\n",
+				nWidth, nHeight, static_cast<int>( type ), nQuality, depth.m_DebugName.String(),
+				s1::win::com::com_error_category().message( hr ).c_str() );
+		}
+	}
+	else
+	{
+		// A depth texture is sampled after drawing: it can't be multisampled.
+		static std::atomic_bool s_bWarned{ false };
+		if ( !s_bWarned.exchange( true ) )
+		{
+			Warning( "Depth texture %s can't be drawn into with a multisampled render target: it draws "
+				"with a shared depth buffer instead.\n", depth.m_DebugName.String() );
+		}
+	}
+#else
+	(void)hDepth;
+#endif
+
+	return GetCompatibleDepthSurface( nWidth, nHeight, type, nQuality );
 }
 
 void CShaderAPIDx8::SetMultisampleRenderTarget0( ShaderAPITextureHandle_t hTexture, bool bBackBuffer )
@@ -7747,6 +7994,12 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 	// dimhotepus: Texture whose multisampled surface is drawn into instead.
 	ShaderAPITextureHandle_t hMultisampleTarget = INVALID_SHADERAPI_TEXTURE_HANDLE;
 
+	s1::win::com::com_ptr<IDirect3DSurface9> pZSurface;
+	// dimhotepus: The depth buffer is a pooled or multisampled one, not the
+	// texture's own or the default one: the viewport limits go by the color
+	// target, a pooled one can be bigger.
+	bool bViewportByColor = false;
+
 	if ( colorTextureHandle == SHADER_RENDERTARGET_BACKBUFFER )
 	{
 		pColorSurface = m_pBackBufferSurface;
@@ -7756,14 +8009,49 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 		UnbindTexture( colorTextureHandle );
 
 		// dimhotepus: Render target 0 only, render targets must have the same
-		// samples.  Not without the default depth buffer it is drawn with.
-		if ( nRenderTargetID == 0 && m_pZBufferSurface && TextureIsAllocated( colorTextureHandle ) &&
-			 GetTexture( colorTextureHandle ).m_pMultisampleSurface )
+		// samples.  Not without the default depth buffer whose samples it has.
+		if ( nRenderTargetID == 0 && m_pZBufferSurface && TextureIsAllocated( colorTextureHandle ) )
 		{
-			pColorSurface = GetTexture( colorTextureHandle ).m_pMultisampleSurface;
-			hMultisampleTarget = colorTextureHandle;
+			// As mat_antialias_rendertargets wants it now.
+			UpdateMultisampleSurface( colorTextureHandle );
+
+			Texture_t &texture = GetTexture( colorTextureHandle );
+			if ( texture.m_pMultisampleSurface )
+			{
+				// A depth buffer of its samples: the default one when it fits,
+				// as the scene shares it with the back buffer in LDR.  A pooled
+				// one else, or the multisampled one of its own depth buffer.
+				D3DSURFACE_DESC desc;
+				if ( depthTextureHandle != SHADER_RENDERTARGET_NONE &&
+					 SUCCEEDED( texture.m_pMultisampleSurface->GetDesc( &desc ) ) )
+				{
+					pZSurface = depthTextureHandle == SHADER_RENDERTARGET_DEPTHBUFFER
+						? GetCompatibleDepthSurface( desc.Width, desc.Height, desc.MultiSampleType, desc.MultiSampleQuality )
+						: GetMultisampleDepthSurface( depthTextureHandle, desc.Width, desc.Height, desc.MultiSampleType, desc.MultiSampleQuality );
+				}
+
+				if ( pZSurface || depthTextureHandle == SHADER_RENDERTARGET_NONE )
+				{
+					pColorSurface = texture.m_pMultisampleSurface;
+					hMultisampleTarget = colorTextureHandle;
+					bViewportByColor = true;
+				}
+				else
+				{
+					// No depth buffer of its samples: drawn into the texture,
+					// without anti-aliasing until it is created again.  What it
+					// drew is kept.
+					if ( texture.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY )
+					{
+						ResolveMultisampleSurface( colorTextureHandle );
+					}
+					ReleaseMultisampleSurface( colorTextureHandle );
+					texture.m_Flags = static_cast<unsigned short>( texture.m_Flags | Texture_t::IS_MULTISAMPLE_FAILED );
+				}
+			}
 		}
-		else
+
+		if ( hMultisampleTarget == INVALID_SHADERAPI_TEXTURE_HANDLE )
 		{
 			// get the texture
 			pColorSurface = std::move( GetTextureSurface( colorTextureHandle ) );
@@ -7779,21 +8067,29 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 
 	HRESULT hr;
 
-	s1::win::com::com_ptr<IDirect3DSurface9> pZSurface;
-	if ( hMultisampleTarget != INVALID_SHADERAPI_TEXTURE_HANDLE &&
-		 depthTextureHandle != SHADER_RENDERTARGET_NONE )
-	{
-		// dimhotepus: The default depth buffer has the samples of the multisampled
-		// surface, the texture's own depth buffer has none: the scene shares the
-		// depth buffer with the back buffer, as in LDR.
-		pZSurface = m_pZBufferSurface;
-	}
-	else if ( depthTextureHandle == SHADER_RENDERTARGET_DEPTHBUFFER )
+	// dimhotepus: A multisampled surface got its depth buffer above.
+	const bool bDepthChosen = hMultisampleTarget != INVALID_SHADERAPI_TEXTURE_HANDLE;
+	if ( !bDepthChosen && depthTextureHandle == SHADER_RENDERTARGET_DEPTHBUFFER )
 	{
 		// using the default depth buffer
-		pZSurface = m_pZBufferSurface;
+		if ( colorTextureHandle == SHADER_RENDERTARGET_BACKBUFFER )
+		{
+			pZSurface = m_pZBufferSurface;
+		}
+		else
+		{
+			// dimhotepus: Or a pooled one of the texture's samples when it does not
+			// fit: textures have no own ones (DoRenderTargetsNeedSeparateDepthBuffer).
+			D3DSURFACE_DESC desc;
+			if ( SUCCEEDED( pColorSurface->GetDesc( &desc ) ) )
+			{
+				pZSurface = GetCompatibleDepthSurface( desc.Width, desc.Height, desc.MultiSampleType, desc.MultiSampleQuality );
+			}
+			// Raw pointers: _com_ptr_t compares by QueryInterface.
+			bViewportByColor = pZSurface.GetInterfacePtr() != m_pZBufferSurface.GetInterfacePtr();
+		}
 	}
-	else if ( depthTextureHandle != SHADER_RENDERTARGET_NONE )
+	else if ( !bDepthChosen && depthTextureHandle != SHADER_RENDERTARGET_NONE )
 	{
 		UnbindTexture( depthTextureHandle );
 
@@ -7891,10 +8187,10 @@ void CShaderAPIDx8::SetRenderTargetEx( int nRenderTargetID, ShaderAPITextureHand
 	// the viewport limits.
 	if ( m_UsingTextureRenderTarget && nRenderTargetID == 0 )
 	{
-		// dimhotepus: Not by the default depth buffer of a multisampled surface:
-		// it can be bigger.
+		// dimhotepus: Not by a pooled depth buffer or the default one of a
+		// multisampled surface: it can be bigger.
 		D3DSURFACE_DESC  desc;
-		hr = !pZSurface || hMultisampleTarget != INVALID_SHADERAPI_TEXTURE_HANDLE
+		hr = !pZSurface || bViewportByColor
 			? pColorSurface->GetDesc( &desc )
 			: pZSurface->GetDesc( &desc );
 		Assert( !FAILED(hr) );
@@ -7939,8 +8235,16 @@ ImageFormat CShaderAPIDx8::GetNearestRenderTargetFormat( ImageFormat fmt ) const
 
 bool CShaderAPIDx8::DoRenderTargetsNeedSeparateDepthBuffer() const
 {
+#if !defined( DX_TO_GL_ABSTRACTION )
+	// dimhotepus: No, with anti-aliasing on too: SetRenderTargetEx gives them
+	// the default depth buffer when it fits, else a pooled one of their
+	// samples (GetCompatibleDepthSurface).  An own one each was a depth buffer
+	// of the screen's size for each frame buffer copy.
+	return false;
+#else
 	LOCK_SHADERAPI();
 	return GetBackBufferMultiSampleType() != D3DMULTISAMPLE_NONE;
+#endif
 }
 
 

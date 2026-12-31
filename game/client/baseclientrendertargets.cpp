@@ -11,6 +11,8 @@
 #include "materialsystem/imaterialsystemhardwareconfig.h"	// Hardware config checks
 #include "tier0/icommandline.h"
 
+// dimhotepus: The water and monitor views are anti-aliased as the scene
+// (mat_antialias), while mat_antialias_rendertargets is 1.
 ITexture* CBaseClientRenderTargets::CreateWaterReflectionTexture( IMaterialSystem* pMaterialSystem, int iSize )
 {
 	return pMaterialSystem->CreateNamedRenderTargetTextureEx2(
@@ -19,7 +21,7 @@ ITexture* CBaseClientRenderTargets::CreateWaterReflectionTexture( IMaterialSyste
 		pMaterialSystem->GetBackBufferFormat(), 
 		MATERIAL_RT_DEPTH_SHARED, 
 		TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT,
-		CREATERENDERTARGETFLAGS_HDR );
+		CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW );
 }
 
 ITexture* CBaseClientRenderTargets::CreateWaterRefractionTexture( IMaterialSystem* pMaterialSystem, int iSize )
@@ -31,7 +33,7 @@ ITexture* CBaseClientRenderTargets::CreateWaterRefractionTexture( IMaterialSyste
 		IMAGE_FORMAT_RGBA8888, 
 		MATERIAL_RT_DEPTH_SHARED, 
 		TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT,
-		CREATERENDERTARGETFLAGS_HDR );
+		CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW );
 }
 
 ITexture* CBaseClientRenderTargets::CreateCameraTexture( IMaterialSystem* pMaterialSystem, int iSize )
@@ -42,7 +44,7 @@ ITexture* CBaseClientRenderTargets::CreateCameraTexture( IMaterialSystem* pMater
 		pMaterialSystem->GetBackBufferFormat(),
 		MATERIAL_RT_DEPTH_SHARED, 
 		0,
-		CREATERENDERTARGETFLAGS_HDR );
+		CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW );
 }
 
 //-----------------------------------------------------------------------------

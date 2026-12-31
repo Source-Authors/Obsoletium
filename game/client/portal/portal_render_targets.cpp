@@ -15,6 +15,11 @@
 // Input  : pMaterialSystem - material system passed in from the engine
 // Output : ITexture* - the created texture
 //-----------------------------------------------------------------------------
+// dimhotepus: The portal and water views are anti-aliased as the scene
+// (mat_antialias), while mat_antialias_rendertargets is 1.  The water ones of
+// portal views keep their own depth buffers (multisampled then).  Not
+// _rt_DepthDoubler: only copied into (UpdateDepthDoublerTexture), never drawn
+// into, so it has the anti-aliasing of the view it is copied from.
 ITexture* CPortalRenderTargets::InitPortal1Texture( IMaterialSystem* pMaterialSystem )
 {
 	if ( IsX360() )
@@ -30,7 +35,7 @@ ITexture* CPortalRenderTargets::InitPortal1Texture( IMaterialSystem* pMaterialSy
 		pMaterialSystem->GetBackBufferFormat(),
 		MATERIAL_RT_DEPTH_SHARED, 
 		0,
-		CREATERENDERTARGETFLAGS_HDR );
+		CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW );
 }
 
 ITexture* CPortalRenderTargets::GetPortal1Texture()
@@ -60,7 +65,7 @@ ITexture* CPortalRenderTargets::InitPortal2Texture( IMaterialSystem* pMaterialSy
 		pMaterialSystem->GetBackBufferFormat(),
 		MATERIAL_RT_DEPTH_SHARED, 
 		0,
-		CREATERENDERTARGETFLAGS_HDR );
+		CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW );
 }
 
 ITexture* CPortalRenderTargets::GetPortal2Texture()
@@ -108,7 +113,7 @@ void CPortalRenderTargets::InitPortalWaterTextures( IMaterialSystem* pMaterialSy
 			pMaterialSystem->GetBackBufferFormat(), 
 			MATERIAL_RT_DEPTH_SEPARATE, 
 			TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT,
-			CREATERENDERTARGETFLAGS_HDR ) );
+			CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW ) );
 
 	m_WaterReflectionTextures[1].Init( 
 		pMaterialSystem->CreateNamedRenderTargetTextureEx2(
@@ -117,7 +122,7 @@ void CPortalRenderTargets::InitPortalWaterTextures( IMaterialSystem* pMaterialSy
 			pMaterialSystem->GetBackBufferFormat(), 
 			MATERIAL_RT_DEPTH_SEPARATE,
 			TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT,
-			CREATERENDERTARGETFLAGS_HDR ) );
+			CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW ) );
 
 
 	//Refractions
@@ -129,7 +134,7 @@ void CPortalRenderTargets::InitPortalWaterTextures( IMaterialSystem* pMaterialSy
 			IMAGE_FORMAT_RGBA8888, 
 			MATERIAL_RT_DEPTH_SEPARATE,
 			TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT,
-			CREATERENDERTARGETFLAGS_HDR ) );
+			CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW ) );
 
 	m_WaterRefractionTextures[1].Init( 
 		pMaterialSystem->CreateNamedRenderTargetTextureEx2(
@@ -139,7 +144,7 @@ void CPortalRenderTargets::InitPortalWaterTextures( IMaterialSystem* pMaterialSy
 			IMAGE_FORMAT_RGBA8888, 
 			MATERIAL_RT_DEPTH_SEPARATE,
 			TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT,
-			CREATERENDERTARGETFLAGS_HDR ) );
+			CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW ) );
 }
 
 ITexture* CPortalRenderTargets::GetWaterReflectionTextureForStencilDepth( int iStencilDepth )

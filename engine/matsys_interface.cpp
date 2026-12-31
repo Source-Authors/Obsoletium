@@ -1128,6 +1128,8 @@ static ITexture *CreatePowerOfTwoFBTexture( void )
 		CREATERENDERTARGETFLAGS_HDR );
 }
 
+// dimhotepus: The water and monitor views are anti-aliased as the scene
+// (mat_antialias), while mat_antialias_rendertargets is 1.
 static ITexture *CreateWaterReflectionTexture( void )
 {
 	return materials->CreateNamedRenderTargetTextureEx2(
@@ -1136,7 +1138,7 @@ static ITexture *CreateWaterReflectionTexture( void )
 		materials->GetBackBufferFormat(), 
 		MATERIAL_RT_DEPTH_SHARED, 
 		TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT,
-		CREATERENDERTARGETFLAGS_HDR );
+		CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW );
 }
 
 static ITexture *CreateWaterRefractionTexture( void )
@@ -1148,7 +1150,7 @@ static ITexture *CreateWaterRefractionTexture( void )
 		IMAGE_FORMAT_RGBA8888, 
 		MATERIAL_RT_DEPTH_SHARED, 
 		TEXTUREFLAGS_CLAMPS | TEXTUREFLAGS_CLAMPT,
-		CREATERENDERTARGETFLAGS_HDR );
+		CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW );
 }
 
 static ITexture *CreateCameraTexture( void )
@@ -1159,7 +1161,7 @@ static ITexture *CreateCameraTexture( void )
 		materials->GetBackBufferFormat(),
 		MATERIAL_RT_DEPTH_SHARED, 
 		0,
-		CREATERENDERTARGETFLAGS_HDR );
+		CREATERENDERTARGETFLAGS_HDR | CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW );
 }
 
 static ITexture *CreateBuildCubemaps16BitTexture( void )
@@ -1320,8 +1322,9 @@ void InitWellKnownRenderTargets( void )
 
 	// dimhotepus: Float HDR draws the scene into _rt_FullFrameFB, not into the
 	// back buffer: with anti-aliasing on, the shader API draws it through a
-	// multisampled copy, as LDR draws into the multisampled back buffer.  Only
-	// the scene: water and monitor views stay single-sampled, as in LDR.
+	// multisampled copy, as LDR draws into the multisampled back buffer.  The
+	// water and monitor views get theirs with CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW
+	// (mat_antialias_rendertargets), in LDR too.
 	// EnableHDR re-creates the targets when the HDR type changes.
 	const int nSceneFlags = g_pMaterialSystemHardwareConfig->GetHDRType() == HDR_TYPE_FLOAT
 		? CREATERENDERTARGETFLAGS_MULTISAMPLE

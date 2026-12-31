@@ -197,6 +197,7 @@ static_assert(Texture_t::IS_MULTISAMPLE_DIRTY <=
               "Texture flags must fit m_Flags.");
 
 void Texture_t::MultisampleTarget_t::Release() {
+  SafeRelease(m_pDSV);
   SafeRelease(m_pSRV);
   SafeRelease(m_pRTV[0]);
   SafeRelease(m_pRTV[1]);
@@ -744,6 +745,79 @@ bool CreateMultisampleTarget(Texture_t &tex, const DXGI_SAMPLE_DESC &samples,
       SafeRelease(ms.m_pSRV);
     }
   }
+
+  ms.m_Samples = samples;
+  ms.m_Format = format;
+  hr = S_OK;
+  return true;
+}
+
+bool CreateMultisampleDepthTarget(Texture_t &tex,
+                                  const DXGI_SAMPLE_DESC &samples,
+                                  const char *&pReason, HRESULT &hr) {
+  tex.m_Multisample.Release();
+  pReason = nullptr;
+  hr = S_OK;
+
+  if (samples.Count < 2) {
+    pReason = "the render target is not multisampled";
+    return false;
+  }
+  if (!(tex.m_Flags & Texture_t::IS_DEPTH_STENCIL) ||
+      tex.m_Copies.Count() != 1 || !tex.Current().m_pResource) {
+    pReason = "it is a depth texture, sampled after drawing";
+    return false;
+  }
+
+  D3D11_RESOURCE_DIMENSION dimension{D3D11_RESOURCE_DIMENSION_UNKNOWN};
+  tex.Current().m_pResource->GetType(&dimension);
+  if (dimension != D3D11_RESOURCE_DIMENSION_TEXTURE2D) {
+    pReason = "it is not a 2D depth buffer";
+    return false;
+  }
+
+  // Its typeless format's depth format: only drawn with, never sampled.
+  D3D11_TEXTURE2D_DESC desc;
+  static_cast<ID3D11Texture2D *>(tex.Current().m_pResource.GetInterfacePtr())
+      ->GetDesc(&desc);
+  const DXGI_FORMAT format{GetDepthViewFormat(desc.Format)};
+
+  UINT levels{0};
+  if (FAILED(Device()->CheckMultisampleQualityLevels(format, samples.Count,
+                                                     &levels)) ||
+      samples.Quality >= levels) {
+    pReason = "its format can't have the samples of the render target";
+    return false;
+  }
+
+  Texture_t::MultisampleTarget_t &ms = tex.m_Multisample;
+
+  desc.MipLevels = 1;
+  desc.ArraySize = 1;
+  desc.Format = format;
+  desc.SampleDesc = samples;
+  desc.Usage = D3D11_USAGE_DEFAULT;
+  desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+  desc.CPUAccessFlags = 0;
+  desc.MiscFlags = 0;
+  hr = Device()->CreateTexture2D(&desc, nullptr, &ms.m_pTexture);
+  if (FAILED(hr)) {
+    ms.Release();
+    pReason = "ID3D11Device::CreateTexture2D failed";
+    return false;
+  }
+  SetName(ms.m_pTexture, tex.m_DebugName.String(), " MSAA");
+
+  D3D11_DEPTH_STENCIL_VIEW_DESC dsv{};
+  dsv.Format = format;
+  dsv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DMS;
+  hr = Device()->CreateDepthStencilView(ms.m_pTexture, &dsv, &ms.m_pDSV);
+  if (FAILED(hr)) {
+    ms.Release();
+    pReason = "ID3D11Device::CreateDepthStencilView failed";
+    return false;
+  }
+  SetName(ms.m_pDSV, tex.m_DebugName.String(), " MSAA DSV");
 
   ms.m_Samples = samples;
   ms.m_Format = format;

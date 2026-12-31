@@ -172,6 +172,10 @@ enum InternalTextureFlags
 	// dimhotepus: Render target drawn through a multisampled copy
 	// (CREATERENDERTARGETFLAGS_MULTISAMPLE, TEXTURE_CREATE_MULTISAMPLE).
 	TEXTUREFLAGSINTERNAL_MULTISAMPLE		= 0x00000200,
+	// dimhotepus: The same for a view's render texture, while
+	// mat_antialias_rendertargets is 1 (CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW,
+	// TEXTURE_CREATE_MULTISAMPLE_VIEW).
+	TEXTUREFLAGSINTERNAL_MULTISAMPLE_VIEW	= 0x00000400,
 };
 
 static int  GetThreadId();
@@ -1675,6 +1679,14 @@ void CTexture::InitRenderTarget(
 	{
 		m_nInternalFlags &= ~TEXTUREFLAGSINTERNAL_MULTISAMPLE;
 	}
+	if ( renderTargetFlags & CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW )
+	{
+		m_nInternalFlags |= TEXTUREFLAGSINTERNAL_MULTISAMPLE_VIEW;
+	}
+	else
+	{
+		m_nInternalFlags &= ~TEXTUREFLAGSINTERNAL_MULTISAMPLE_VIEW;
+	}
 
 	m_nOriginalRenderTargetType = type;
 	m_RenderTargetSizeMode = sizeMode;
@@ -1869,6 +1881,10 @@ bool CTexture::AllocateShaderAPITextures()
 		if ( m_nInternalFlags & TEXTUREFLAGSINTERNAL_MULTISAMPLE )
 		{
 			nCreateFlags |= TEXTURE_CREATE_MULTISAMPLE;
+		}
+		if ( m_nInternalFlags & TEXTUREFLAGSINTERNAL_MULTISAMPLE_VIEW )
+		{
+			nCreateFlags |= TEXTURE_CREATE_MULTISAMPLE_VIEW;
 		}
 
 		// This here is simply so we can use a different call to

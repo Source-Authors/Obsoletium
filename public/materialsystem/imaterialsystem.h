@@ -299,6 +299,10 @@ private:
 // dimhotepus: Draw into a multisampled copy with the back buffer's anti-aliasing,
 // resolved into the texture when it is read.  No effect without anti-aliasing.
 #define CREATERENDERTARGETFLAGS_MULTISAMPLE	0x00000020
+// dimhotepus: As CREATERENDERTARGETFLAGS_MULTISAMPLE, for render textures of
+// views (water reflection / refraction, monitors, portals): only while
+// mat_antialias_rendertargets is 1.
+#define CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW	0x00000040
 
 //-----------------------------------------------------------------------------
 // allowed stencil operations. These match the d3d operations

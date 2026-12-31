@@ -148,10 +148,12 @@ struct Texture_t {
   // m_NumCopies resources.
   CUtlVector<TextureResourceDx11_t> m_Copies;
 
-  // dimhotepus: Render target with TEXTURE_CREATE_MULTISAMPLE when the scene is
-  // multisampled: drawn into this multisampled copy (scene samples and depth
-  // buffer) instead of the texture, which gets resolved from it when read.
-  // See CShaderAPIDx11::UpdateMultisampleTarget.
+  // dimhotepus: Render target with TEXTURE_CREATE_MULTISAMPLE (or _VIEW) when
+  // the scene is multisampled: drawn into this multisampled copy (scene sample
+  // count) instead of the texture, which gets resolved from it when read.
+  // See CShaderAPIDx11::UpdateMultisampleTarget.  A depth buffer
+  // (IS_DEPTH_STENCIL): its multisampled counterpart such a copy draws with,
+  // m_pDSV only, see CShaderAPIDx11::GetMultisampleDepthBuffer.
   struct MultisampleTarget_t {
     s1::win::com::com_ptr<ID3D11Texture2D> m_pTexture;
     // Linear and sRGB render target views (the same without an sRGB variant).
@@ -159,6 +161,8 @@ struct Texture_t {
     // Texture2DMS view the weighted resolve of float formats reads, nullptr
     // when ResolveSubresource resolves it.
     s1::win::com::com_ptr<ID3D11ShaderResourceView> m_pSRV;
+    // Depth stencil view of a depth buffer's counterpart.
+    s1::win::com::com_ptr<ID3D11DepthStencilView> m_pDSV;
     DXGI_SAMPLE_DESC m_Samples{1, 0};
     // Typed format of the linear views, ResolveSubresource resolves in it.
     DXGI_FORMAT m_Format{DXGI_FORMAT_UNKNOWN};
@@ -229,6 +233,13 @@ bool CreateD3DDepthTexture(Texture_t &tex, ImageFormat renderFormat,
 [[nodiscard]] bool CreateMultisampleTarget(Texture_t &tex,
                                            const DXGI_SAMPLE_DESC &samples,
                                            const char *&pReason, HRESULT &hr);
+// dimhotepus: Creates tex.m_Multisample (m_pTexture, m_pDSV) with |samples|
+// for the depth buffer |tex| (IS_DEPTH_STENCIL, not a depth texture: those
+// are sampled), at its size and depth format.  Failure as above.
+[[nodiscard]] bool CreateMultisampleDepthTarget(Texture_t &tex,
+                                                const DXGI_SAMPLE_DESC &samples,
+                                                const char *&pReason,
+                                                HRESULT &hr);
 
 // Texture image upload.  |face| is a cube face or a z slice of a volume
 // texture.

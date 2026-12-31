@@ -86,7 +86,10 @@ enum CreateTextureFlags_t
 	// dimhotepus: Render target drawn through a multisampled copy, see
 	// CREATERENDERTARGETFLAGS_MULTISAMPLE.  Was the dead TEXTURE_CREATE_UNUSED4.
 	TEXTURE_CREATE_MULTISAMPLE         = 0x0400,
-	TEXTURE_CREATE_UNUSED5		       = 0x0800,	// Dead
+	// dimhotepus: As TEXTURE_CREATE_MULTISAMPLE while mat_antialias_rendertargets
+	// is 1, see CREATERENDERTARGETFLAGS_MULTISAMPLE_VIEW.  Was the dead
+	// TEXTURE_CREATE_UNUSED5.
+	TEXTURE_CREATE_MULTISAMPLE_VIEW    = 0x0800,
 	TEXTURE_CREATE_UNFILTERABLE_OK     = 0x1000,
 	TEXTURE_CREATE_CANCONVERTFORMAT    = 0x2000,	// 360 only, allow format conversions at load
 	TEXTURE_CREATE_SRGB                = 0x4000,	// Posix/GL only, for textures which are SRGB-readable

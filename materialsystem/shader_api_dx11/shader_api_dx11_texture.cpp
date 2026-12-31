@@ -36,6 +36,27 @@ static ConVar mat_texture_limit(
     "texture memory it uses in a frame."
     " Useful for identifying performance cliffs. The value is in kilobytes.");
 
+// dimhotepus: The render textures of views (TEXTURE_CREATE_MULTISAMPLE_VIEW:
+// water, monitors, portals) are anti-aliased as the scene.  Read when such a
+// texture becomes render target 0, so a change applies from the next view
+// drawn into it.  The DX9 shader API has the same.
+static ConVar mat_antialias_rendertargets(
+    "mat_antialias_rendertargets", "1", FCVAR_ARCHIVE,
+    "Anti-alias water reflections and refractions, monitors and portal views "
+    "as the scene (mat_antialias): 1 = on, 0 = off.");
+
+namespace {
+
+// dimhotepus: Whether a render target of these creation flags is drawn through
+// a multisampled copy when the scene is multisampled.
+[[nodiscard]] bool IsMultisampleWanted(int creation_flags) {
+  return (creation_flags & TEXTURE_CREATE_MULTISAMPLE) != 0 ||
+         ((creation_flags & TEXTURE_CREATE_MULTISAMPLE_VIEW) != 0 &&
+          mat_antialias_rendertargets.GetBool());
+}
+
+}  // namespace
+
 // FIXME!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 // Could keep a free-list for this instead of linearly searching.  We
 // don't create textures all the time, so this is probably fine for now.
@@ -955,10 +976,14 @@ ImageFormat CShaderAPIDx11::GetNearestRenderTargetFormat( ImageFormat fmt ) cons
 
 bool CShaderAPIDx11::DoRenderTargetsNeedSeparateDepthBuffer() const
 {
-	LOCK_SHADERAPI();
-	// D3D11 needs depth buffers matching render target sample count: the
-	// multisampled scene depth buffer can't be used with texture targets.
-	return g_pShaderDeviceDx11->IsAAEnabled();
+	// dimhotepus: No, with anti-aliasing on too.  D3D11 needs depth buffers
+	// matching the render target's size and sample count: CommitRenderTargets
+	// gives texture targets the scene depth buffer when it matches, else a
+	// pooled one of their size and samples, shared by the targets of that size.
+	// An own one each was a depth buffer of the screen's size for each frame
+	// buffer copy, and an anti-aliasing change (ReconfigureMode) didn't re-create
+	// the textures to add or drop them.
+	return false;
 }
 
 //-----------------------------------------------------------------------------
@@ -1381,6 +1406,82 @@ ID3D11DepthStencilView *CShaderAPIDx11::GetPooledDepthBuffer(UINT width,
   return m_PooledDepthBuffers.Tail().m_pDSV.GetInterfacePtr();
 }
 
+//-----------------------------------------------------------------------------
+// dimhotepus: Depth buffer of the multisampled copy render target 0 draws
+// into: the multisampled one of the texture's own depth buffer
+// (MATERIAL_RT_DEPTH_SEPARATE: water views inside portal views draw in turns,
+// each into its own pair), else the scene one when it matches, as LDR draws
+// the scene with it, else a pooled one.  Null when none can be made.
+//-----------------------------------------------------------------------------
+ID3D11DepthStencilView *CShaderAPIDx11::GetMultisampleDepthBuffer(
+    const DXGI_SAMPLE_DESC &samples, UINT width, UINT height) {
+  if (m_hDepthTarget != SHADER_RENDERTARGET_DEPTHBUFFER &&
+      m_hDepthTarget != SHADER_RENDERTARGET_NONE &&
+      TextureIsAllocated(m_hDepthTarget)) {
+    // Of the color target's size, as D3D11 needs (else a pooled one, as for
+    // single-sampled targets).
+    Texture_t &depth = GetTexture(m_hDepthTarget);
+    Texture_t::MultisampleTarget_t &ms = depth.m_Multisample;
+    const bool same_size{static_cast<UINT>(depth.GetWidth()) == width &&
+                         static_cast<UINT>(depth.GetHeight()) == height};
+    if (same_size && ms.IsValid() && ms.m_Samples.Count == samples.Count &&
+        ms.m_Samples.Quality == samples.Quality)
+      return ms.m_pDSV.GetInterfacePtr();
+
+    // Made once per sample count.
+    if (same_size && depth.m_nMultisampleFailedCount != samples.Count) {
+      const char *reason{nullptr};
+      HRESULT hr{S_OK};
+      if (CreateMultisampleDepthTarget(depth, samples, reason, hr)) {
+        depth.m_nMultisampleFailedCount = 0;
+        return ms.m_pDSV.GetInterfacePtr();
+      }
+
+      depth.m_nMultisampleFailedCount = samples.Count;
+      Warning("Depth buffer %s (%dx%d) of a multisampled render target is "
+              "shared (%u samples, quality %u): %s%s%s.\n",
+              depth.m_DebugName.String(), depth.GetWidth(), depth.GetHeight(),
+              samples.Count, samples.Quality, reason,
+              FAILED(hr) ? " w/e " : "",
+              FAILED(hr) ? win::com::com_error_category().message(hr).c_str()
+                         : "");
+    }
+  }
+
+  if (width == g_pShaderDeviceDx11->SceneWidth() &&
+      height == g_pShaderDeviceDx11->SceneHeight() &&
+      samples.Count == g_pShaderDeviceDx11->SceneSampleCount() &&
+      samples.Quality == g_pShaderDeviceDx11->SceneSampleQuality())
+    return g_pShaderDeviceDx11->D3D11DepthStencilView();
+
+  // Pooled depth buffers have quality 0, as copies of other sizes
+  // (UpdateMultisampleTarget).  A copy with the scene's quality gets none only
+  // when the scene changed while it was bound: the next SetRenderTargetEx
+  // updates it.
+  if (samples.Quality == 0)
+    return GetPooledDepthBuffer(width, height, samples.Count);
+  return nullptr;
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Pooled multisampled depth buffers of another sample count than
+// the scene's: made for an anti-aliasing setting before.  ReconfigureMode
+// keeps the pool (only the device going releases it), so they piled up with
+// every anti-aliasing change (16 MiB for the water targets at 4x).
+//-----------------------------------------------------------------------------
+void CShaderAPIDx11::ReleaseStalePooledDepthBuffers() {
+  const UINT scene_samples{g_pShaderDeviceDx11->SceneSampleCount()};
+  for (intp i = m_PooledDepthBuffers.Count(); --i >= 0;) {
+    const PooledDepth_t &pooled = m_PooledDepthBuffers[i];
+    if (pooled.m_nSamples > 1 && pooled.m_nSamples != scene_samples) {
+      // Bound again at the next commit (D3D11 keeps a bound view alive).
+      if (m_Bound.m_pDSV == pooled.m_pDSV.GetInterfacePtr())
+        m_Bound.m_pDSV = nullptr;
+      m_PooledDepthBuffers.Remove(i);
+    }
+  }
+}
+
 void CShaderAPIDx11::ReleasePooledDepthBuffers() {
   for (auto &pooled : m_PooledDepthBuffers) {
     SafeRelease(pooled.m_pDSV);
@@ -1391,14 +1492,19 @@ void CShaderAPIDx11::ReleasePooledDepthBuffers() {
 
 //-----------------------------------------------------------------------------
 // dimhotepus: Multisampled copies of render target textures
-// (TEXTURE_CREATE_MULTISAMPLE).  Texture render targets are single-sampled.
-// With anti-aliasing on, such a texture gets a multisampled copy of the
-// scene's samples and size: render target 0 draws into it with the scene
-// depth buffer instead of the texture, and the texture is resolved from it
-// when it is used after drawing (weighted by brightness for float formats,
-// see CUtilityShadersDx11::ResolveWeighted and ResolveMultisampleTarget).
-// Float HDR draws the scene into _rt_FullFrameFB, so it gets the
-// anti-aliasing LDR gets from drawing into the multisampled scene target.
+// (TEXTURE_CREATE_MULTISAMPLE, and TEXTURE_CREATE_MULTISAMPLE_VIEW while
+// mat_antialias_rendertargets is 1).  Texture render targets are
+// single-sampled.  With anti-aliasing on, such a texture gets a multisampled
+// copy of the scene's sample count: render target 0 draws into it instead of
+// the texture, with a depth buffer of its size and samples (see
+// GetMultisampleDepthBuffer), and the texture is resolved from it when it is
+// used after drawing (weighted by brightness for float formats, see
+// CUtilityShadersDx11::ResolveWeighted and ResolveMultisampleTarget).  Float
+// HDR draws the scene into _rt_FullFrameFB, so it gets the anti-aliasing LDR
+// gets from drawing into the multisampled scene target; the water, monitor and
+// portal views get the anti-aliasing of the scene.  A copy of the scene's size
+// has its quality too and shares the scene depth buffer, as LDR's scene does;
+// others have quality 0, the quality of pooled depth buffers.
 //
 // The copy is what was drawn, the texture what was resolved or copied into
 // it: as LDR's scene target and its copy textures.  A texture sampled while
@@ -1416,45 +1522,58 @@ void CShaderAPIDx11::ReleasePooledDepthBuffers() {
 //-----------------------------------------------------------------------------
 void CShaderAPIDx11::UpdateMultisampleTarget(ShaderAPITextureHandle_t hTexture) {
   Texture_t &tex = GetTexture(hTexture);
-  if (!(tex.m_CreationFlags & TEXTURE_CREATE_MULTISAMPLE)) return;
+  Texture_t::MultisampleTarget_t &ms = tex.m_Multisample;
+  if (!IsMultisampleWanted(tex.m_CreationFlags)) {
+    if (ms.IsValid()) {
+      // mat_antialias_rendertargets was turned off: what it drew is kept.
+      // Buffered primitives went first (SetRenderTargetEx).
+      if (tex.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY)
+        ResolveMultisampleTarget(hTexture);
+      ReleaseMultisampleTarget(hTexture);
+    }
+    return;
+  }
 
-  // Drawn with the scene depth buffer: the scene's samples and size.
-  const DXGI_SAMPLE_DESC scene{g_pShaderDeviceDx11->SceneSampleCount(),
-                               g_pShaderDeviceDx11->SceneSampleQuality()};
+  // The scene's sample count.  The scene's quality at its size, the scene
+  // depth buffer has it; else 0, as pooled depth buffers.
+  const UINT scene_count{g_pShaderDeviceDx11->SceneSampleCount()};
   const bool is_scene_size{
       static_cast<UINT>(tex.GetWidth()) == g_pShaderDeviceDx11->SceneWidth() &&
       static_cast<UINT>(tex.GetHeight()) == g_pShaderDeviceDx11->SceneHeight()};
+  const DXGI_SAMPLE_DESC samples{
+      scene_count,
+      is_scene_size ? g_pShaderDeviceDx11->SceneSampleQuality() : 0u};
 
-  Texture_t::MultisampleTarget_t &ms = tex.m_Multisample;
   if (ms.IsValid()) {
-    if (is_scene_size && ms.m_Samples.Count == scene.Count &&
-        ms.m_Samples.Quality == scene.Quality)
+    if (ms.m_Samples.Count == samples.Count &&
+        ms.m_Samples.Quality == samples.Quality)
       return;
 
-    // Anti-aliasing or the scene size changed.
+    // Anti-aliasing or the scene size changed: what it drew is kept.
+    if (tex.m_Flags & Texture_t::IS_MULTISAMPLE_DIRTY)
+      ResolveMultisampleTarget(hTexture);
     ReleaseMultisampleTarget(hTexture);
+    // So do the pooled depth buffers of the old sample count.
+    ReleaseStalePooledDepthBuffers();
   }
 
-  if (scene.Count < 2 || tex.m_nMultisampleFailedCount == scene.Count) return;
+  if (samples.Count < 2 || tex.m_nMultisampleFailedCount == samples.Count)
+    return;
 
   const char *reason{nullptr};
   HRESULT hr{S_OK};
-  if (is_scene_size) {
-    if (CreateMultisampleTarget(tex, scene, reason, hr)) {
-      tex.m_nMultisampleFailedCount = 0;
-      return;
-    }
-  } else {
-    reason = "it is not the size of the scene";
+  if (CreateMultisampleTarget(tex, samples, reason, hr)) {
+    tex.m_nMultisampleFailedCount = 0;
+    return;
   }
 
   // Once per sample count: not tried again until it changes.
-  tex.m_nMultisampleFailedCount = scene.Count;
+  tex.m_nMultisampleFailedCount = samples.Count;
   Warning("Render target %s (%dx%d, %s) is drawn without anti-aliasing (%u "
           "samples, quality %u): %s%s%s.\n",
           tex.m_DebugName.String(), tex.GetWidth(), tex.GetHeight(),
-          ImageLoader::GetName(tex.m_StorageFormat), scene.Count,
-          scene.Quality, reason, FAILED(hr) ? " w/e " : "",
+          ImageLoader::GetName(tex.m_StorageFormat), samples.Count,
+          samples.Quality, reason, FAILED(hr) ? " w/e " : "",
           FAILED(hr) ? win::com::com_error_category().message(hr).c_str()
                      : "");
 }
@@ -1663,20 +1782,8 @@ void CShaderAPIDx11::CommitRenderTargets(const ShadowState_t &shadow) {
 
   ID3D11DepthStencilView *dsv = nullptr;
   if (multisample && m_hDepthTarget != SHADER_RENDERTARGET_NONE) {
-    // dimhotepus: The scene depth buffer, as LDR draws the scene with it
-    // (UpdateMultisampleTarget gives the copy its samples and size).  The
-    // texture's own depth buffer is single-sampled.
-    if (rt_width == g_pShaderDeviceDx11->SceneWidth() &&
-        rt_height == g_pShaderDeviceDx11->SceneHeight() &&
-        multisample->m_Samples.Count == g_pShaderDeviceDx11->SceneSampleCount() &&
-        multisample->m_Samples.Quality ==
-            g_pShaderDeviceDx11->SceneSampleQuality()) {
-      dsv = g_pShaderDeviceDx11->D3D11DepthStencilView();
-    } else if (multisample->m_Samples.Quality == 0) {
-      // The scene changed while it was bound (the next SetRenderTargetEx
-      // updates the copy).  Pooled depth buffers have quality 0.
-      dsv = GetPooledDepthBuffer(rt_width, rt_height, rt_samples);
-    }
+    // dimhotepus: A depth buffer of its size and samples.
+    dsv = GetMultisampleDepthBuffer(multisample->m_Samples, rt_width, rt_height);
   } else if (m_hDepthTarget == SHADER_RENDERTARGET_DEPTHBUFFER) {
     const UINT scene_w = g_pShaderDeviceDx11->SceneWidth();
     const UINT scene_h = g_pShaderDeviceDx11->SceneHeight();

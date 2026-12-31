@@ -1007,9 +1007,17 @@ class CShaderAPIDx11 final : public CShaderAPIBase, public IDebugTextureInfo {
   ID3D11DepthStencilView *GetPooledDepthBuffer(UINT width, UINT height,
                                                UINT samples);
   void ReleasePooledDepthBuffers();
+  // dimhotepus: Releases the multisampled ones of another sample count than
+  // the scene's.
+  void ReleaseStalePooledDepthBuffers();
+  // dimhotepus: Depth buffer for the multisampled copy of render target 0 and
+  // m_hDepthTarget, see the definition.
+  [[nodiscard]] ID3D11DepthStencilView *GetMultisampleDepthBuffer(
+      const DXGI_SAMPLE_DESC &samples, UINT width, UINT height);
   // dimhotepus: Multisampled copies of render target textures
-  // (TEXTURE_CREATE_MULTISAMPLE), see Texture_t::m_Multisample.
-  // (Re)creates or releases the copy for the scene's samples and size.
+  // (TEXTURE_CREATE_MULTISAMPLE, _VIEW), see Texture_t::m_Multisample.
+  // (Re)creates or releases the copy for the scene's samples and
+  // mat_antialias_rendertargets.
   void UpdateMultisampleTarget(ShaderAPITextureHandle_t hTexture);
   void ReleaseMultisampleTarget(ShaderAPITextureHandle_t hTexture);
   // Render target 0 is now |hColor|: drawn through its multisampled copy
