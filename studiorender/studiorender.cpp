@@ -388,11 +388,103 @@ void CStudioRender::AddShadow( IMaterial* pMaterial, void* pProxyData, Flashligh
 	state.m_pFlashlightState = pFlashlightState;
 	state.m_pWorldToTexture = pWorldToTexture;
 	state.m_pFlashlightDepthTexture = pFlashlightDepthTexture;
+	state.m_nFirstVarValue = 0;
+	state.m_nVarValueCount = 0;
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Queued studiorender runs here, on the render thread, where Bind
+// calls no proxies.  CStudioRenderContext::AddShadow called the proxy on the
+// main thread and its var sets ran just before this, so the vars hold this
+// shadow's values now.  The next shadow's proxy sets them again before
+// DrawShadows draws, so keep a copy for this shadow's pass.
+//-----------------------------------------------------------------------------
+void CStudioRender::AddProxyShadow( IMaterial* pMaterial, void* pProxyData )
+{
+	AddShadow( pMaterial, pProxyData, NULL, NULL, NULL );
+	ShadowState_t& state = m_ShadowState.Tail();
+	state.m_nFirstVarValue = m_ShadowVarValues.Count();
+
+	IMaterialVar **ppParams = pMaterial->GetShaderParams();
+	const int nParams = pMaterial->ShaderParamCount();
+	for ( int i = 0; i < nParams; ++i )
+	{
+		IMaterialVar *const pVar = ppParams[i];
+		if ( !pVar )
+			continue;
+
+		ShadowVarValue_t value{};
+		value.m_pVar = pVar;
+		value.m_nType = pVar->GetType();
+		switch ( value.m_nType )
+		{
+		case MATERIAL_VAR_TYPE_FLOAT:
+			value.m_Vec[0] = pVar->GetFloatValue();
+			break;
+		case MATERIAL_VAR_TYPE_INT:
+			value.m_nInt = pVar->GetIntValue();
+			break;
+		case MATERIAL_VAR_TYPE_VECTOR:
+			value.m_nVecSize = clamp( pVar->VectorSize(), 1, 4 );
+			pVar->GetVecValue( value.m_Vec, value.m_nVecSize );
+			break;
+		case MATERIAL_VAR_TYPE_TEXTURE:
+			value.m_pTexture = pVar->GetTextureValue();
+			break;
+		case MATERIAL_VAR_TYPE_MATRIX:
+			value.m_Matrix = pVar->GetMatrixValue();
+			break;
+		default:
+			// Strings, materials, undefined: no proxy of a shadow sets them.
+			continue;
+		}
+
+		m_ShadowVarValues.AddToTail( value );
+		++state.m_nVarValueCount;
+	}
+}
+
+void CStudioRender::RestoreShadowVars( const ShadowState_t &state )
+{
+	for ( intp i = 0; i < state.m_nVarValueCount; ++i )
+	{
+		const ShadowVarValue_t &value = m_ShadowVarValues[state.m_nFirstVarValue + i];
+		IMaterialVar *const pVar = value.m_pVar;
+		switch ( value.m_nType )
+		{
+		case MATERIAL_VAR_TYPE_FLOAT:
+			pVar->SetFloatValue( value.m_Vec[0] );
+			break;
+		case MATERIAL_VAR_TYPE_INT:
+			pVar->SetIntValue( value.m_nInt );
+			break;
+		case MATERIAL_VAR_TYPE_VECTOR:
+			pVar->SetVecValue( value.m_Vec, value.m_nVecSize );
+			break;
+		case MATERIAL_VAR_TYPE_TEXTURE:
+			// Only when changed: the set adds and drops texture references.
+			if ( pVar->GetType() != MATERIAL_VAR_TYPE_TEXTURE || pVar->GetTextureValue() != value.m_pTexture )
+			{
+				pVar->SetTextureValue( value.m_pTexture );
+			}
+			break;
+		case MATERIAL_VAR_TYPE_MATRIX:
+			// Only when changed: the set allocates.
+			if ( pVar->GetType() != MATERIAL_VAR_TYPE_MATRIX || pVar->GetMatrixValue() != value.m_Matrix )
+			{
+				pVar->SetMatrixValue( value.m_Matrix );
+			}
+			break;
+		default:
+			break;
+		}
+	}
 }
 
 void CStudioRender::ClearAllShadows()
 {
 	m_ShadowState.RemoveAll();
+	m_ShadowVarValues.RemoveAll();
 }
 
 void CStudioRender::GetFlexStats( )
@@ -519,15 +611,22 @@ void CStudioRender::DrawModel( const DrawModelInfo_t& info, const StudioRenderCo
 		}
 
 		// Draw shadows
+		// dimhotepus: The flashlights and their decals, then the render to texture
+		// shadows (static props), as the world draws them: those darken the decals.
 		if ( !( flags & STUDIORENDER_DRAW_NO_SHADOWS ) )
 		{
-			DrawShadows( info, flags, boneMask );
+			DrawShadows( info, flags, boneMask, ShadowPasses_t::kFlashlight );
 		}
 
 		if( (flags & STUDIORENDER_DRAW_GROUP_MASK) != STUDIORENDER_DRAW_TRANSLUCENT_ONLY &&
 			!( flags & STUDIORENDER_DRAW_NO_SHADOWS ) )
 		{
 			DrawFlashlightDecals( info, info.m_Lod );
+		}
+
+		if ( !( flags & STUDIORENDER_DRAW_NO_SHADOWS ) )
+		{
+			DrawShadows( info, flags, boneMask, ShadowPasses_t::kProjected );
 		}
 	}
 
@@ -599,15 +698,22 @@ void CStudioRender::DrawModelStaticProp( const DrawModelInfo_t& info,
 		}
 
 		// Draw shadows
+		// dimhotepus: The flashlights and their decals, then the render to texture
+		// shadows (static props), as the world draws them: those darken the decals.
 		if ( !( flags & STUDIORENDER_DRAW_NO_SHADOWS ) )
 		{
-			DrawShadows( info, flags, BONE_USED_BY_ANYTHING );
+			DrawShadows( info, flags, BONE_USED_BY_ANYTHING, ShadowPasses_t::kFlashlight );
 		}
 
 		if( (flags & STUDIORENDER_DRAW_GROUP_MASK) != STUDIORENDER_DRAW_TRANSLUCENT_ONLY &&
 			!( flags & STUDIORENDER_DRAW_NO_SHADOWS ) )
 		{
 			DrawFlashlightDecals( info, lod );
+		}
+
+		if ( !( flags & STUDIORENDER_DRAW_NO_SHADOWS ) )
+		{
+			DrawShadows( info, flags, BONE_USED_BY_ANYTHING, ShadowPasses_t::kProjected );
 		}
 	}
 

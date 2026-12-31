@@ -2387,10 +2387,24 @@ void CStudioRenderContext::AddShadow( IMaterial* pMaterial, void* pProxyData,
 		// NOTE: We don't need to make proxies work, because proxies are only ever used
 		// when casting shadows onto props, which we don't do..that feature is disabled.
 		// When casting flashlights onto mdls, which we *do* use, the proxy is NULL.
-		Assert( pProxyData == NULL );
+		// dimhotepus: Shadows on static props are on now (r_shadows_on_static_props).
+		// Their proxy reads game state, so call it here on the main thread, as
+		// InvokeBindProxies does for models: its var sets are queued ahead of
+		// AddProxyShadow, which keeps them for this shadow.  Was: a warning and
+		// no shadow.
 		if ( pProxyData != NULL )
 		{
-			Warning( "Cannot call CStudioRenderContext::AddShadows w/ proxies in queued mode!\n" );
+			if ( !pMaterial )
+			{
+				Assert( 0 );
+				return;
+			}
+
+			if ( pMaterial->HasProxy() )
+			{
+				pMaterial->CallBindProxy( pProxyData );
+			}
+			pCallQueue->QueueCall( g_pStudioRenderImp, &CStudioRender::AddProxyShadow, pMaterial, pProxyData );
 			return;
 		}
 

@@ -27,6 +27,7 @@
 #include "l_studio.h"
 #include "KeyValues.h"
 #include "materialsystem/imaterial.h"
+#include "materialsystem/imaterialvar.h"
 #include "gl_shader.h"
 #include "ivideomode.h"
 #include "cdll_engine_int.h"
@@ -1584,6 +1585,24 @@ static void ShutdownDebugMaterials( void )
 	}
 
 #endif
+}
+
+//-----------------------------------------------------------------------------
+// dimhotepus: Alpha tested shadow casters cut their depth with the texture
+// where their own material maps it, not by the untransformed coordinates.
+//-----------------------------------------------------------------------------
+void CopyDepthWriteTextureTransform( IMaterial *pDepthWriteMaterial, IMaterial *pOriginalMaterial )
+{
+	static unsigned int originalTransformVarCache = 0;
+	IMaterialVar *const pOriginalTransformVar = pOriginalMaterial->FindVarFast( "$basetexturetransform", &originalTransformVarCache );
+	static unsigned int transformVarCache = 0;
+	IMaterialVar *const pTransformVar = pDepthWriteMaterial->FindVarFast( "$basetexturetransform", &transformVarCache );
+	if ( pTransformVar && pOriginalTransformVar )
+	{
+		// Always, as the texture: with mat_queue_mode the value read here can
+		// lag a set still queued, so skipping an equal looking one is unsafe.
+		pTransformVar->SetMatrixValue( pOriginalTransformVar->GetMatrixValue() );
+	}
 }
 
 //-----------------------------------------------------------------------------

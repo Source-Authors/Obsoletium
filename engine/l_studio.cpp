@@ -1253,8 +1253,7 @@ LightingState_t *CModelRender::TimeAverageLightingState( ModelInstanceHandle_t h
 		return pLightingState;
 
 	ModelInstance_t &inst = m_ModelInstances[handle];
-	// dimhotepus: Fix deprecated in C++20 float == enum.
-	if ( inst.m_flLightingTime == to_underlying( CURRENT_LIGHTING_UNINITIALIZED ) )
+	if ( inst.m_flLightingTime == CURRENT_LIGHTING_UNINITIALIZED )
 	{
 		SnapCurrentLightingState( inst, pLightingState );
 		return pLightingState;
@@ -3142,15 +3141,18 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 			// draw just the shadows!
 			robject_t &obj = objectList[shadowObjects[i]];
 			rmodel_t &model = modelList[obj.modelIndex];
-			g_pShadowMgr->SetModelShadowState( obj.instance );
-
-			info.m_pStudioHdr = model.pStudioHdr;
-			info.m_pHardwareData = model.pStudioHWData;
-			info.m_Skin = obj.skin;
-			info.m_pClientEntity = static_cast<void*>(obj.pRenderable);
-			info.m_Lod = obj.lod;
-			info.m_pColorMeshes = obj.pColorMeshes;
-			g_pStudioRender->DrawStaticPropShadows( info, *obj.pMatrix, drawFlags );
+			// dimhotepus: The flashlights here, the render to texture shadows after
+			// the decals below.  Nothing to draw for a prop with none.
+			if ( g_pShadowMgr->SetModelShadowState( obj.instance, IShadowMgrInternal::ModelShadows_t::kFlashlight ) )
+			{
+				info.m_pStudioHdr = model.pStudioHdr;
+				info.m_pHardwareData = model.pStudioHWData;
+				info.m_Skin = obj.skin;
+				info.m_pClientEntity = static_cast<void*>(obj.pRenderable);
+				info.m_Lod = obj.lod;
+				info.m_pColorMeshes = obj.pColorMeshes;
+				g_pStudioRender->DrawStaticPropShadows( info, *obj.pMatrix, drawFlags );
+			}
 		}
 		g_pStudioRender->ClearAllShadows();
 	}
@@ -3172,6 +3174,31 @@ int CModelRender::DrawStaticPropArrayFast( StaticPropRenderInfo_t *pProps, int c
 		info.m_Lod = obj.lod;
 		info.m_pColorMeshes = obj.pColorMeshes;
 		g_pStudioRender->DrawStaticPropDecals( info, *obj.pMatrix );
+	}
+
+	// dimhotepus: NPC and player shadows on the props (r_shadows_on_static_props)
+	// after their decals: the world draws its shadows after its decals, so a
+	// decal in a shadow is shadowed too.  Not tied to r_flashlight_version2.
+	if ( !IsX360() && shadowObjects.Count() )
+	{
+		drawFlags = STUDIORENDER_DRAW_ENTIRE_MODEL;
+		info.m_Decals = STUDIORENDER_DECAL_INVALID;
+		for ( intp i = 0; i < shadowObjects.Count(); i++ )
+		{
+			robject_t &obj = objectList[shadowObjects[i]];
+			rmodel_t &model = modelList[obj.modelIndex];
+			if ( g_pShadowMgr->SetModelShadowState( obj.instance, IShadowMgrInternal::ModelShadows_t::kProjected ) )
+			{
+				info.m_pStudioHdr = model.pStudioHdr;
+				info.m_pHardwareData = model.pStudioHWData;
+				info.m_Skin = obj.skin;
+				info.m_pClientEntity = static_cast<void*>(obj.pRenderable);
+				info.m_Lod = obj.lod;
+				info.m_pColorMeshes = obj.pColorMeshes;
+				g_pStudioRender->DrawStaticPropShadows( info, *obj.pMatrix, drawFlags );
+			}
+		}
+		g_pStudioRender->ClearAllShadows();
 	}
 
 	// Restore the matrices if we're skinning

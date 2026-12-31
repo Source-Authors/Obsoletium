@@ -59,6 +59,10 @@ extern	IMaterial*	g_pMaterialDebugFlat;
 extern	IMaterial*	g_pMaterialDepthWrite[2][2];
 extern	IMaterial*	g_pMaterialSSAODepthWrite[2][2];
 
+// dimhotepus: Copies $basetexturetransform of an alpha tested material to the
+// depth write material that takes its $basetexture.
+void CopyDepthWriteTextureTransform( IMaterial *pDepthWriteMaterial, IMaterial *pOriginalMaterial );
+
 extern  ConVar	r_lightmapcolorscale;
 extern	ConVar	r_decals;
 extern	ConVar	mp_decals;

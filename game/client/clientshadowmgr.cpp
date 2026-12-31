@@ -4307,6 +4307,9 @@ private:
 	IMaterialVar* m_FalloffOffsetVar;
 	IMaterialVar* m_FalloffDistanceVar;
 	IMaterialVar* m_FalloffAmountVar;
+	// dimhotepus: Optional, older ShadowModel shaders have neither.
+	IMaterialVar* m_FalloffBiasVar;
+	IMaterialVar* m_ShadowColorVar;
 };
 
 CShadowModelProxy::CShadowModelProxy()
@@ -4318,6 +4321,8 @@ CShadowModelProxy::CShadowModelProxy()
 	m_FalloffOffsetVar = NULL;
 	m_FalloffDistanceVar = NULL;
 	m_FalloffAmountVar = NULL;
+	m_FalloffBiasVar = NULL;
+	m_ShadowColorVar = NULL;
 }
 
 CShadowModelProxy::~CShadowModelProxy()
@@ -4347,7 +4352,18 @@ bool CShadowModelProxy::Init( IMaterial *pMaterial, KeyValues *pKeyValues )
 	if (!foundVar)
 		return false;
 	m_FalloffAmountVar = pMaterial->FindVar( "$falloffamount", &foundVar, false );
-	return foundVar;
+	if (!foundVar)
+		return false;
+
+	// dimhotepus: The fade bias of a caster fading out and the shadow colour,
+	// as the world shadows get them.  Optional: older shaders lack them.
+	m_FalloffBiasVar = pMaterial->FindVar( "$falloffbias", &foundVar, false );
+	if (!foundVar)
+		m_FalloffBiasVar = NULL;
+	m_ShadowColorVar = pMaterial->FindVar( "$shadowcolor", &foundVar, false );
+	if (!foundVar)
+		m_ShadowColorVar = NULL;
+	return true;
 }
 
 void CShadowModelProxy::OnBind( void *pProxyData )
@@ -4363,6 +4379,20 @@ void CShadowModelProxy::OnBind( void *pProxyData )
 	m_FalloffOffsetVar->SetFloatValue( info.m_FalloffOffset );
 	m_FalloffDistanceVar->SetFloatValue( info.m_MaxDist );
 	m_FalloffAmountVar->SetFloatValue( info.m_FalloffAmount );
+
+	if ( m_FalloffBiasVar )
+	{
+		m_FalloffBiasVar->SetFloatValue( info.m_FalloffBias );
+	}
+
+	if ( m_ShadowColorVar )
+	{
+		// dimhotepus: Not $color: studiorender sets that to the colour modulation
+		// of the static prop (white) before every mesh.
+		unsigned char r, g, b;
+		s_ClientShadowMgr.GetShadowColor( &r, &g, &b );
+		m_ShadowColorVar->SetVecValue( r / 255.0f, g / 255.0f, b / 255.0f );
+	}
 
 	if ( ToolsEnabled() )
 	{

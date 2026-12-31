@@ -145,6 +145,9 @@ BEGIN_VS_SHADER_FLAGS( DepthWrite, "Help for Depth Write", SHADER_NOT_EDITABLE )
 		}
 		DYNAMIC_STATE
 		{
+			// dimhotepus: The engine and studiorender copy it from an alpha tested
+			// caster with its $basetexture.  Identity for the others.
+			SetVertexShaderTextureTransform( VERTEX_SHADER_SHADER_SPECIFIC_CONST_0, BASETEXTURETRANSFORM );
 
 #ifndef _X360
 			if ( !g_pHardwareConfig->HasFastVertexTextures() )

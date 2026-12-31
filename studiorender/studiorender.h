@@ -15,6 +15,7 @@
 #include "materialsystem/imaterialsystem.h" // for LightDesc_t
 // wouldn't have to include these if it weren't for inlines.
 #include "materialsystem/imaterial.h"
+#include "materialsystem/imaterialvar.h"
 #include "mathlib/mathlib.h"
 #include "tier1/utllinkedlist.h"
 #include "tier1/utlvector.h"
@@ -247,6 +248,10 @@ public:
 
 	// Shadow state (affects the models as they are rendered)
 	void AddShadow( IMaterial* pMaterial, void* pProxyData, FlashlightState_t *pFlashlightState, VMatrix *pWorldToTexture, ITexture *pFlashlightDepthTexture );
+	// dimhotepus: A shadow with a proxy (render to texture shadows on static props) when
+	// studiorender is queued: the proxy ran on the main thread, its var sets came first in
+	// the queue.  Keeps a copy of the material's vars for this shadow's pass.
+	void AddProxyShadow( IMaterial* pMaterial, void* pProxyData );
 	void ClearAllShadows();
 
 	// Release/restore material system objects
@@ -370,6 +375,22 @@ private:
 		FlashlightState_t * m_pFlashlightState;
 		VMatrix *			m_pWorldToTexture;
 		ITexture *			m_pFlashlightDepthTexture;
+		// dimhotepus: The vars AddProxyShadow kept, in m_ShadowVarValues (count 0: none).
+		intp				m_nFirstVarValue;
+		intp				m_nVarValueCount;
+	};
+
+	// dimhotepus: A material var of a proxy shadow as its proxy left it.  All the render to
+	// texture shadows share one material, so DrawShadows sets them back before each pass.
+	struct ShadowVarValue_t
+	{
+		IMaterialVar*		m_pVar;
+		MaterialVarType_t	m_nType;
+		int					m_nVecSize;
+		float				m_Vec[4];	// float, vector
+		int					m_nInt;
+		ITexture*			m_pTexture;
+		VMatrix				m_Matrix;
 	};
 
 	struct BodyPartInfo_t
@@ -552,7 +573,11 @@ private:
 	bool PreDrawDecal( IMatRenderContext *pRenderContext, const DrawModelInfo_t &drawInfo );
 	
 	// Draw shadows
-	void DrawShadows( const DrawModelInfo_t& info, int flags, int boneMask );
+	// dimhotepus: Which of the shadow passes DrawShadows draws.
+	enum class ShadowPasses_t { kAll, kFlashlight, kProjected };
+	void DrawShadows( const DrawModelInfo_t& info, int flags, int boneMask, ShadowPasses_t passes = ShadowPasses_t::kAll );
+	// dimhotepus: Sets the vars AddProxyShadow kept back on the shadow's material.
+	void RestoreShadowVars( const ShadowState_t &state );
 
 	// Draw flashlight lighting on decals.
 	void DrawFlashlightDecals( const DrawModelInfo_t& info, int lod );
@@ -595,11 +620,18 @@ private:
 
 	// Stores all shadows to be cast on the current object
 	CUtlVector<ShadowState_t>	m_ShadowState;
+	// dimhotepus: The vars of the proxy shadows in m_ShadowState.
+	CUtlVector<ShadowVarValue_t>	m_ShadowVarValues;
 
 	// dimhotepus: True while DrawShadows draws the model again for each flashlight. The flashlight
 	// mode alone does not tell: the single pass flashlight (r_flashlight_version2) draws the base
 	// pass in it too, and that pass samples the glint.
 	bool m_bInFlashlightPasses{ false };
+
+	// dimhotepus: True while DrawShadows draws the model again for each render to texture
+	// shadow (static props): R_StudioSetupSkinAndLighting skips the meshes the world shadows
+	// skip too (translucent, alpha tested).
+	bool m_bInProjectedShadowPasses{ false };
 
 	matrix3x4_t m_StaticPropRootToWorld;
 	matrix3x4_t	*m_pBoneToWorld;	// bone transformation matrix( comes from queue )

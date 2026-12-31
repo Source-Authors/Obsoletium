@@ -1,5 +1,6 @@
 //	DYNAMIC: "DOWATERFOG"			"0..1"
 //	DYNAMIC: "SKINNING"				"0..1"
+//	DYNAMIC: "COMPRESSED_VERTS"		"0..1"
 
 #include "common_vs_fxc.h"
 
@@ -10,72 +11,92 @@ const float4 cShadowTextureMatrix[3]			:  register( SHADER_SPECIFIC_CONST_0 );
 const float4 cTexOrigin							:  register( SHADER_SPECIFIC_CONST_3 );
 const float4 cTexScale							:  register( SHADER_SPECIFIC_CONST_4 );
 
-// { Shadow falloff offset, 1/Shadow distance, Shadow scale, 0 }
-const float3 cShadowConstants					:  register( SHADER_SPECIFIC_CONST_5 );
+// dimhotepus: The world shadows' fade (CShadowMgr::ComputeDarkness):
+// { falloff offset, 1 / ( max dist - falloff offset ), falloff amount / 255, falloff bias / 255 }
+const float4 cShadowConstants					:  register( SHADER_SPECIFIC_CONST_5 );
 #define flShadowFalloffOffset	cShadowConstants.x
-#define flOneOverShadowDist		cShadowConstants.y
-#define flShadowScale			cShadowConstants.z
+#define flOOShadowFalloffDist	cShadowConstants.y
+#define flShadowFalloffAmount	cShadowConstants.z
+#define flShadowFalloffBias		cShadowConstants.w
 
 
 struct VS_INPUT
 {
 	float4 vPos				: POSITION;
-	float3 vNormal			: NORMAL;
+	// dimhotepus: float4, compressed vertices pack the normal in a UBYTE4.
+	float4 vNormal			: NORMAL;
 	float4 vBoneWeights		: BLENDWEIGHT;
 	float4 vBoneIndices		: BLENDINDICES;
 };
 
 struct VS_OUTPUT
 {
-    float4 projPos			: POSITION;			// Projection-space position	
-	float3 T0				: TEXCOORD0;		// PS wants this to be 4D but VS doesn't? (see original asm sources)
+    float4 projPos			: POSITION;			// Projection-space position
+	// dimhotepus: xy shadow texture coordinates, z fade, w 0 (see below).
+	float4 T0				: TEXCOORD0;
 	float3 T1				: TEXCOORD1;
 	float3 T2				: TEXCOORD2;
 	float  T3				: TEXCOORD3;
-	float4 vColor			: COLOR0;
+	// dimhotepus: For the pixel fog, as the world shadows.
+	float4 worldPos_projPosZ: TEXCOORD4;
 	float  fog				: FOG;
 };
 
 VS_OUTPUT main( const VS_INPUT v )
 {
-	VS_OUTPUT o;
-	
+	VS_OUTPUT o = ( VS_OUTPUT )0;
+
+	// dimhotepus: Static props are compressed on DX9 (dxlevel 90+).
+	float3 vNormal;
+	DecompressVertex_Normal( v.vNormal, vNormal );
+
 	// Perform skinning
 	float3 worldNormal, worldPos;
-	SkinPositionAndNormal( g_bSkinning, v.vPos, v.vNormal, v.vBoneWeights, v.vBoneIndices, worldPos, worldNormal );
+	SkinPositionAndNormal( g_bSkinning, v.vPos, vNormal, v.vBoneWeights, v.vBoneIndices, worldPos, worldNormal );
 
 	// Transform into projection space
-	o.projPos = mul( float4( worldPos, 1 ), cViewProj );
+	float4 projPos = mul( float4( worldPos, 1 ), cViewProj );
+	o.projPos = projPos;
+	projPos.z = dot( float4( worldPos, 1 ), cViewProjZ );
 
 	// Compute fog
-	o.fog = CalcFog( worldPos, o.projPos, g_FogType );
+	o.fog = CalcFog( worldPos, projPos, g_FogType );
+	o.worldPos_projPosZ = float4( worldPos, projPos.z );
 
 	// Transform position into texture space (from 0 to 1)
+	// dimhotepus: The matrix has its translation in w.  dot( worldPos.xyz, row.xyz )
+	// dropped it, which put every vertex outside the shadow.
 	float3 vTexturePos;
-	vTexturePos.x = dot( worldPos.xyz, cShadowTextureMatrix[0].xyz );
-	vTexturePos.y = dot( worldPos.xyz, cShadowTextureMatrix[1].xyz );
-	vTexturePos.z = dot( worldPos.xyz, cShadowTextureMatrix[2].xyz );
+	vTexturePos.x = dot( float4( worldPos, 1 ), cShadowTextureMatrix[0] );
+	vTexturePos.y = dot( float4( worldPos, 1 ), cShadowTextureMatrix[1] );
+	vTexturePos.z = dot( float4( worldPos, 1 ), cShadowTextureMatrix[2] );
 
 	// Figure out the shadow fade amount
-	float flShadowFade = ( vTexturePos.z - flShadowFalloffOffset ) * flOneOverShadowDist;
+	// dimhotepus: As the world shadows: 0 up to the falloff offset, the falloff
+	// amount at the max distance, plus the bias of a caster fading out.  Not
+	// clipped at a distance: like the world shadows it fades out on its own.
+	const float flShadowFade = saturate( flShadowFalloffBias +
+		max( vTexturePos.z - flShadowFalloffOffset, 0.0f ) * flOOShadowFalloffDist * flShadowFalloffAmount );
 
 	// Offset it into the texture
-	o.T0 = vTexturePos * cTexScale + cTexOrigin;
+	o.T0.xy = vTexturePos.xy * cTexScale.xy + cTexOrigin.xy;
+	o.T0.z = flShadowFade;
+	// dimhotepus: The old pixel shader blends by T0.w: 0 keeps an old shadowmodel
+	// .vcs drawing nothing with this vertex shader.
+	o.T0.w = 0.0f;
 
 	// We're doing clipping by using texkill
 	o.T1.xyz = vTexturePos.xyz;		// Also clips when shadow z < 0 !
-	o.T2.xyz = float3( 1.0f, 1.0f, 1.0f ) - vTexturePos.xyz;
-	o.T2.z = 1.0f - flShadowFade;	// Clips when shadow z > shadow distance	
+	o.T2.xy = float2( 1.0f, 1.0f ) - vTexturePos.xy;
+	o.T2.z = 1.0f;
 
 	// We're doing backface culling by using texkill also (wow yucky)
 	// --------------------------------------------------------------
 	// Transform z component of normal in texture space
 	// If it's negative, then don't draw the pixel
-	o.T3 = dot( worldNormal, -cShadowTextureMatrix[2] );
-
-	// Shadow color, falloff
-	o.vColor.xyz = cModulationColor.xyz;
-	o.vColor.w = flShadowFade * flShadowScale;
+	// dimhotepus: Normalized, minus the world shadows' BACKFACE_EPSILON: faces
+	// edge-on to a straight down shadow got it smeared down their sides.
+	o.T3 = dot( normalize( worldNormal ), -cShadowTextureMatrix[2].xyz ) - 0.01f;
 
 	return o;
 }

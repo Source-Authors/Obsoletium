@@ -737,6 +737,9 @@ void Shader_SetChainTextureState( IMatRenderContext *pRenderContext, SurfaceHand
 			{
 				pAlphaRefVar->SetFloatValue( pOriginalAlphaRefVar->GetFloatValue() );
 			}
+
+			// dimhotepus: And where its material maps it.
+			CopyDepthWriteTextureTransform( pDepthWriteMaterial, pDrawMaterial );
 		}
 
 		pRenderContext->Bind( pDepthWriteMaterial );
@@ -1028,6 +1031,9 @@ void Shader_DrawChainsStatic( const CMSurfaceSortList &sortList, int nSortGroup,
 						{
 							pAlphaRefVar->SetFloatValue( pOriginalAlphaRefVar->GetFloatValue() );
 						}
+
+						// dimhotepus: And where its material maps it.
+						CopyDepthWriteTextureTransform( pDepthWriteMaterial, pDrawMaterial );
 					}
 
 					pRenderContext->Bind( pDepthWriteMaterial );
@@ -4268,6 +4274,9 @@ void CBrushBatchRender::DrawOpaqueBrushModel( IClientEntity *baseentity, model_t
 					{
 						pAlphaRefVar->SetFloatValue( pOriginalAlphaRefVar->GetFloatValue() );
 					}
+
+					// dimhotepus: And where its material maps it.
+					CopyDepthWriteTextureTransform( pDepthWriteMaterial, batch.pMaterial );
 				}
 
 				pMaterial = pDepthWriteMaterial;

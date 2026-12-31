@@ -59,6 +59,11 @@ static ConVar r_colorstaticprops( "r_colorstaticprops", "0", FCVAR_CHEAT );
 ConVar r_staticpropinfo( "r_staticpropinfo", "0" );
 ConVar  r_drawmodeldecals( "r_drawmodeldecals", "1" );
 extern ConVar mat_fullbright;
+// dimhotepus: NPC and player shadows on static props (ShadowModel), which stock
+// Source never drew.  Here, not in shadowmgr.cpp: the dedicated server builds
+// this file without that one.
+ConVar r_shadows_on_static_props( "r_shadows_on_static_props", "1", FCVAR_NONE,
+	"Draw NPC and player shadows on static props: 1 = on, 0 = off (as stock Source)." );
 static bool g_MakingDevShots = false;
 //-----------------------------------------------------------------------------
 // Index into the fade list
@@ -894,7 +899,12 @@ bool CStaticProp::ShouldReceiveProjectedTextures( int flags )
 	}
 	else
 	{
-		return false;
+		// dimhotepus: And render to texture shadows (the client adds only those
+		// of NPCs and players), drawn with the ShadowModel shader.  Was false:
+		// the client leaf system never gave static props such a shadow.  Not
+		// below dxlevel 90: the asm ShadowModel_DX8 there can't draw them.
+		return ( flags & SHADOW_FLAGS_SHADOW ) && r_shadows_on_static_props.GetBool() &&
+			g_pMaterialSystemHardwareConfig->GetDXSupportLevel() >= 90;
 	}
 }
 

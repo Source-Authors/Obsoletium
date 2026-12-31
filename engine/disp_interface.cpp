@@ -619,6 +619,9 @@ void DispInfo_DrawPrimLists( ERenderDepthMode DepthMode )
 				{
 					pAlphaRefVar->SetFloatValue( pOriginalAlphaRefVar->GetFloatValue() );
 				}
+
+				// dimhotepus: And where its material maps it.
+				CopyDepthWriteTextureTransform( pDepthWriteMaterial, pGroup->m_pMaterial );
 			}
 
 			pRenderContext->Bind( pDepthWriteMaterial );

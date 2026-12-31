@@ -109,6 +109,8 @@ struct ShadowClipState_t
 //-----------------------------------------------------------------------------
 ConVar r_shadows("r_shadows", "1");
 ConVar r_shadows_gamecontrol("r_shadows_gamecontrol", "-1", FCVAR_CHEAT );	// Shadow override controlled by game entities (shadow_controller)
+// dimhotepus: NPC and player shadows on static props (staticpropmgr.cpp).
+extern ConVar r_shadows_on_static_props;
 static ConVar r_shadowwireframe("r_shadowwireframe", "0", FCVAR_CHEAT );
 static ConVar r_shadowids("r_shadowids", "0", FCVAR_CHEAT );
 static ConVar r_flashlightdrawsweptbbox( "r_flashlightdrawsweptbbox", "0" );
@@ -162,7 +164,7 @@ public:
 	virtual void AddShadowsOnSurfaceToRenderList( ShadowDecalHandle_t decalHandle );
 	virtual void ClearShadowRenderList();
 	virtual void ComputeRenderInfo( ShadowDecalRenderInfo_t* pInfo, ShadowHandle_t handle ) const;
-	virtual void SetModelShadowState( ModelInstanceHandle_t instance );
+	virtual bool SetModelShadowState( ModelInstanceHandle_t instance, ModelShadows_t shadows = ModelShadows_t::kAll );
 	virtual unsigned short InvalidShadowIndex( );
 
 	// Methods of ISpatialLeafEnumerator
@@ -1254,7 +1256,9 @@ void CShadowMgr::AddShadowToModel( ShadowHandle_t handle, ModelInstanceHandle_t 
 		return;
 	}
 
-	if( r_flashlightrender.GetBool()==false )
+	// dimhotepus: Only the flashlight: render to texture shadows on static props
+	// are no flashlight rendering.
+	if( ( to_underlying( m_Shadows[handle].m_Flags ) & SHADOW_FLASHLIGHT ) && r_flashlightrender.GetBool()==false )
 		return;
 
 	m_ShadowsOnModels.AddElementToBucket( model, handle );
@@ -1303,42 +1307,60 @@ void CShadowMgr::RemoveAllModelsFromShadow( ShadowHandle_t handle )
 //-----------------------------------------------------------------------------
 // Shadow state...
 //-----------------------------------------------------------------------------
-void CShadowMgr::SetModelShadowState( ModelInstanceHandle_t instance )
+bool CShadowMgr::SetModelShadowState( ModelInstanceHandle_t instance, ModelShadows_t shadows )
 {
+	bool bAdded = false;
 #ifndef SWDS
 	g_pStudioRender->ClearAllShadows();
 	if (instance != MODEL_INSTANCE_INVALID && r_shadows.GetInt() )
 	{
 		bool bWireframe = r_shadowwireframe.GetBool();
+		// dimhotepus: Shadows on models other than the flashlight are render to
+		// texture shadows on static props.
+		const bool bProjectedOn = r_shadows_gamecontrol.GetInt() != 0 && r_shadows_on_static_props.GetBool();
 		unsigned short i = m_ShadowsOnModels.FirstElement( instance );
 		while ( i != m_ShadowsOnModels.InvalidIndex() )
 		{
 			Shadow_t& shadow = m_Shadows[m_ShadowsOnModels.Element(i)];
-
-			if( !bWireframe )
-			{
-				if ( to_underlying( shadow.m_Flags ) & SHADOW_FLASHLIGHT )
-				{
-					// NULL means that the models material should be used.
-					// This is what we want in the case of the flashlight
-					// since we need to render the models material again with different lighting.
-					// Need to add something here to specify which flashlight.
-					g_pStudioRender->AddShadow( NULL, NULL, &m_FlashlightStates[shadow.m_FlashlightHandle].m_FlashlightState, &shadow.m_WorldToShadow, shadow.m_pFlashlightDepthTexture );
-				}
-				else if( r_shadows_gamecontrol.GetInt() != 0 )
-				{
-					g_pStudioRender->AddShadow( shadow.m_pModelMaterial, shadow.m_pBindProxy );
-				}
-			}
-			else if( ( to_underlying( shadow.m_Flags ) & SHADOW_FLASHLIGHT ) || r_shadows_gamecontrol.GetInt() != 0 )
-			{
-				g_pStudioRender->AddShadow( g_pMaterialMRMWireframe, NULL );
-			}
-
 			i = m_ShadowsOnModels.NextElement(i);
+
+			const bool bFlashlight = ( to_underlying( shadow.m_Flags ) & SHADOW_FLASHLIGHT ) != 0;
+			// dimhotepus: Only the kind asked for.
+			const bool bWanted = shadows == ModelShadows_t::kAll ||
+				( shadows == ModelShadows_t::kFlashlight ) == bFlashlight;
+			// dimhotepus: Render to texture shadows only with a model material
+			// ($model).  The client gives a shadow it has no texture room for its
+			// blobby world material, without projecting it again, and that one
+			// can't draw on model meshes ("does not support vertex format used by
+			// the mesh").
+			if ( bWanted && ( bFlashlight || ( bProjectedOn && shadow.m_pModelMaterial &&
+				shadow.m_pModelMaterial->GetMaterialVarFlag( MATERIAL_VAR_MODEL ) ) ) )
+			{
+				if( !bWireframe )
+				{
+					if ( bFlashlight )
+					{
+						// NULL means that the models material should be used.
+						// This is what we want in the case of the flashlight
+						// since we need to render the models material again with different lighting.
+						// Need to add something here to specify which flashlight.
+						g_pStudioRender->AddShadow( NULL, NULL, &m_FlashlightStates[shadow.m_FlashlightHandle].m_FlashlightState, &shadow.m_WorldToShadow, shadow.m_pFlashlightDepthTexture );
+					}
+					else
+					{
+						g_pStudioRender->AddShadow( shadow.m_pModelMaterial, shadow.m_pBindProxy );
+					}
+				}
+				else
+				{
+					g_pStudioRender->AddShadow( g_pMaterialMRMWireframe, NULL );
+				}
+				bAdded = true;
+			}
 		}
 	}
 #endif
+	return bAdded;
 }
 
 bool CShadowMgr::ModelHasShadows( ModelInstanceHandle_t instance )

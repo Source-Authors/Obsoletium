@@ -10,6 +10,10 @@
 
 static const bool g_bSkinning = SKINNING ? true : false;
 
+// dimhotepus: $basetexturetransform of the alpha tested material, copied
+// with its $basetexture (identity otherwise).
+const float4 cBaseTexCoordTransform[2]		: register( SHADER_SPECIFIC_CONST_0 );
+
 #ifdef SHADER_MODEL_VS_3_0
 // NOTE: cMorphTargetTextureDim.xy = target dimensions,
 //		 cMorphTargetTextureDim.z = 4tuples/morph
@@ -69,7 +73,10 @@ VS_OUTPUT main( const VS_INPUT v )
 	o.vProjPos    = vProjPos;
 
 #if (ONLY_PROJECT_POSITION == 0)
-	o.texCoord   = v.vTexCoord;
+	// dimhotepus: Alpha tested casters cut their depth with the texture
+	// where their own material maps it.
+	o.texCoord.x = dot( float4( v.vTexCoord, 0.0f, 1.0f ), cBaseTexCoordTransform[0] );
+	o.texCoord.y = dot( float4( v.vTexCoord, 0.0f, 1.0f ), cBaseTexCoordTransform[1] );
 #endif
 
 #if ( COLOR_DEPTH && !ONLY_PROJECT_POSITION )

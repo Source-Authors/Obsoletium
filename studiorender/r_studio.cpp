@@ -187,7 +187,46 @@ IMaterial* CStudioRender::R_StudioSetupSkinAndLighting( IMatRenderContext *pRend
 						{
 							pAlphaRefVar->SetFloatValue( pOriginalAlphaRefVar->GetFloatValue() );
 						}
+
+						// dimhotepus: Cut the depth with the texture where the model's
+						// material maps it.  SetMatrixValue allocates: set it only when
+						// it changed.  Studiorender runs on the thread that draws (the
+						// render thread with mat_queue_mode), so the value read is current.
+						static unsigned int originalTransformVarCache = 0;
+						IMaterialVar *const pOriginalTransformVar = ppMaterials[index]->FindVarFast( "$basetexturetransform", &originalTransformVarCache );
+						static unsigned int transformVarCache = 0;
+						IMaterialVar *const pTransformVar = pMaterial->FindVarFast( "$basetexturetransform", &transformVarCache );
+						if ( pTransformVar && pOriginalTransformVar )
+						{
+							const VMatrix &matTransform = pOriginalTransformVar->GetMatrixValue();
+							if ( pTransformVar->GetMatrixValue() != matTransform )
+							{
+								pTransformVar->SetMatrixValue( matTransform );
+							}
+						}
 					}
+				}
+			}
+			// dimhotepus: A render to texture shadow (static props) skips the meshes the
+			// world shadows skip (shadowmgr: SURFDRAW_TRANS | SURFDRAW_ALPHATEST), else it
+			// darkens the see-through parts of fences and foliage too.  The model's alpha
+			// modulation (a fading prop) fades the shadow instead: IsTranslucent counts it
+			// in, so below 1 go by the material flags.
+			else if ( m_bInProjectedShadowPasses )
+			{
+				IMaterial *const pOriginalMaterial = ppMaterials ? ppMaterials[index] : NULL;
+				if ( !pOriginalMaterial || pOriginalMaterial->IsAlphaTested() )
+				{
+					return NULL;
+				}
+
+				const bool bTranslucent = m_pRC->m_AlphaMod < 1.0f
+					? ( pOriginalMaterial->GetMaterialVarFlag( MATERIAL_VAR_TRANSLUCENT ) ||
+						pOriginalMaterial->GetMaterialVarFlag( MATERIAL_VAR_ADDITIVE ) )
+					: pOriginalMaterial->IsTranslucent();
+				if ( bTranslucent )
+				{
+					return NULL;
 				}
 			}
 		}

@@ -470,7 +470,7 @@ void CStudioRender::DisableScissor()
 //-----------------------------------------------------------------------------
 // Draw shadows
 //-----------------------------------------------------------------------------
-void CStudioRender::DrawShadows( const DrawModelInfo_t& info, int flags, int boneMask )
+void CStudioRender::DrawShadows( const DrawModelInfo_t& info, int flags, int boneMask, ShadowPasses_t passes )
 {
 	if ( !m_ShadowState.Count() )
 		return;
@@ -484,6 +484,9 @@ void CStudioRender::DrawShadows( const DrawModelInfo_t& info, int flags, int bon
 	// Having a material of NULL means that we are a light source.
 	CMatRenderContextPtr pRenderContext( g_pMaterialSystem );
 
+	// dimhotepus: Callers may draw the flashlight decals between the two.
+	if ( passes != ShadowPasses_t::kProjected )
+	{
 	pRenderContext->SetFlashlightMode( true );
 	m_bInFlashlightPasses = true;
 	intp i;
@@ -505,16 +508,33 @@ void CStudioRender::DrawShadows( const DrawModelInfo_t& info, int flags, int bon
 	}
 	m_bInFlashlightPasses = false;
 	pRenderContext->SetFlashlightMode( false );
+	}
 
 	// Here, we have to redraw the model one time for each shadow
-	for (auto &state : m_ShadowState)
+	if ( passes != ShadowPasses_t::kFlashlight )
 	{
-		if( state.m_pMaterial )
+		m_bInProjectedShadowPasses = true;
+		RunCodeAtScopeExit( m_bInProjectedShadowPasses = false );
+
+		for (auto &state : m_ShadowState)
 		{
-			m_pRC->m_pForcedMaterial = state.m_pMaterial;
-			m_pRC->m_nForcedMaterialType = OVERRIDE_NORMAL;
-			R_StudioRenderModel( pRenderContext, 0, info.m_Body, 0, state.m_pProxyData,
-				NULL, NULL, flags, boneMask, info.m_Lod, NULL );
+			if( state.m_pMaterial )
+			{
+				// dimhotepus: Queued, this shadow's vars (the shadows share the material).
+				if ( state.m_nVarValueCount )
+				{
+					RestoreShadowVars( state );
+				}
+
+				m_pRC->m_pForcedMaterial = state.m_pMaterial;
+				m_pRC->m_nForcedMaterialType = OVERRIDE_NORMAL;
+				// dimhotepus: With the model's materials and flags: R_StudioDrawPoints
+				// skipped every mesh without the flags (nothing was drawn), and the
+				// materials tell which meshes take no shadow.
+				R_StudioRenderModel( pRenderContext, info.m_Skin, info.m_Body, 0, state.m_pProxyData,
+					info.m_pHardwareData->m_pLODs[info.m_Lod].ppMaterials,
+					info.m_pHardwareData->m_pLODs[info.m_Lod].pMaterialFlags, flags, boneMask, info.m_Lod, NULL );
+			}
 		}
 	}
 
@@ -2356,7 +2376,7 @@ static void OnEyeUpWorldSpaceChanged( IConVar *pVar, [[maybe_unused]] const char
 
 static ConVar r_eyeup_worldspace( "r_eyeup_worldspace", "1", FCVAR_NONE,
 	"Eyes: 1 gives the eye shaders ($eyeup) and software eye lighting the eyeball's up direction "
-	"in world space, as they use it; 0 as before (Valve, in head bone space: the eye's lighting normal "
+	"in world space, as they use it; 0 as before (in head bone space: the eye's lighting normal "
 	"was flattened along a world direction that did not turn with the head).",
 	OnEyeUpWorldSpaceChanged );
 

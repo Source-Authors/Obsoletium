@@ -100,7 +100,12 @@ public:
 
 	// Shadow state...
 	virtual unsigned short InvalidShadowIndex( ) = 0;
-	virtual void SetModelShadowState( ModelInstanceHandle_t instance ) = 0;
+	// dimhotepus: Which of a model's shadows SetModelShadowState gives studiorender.
+	// The static prop pipeline draws its flashlight passes before the prop decals
+	// and its render to texture shadows after them, as the world does.
+	// Returns whether it gave any.
+	enum class ModelShadows_t { kAll, kFlashlight, kProjected };
+	virtual bool SetModelShadowState( ModelInstanceHandle_t instance, ModelShadows_t shadows = ModelShadows_t::kAll ) = 0;
 
 	virtual void SetNumWorldMaterialBuckets( int numMaterialSortBins ) = 0;
 
