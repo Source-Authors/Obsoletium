@@ -2,7 +2,7 @@ vs.1.1
 
 # DYNAMIC: "DOWATERFOG"				"0..1"
 
-#include "LightmappedGeneric_inc.vsh"
+#include "lightmappedgeneric_inc.vsh"
 
 $detail = 0;
 $envmap = 0;

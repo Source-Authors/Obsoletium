@@ -10,7 +10,7 @@
 #include "cbase.h"
 #include "tf_player.h"
 #include "tf_basecombatweapon.h"
-#include "EntityList.h"
+#include "entitylist.h"
 #include "in_buttons.h"
 #include "weapon_builder.h"
 #include "tf_obj.h"

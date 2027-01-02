@@ -8,7 +8,7 @@
 // socket_tests.cpp : Defines the entry point for the console application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include <cstdlib>
 #include "iphelpers.h"
 #include "tcpsocket.h"

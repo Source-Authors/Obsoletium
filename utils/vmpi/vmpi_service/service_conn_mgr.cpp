@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "service_conn_mgr.h"
 #include "vmpi.h"
 #include "tier0/dbg.h"

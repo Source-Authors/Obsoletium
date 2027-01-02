@@ -11,7 +11,7 @@
 #pragma once
 #endif
 
-#include "tier1/UtlLinkedList.h"
+#include "tier1/utllinkedlist.h"
 #include "igameserverdata.h"
 
 class IServerDataResponse;

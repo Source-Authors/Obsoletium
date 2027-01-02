@@ -14,7 +14,7 @@
 #pragma once
 #endif
 
-#include "TalkBack.h"
+#include "talkback.h"
 
 class IImsHelper
 {

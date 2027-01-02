@@ -37,7 +37,7 @@
 
 #include "winlite.h"
 #include <winsock.h> // this BUGGER defines PropertySheet to PropertySheetA ....
-#include "tokenline.h"
+#include "TokenLine.h"
 
 using namespace vgui;
 

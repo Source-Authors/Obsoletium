@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //===========================================================================//
 #include "cbase.h"
-#include "IFileLoader.h"
+#include "ifileloader.h"
 #include "sentence.h"
 #include "wavefile.h"
 #include "tier2/riff.h"

@@ -15,7 +15,7 @@
 #include "vbsp.h"
 #include "phyfile.h"
 #include "KeyValues.h"
-#include "UtlBuffer.h"
+#include "utlbuffer.h"
 #include "utlsymbol.h"
 #include "utlrbtree.h"
 #include "ivp.h"

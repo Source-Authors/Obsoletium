@@ -9,7 +9,7 @@
 #define VRAD_DISPCOLL_H
 #pragma once
 
-#include "DispColl_Common.h"
+#include "dispcoll_common.h"
 
 //=============================================================================
 //

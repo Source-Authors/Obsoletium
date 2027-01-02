@@ -17,7 +17,7 @@
 #include "tier0/icommandline.h"
 #include "filesystem.h"
 #include "datacache/idatacache.h"
-#include "appframework/appframework.h"
+#include "appframework/AppFramework.h"
 #include "soundsystem/isoundsystem.h"
 #include "vstdlib/cvar.h"
 #include "filesystem_init.h"

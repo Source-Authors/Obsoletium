@@ -8,7 +8,7 @@
 // vmpi_service_ui.cpp : Defines the entry point for the application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "consolewnd.h"
 #include "resource.h"
 #include "tier0/dbg.h"

@@ -27,8 +27,8 @@
 // I sped up the KB movement and turn speed, too.
 
 #define NOMINMAX
-#include <gl/gl.h>
-#include <gl/glu.h>
+#include <GL/gl.h>
+#include <GL/glu.h>
 
 #include "tier0/icommandline.h"
 #include "tier0/vprof.h"

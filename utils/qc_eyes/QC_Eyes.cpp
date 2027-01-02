@@ -2,7 +2,7 @@
 //
 // QC_Eyes.cpp : Defines the class behaviors for the application.
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "QC_Eyes.h"
 #include "QC_EyesDlg.h"
 #include "../common/tools_minidump.h"

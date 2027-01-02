@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "service_helpers.h"
 
 

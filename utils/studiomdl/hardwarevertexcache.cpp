@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
-#include "HardwareVertexCache.h"
+#include "hardwarevertexcache.h"
 
 #include <cstdio>
 

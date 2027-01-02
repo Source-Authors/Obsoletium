@@ -10,7 +10,7 @@
 #pragma once
 #endif
 
-#include "UtlMemory.h"
+#include "utlmemory.h"
 
 //-----------------------------------------------------------------------------
 // Purpose: Generic named data buffer

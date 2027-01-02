@@ -6,7 +6,7 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
-#include "common.h"
+#include "COMMON.H"
 
 PIMAGE_SYMBOL PCOFFSymbolTable = 0;	// RVA to COFF symbol table (if present)
 DWORD COFFSymbolCount = 0;			// Number of symbols in COFF symbol table

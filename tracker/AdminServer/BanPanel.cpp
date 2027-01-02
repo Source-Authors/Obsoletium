@@ -26,7 +26,7 @@
 #include "posix_file_stream.h"
 
 #include "DialogCvarChange.h"
-#include "tokenline.h"
+#include "TokenLine.h"
 
 using namespace vgui;
 

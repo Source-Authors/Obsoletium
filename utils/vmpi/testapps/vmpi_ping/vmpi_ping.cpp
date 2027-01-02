@@ -8,7 +8,7 @@
 // vmpi_ping.cpp : Defines the entry point for the console application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "iphelpers.h"
 #include "vmpi.h"
 #include "tier0/platform.h"

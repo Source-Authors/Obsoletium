@@ -2,7 +2,7 @@
 //
 // vkeyeditDoc.cpp : implementation of the CVkeyeditDoc class
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "vkeyedit.h"
 
 #include "vkeyeditDoc.h"

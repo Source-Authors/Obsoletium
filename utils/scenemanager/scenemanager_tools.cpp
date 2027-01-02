@@ -6,7 +6,7 @@
 //
 //===========================================================================//
 #include "cbase.h"
-#include "StatusWindow.h"
+#include "statuswindow.h"
 #include "cmdlib.h"
 #include <sys/stat.h>
 #include "workspace.h"
@@ -18,7 +18,7 @@
 #include "tier1/strtools.h"
 #include "SoundEmitterSystem/isoundemittersystembase.h"
 #include "tier1/KeyValues.h"
-#include "MultipleRequest.h"
+#include "multiplerequest.h"
 
 bool SceneManager_HasWindowStyle( mxWindow *w, int bits )
 {

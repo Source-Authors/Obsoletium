@@ -8,7 +8,7 @@
 // JobWatchDlg.cpp : implementation file
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "ServiceInstallDlg.h"
 #include "tier1/strtools.h"
 

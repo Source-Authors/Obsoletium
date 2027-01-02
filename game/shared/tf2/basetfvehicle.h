@@ -18,7 +18,7 @@
 #if defined( CLIENT_DLL )
 #include "iclientvehicle.h"
 #else
-#include "IServerVehicle.h"
+#include "iservervehicle.h"
 #endif
 
 

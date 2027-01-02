@@ -8,7 +8,7 @@
 // JobSearchDlg.cpp : implementation file
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "JobSearchDlg.h"
 #include "imysqlwrapper.h"
 #include "tier1/strtools.h"

@@ -4,7 +4,7 @@
 //
 // $NoKeywords: $
 //=============================================================================//
-#include "phonemeextractor/PhonemeExtractor.h"
+#include "phonemeextractor/phonemeextractor.h"
 
 #include <cstdio>
 #include <cstdarg>
@@ -17,7 +17,7 @@
 
 #include "sentence.h"
 #include "ims_helper/ims_helper.h"
-#include "PhonemeConverter.h"
+#include "phonemeconverter.h"
 
 #include "winlite.h"
 #include <mmsystem.h>

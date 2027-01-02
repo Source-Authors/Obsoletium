@@ -6,7 +6,7 @@
 //=============================================================================//
 #include "c_base.h
 #include "bone_setup.h"
-#include "CommanderOverlay.h"
+#include "commanderoverlay.h"
 #include "c_ai_basenpc.h"
 #include "c_tfcarrier.h"
 

@@ -8,7 +8,7 @@
 // vmpi_service.cpp : Defines the entry point for the console application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "vmpi.h"
 #include "iphelpers.h"
 #include "bitbuf.h"

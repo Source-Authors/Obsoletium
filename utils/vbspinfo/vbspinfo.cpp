@@ -12,7 +12,7 @@
 
 #include "mathlib/mathlib.h"
 #include "tier0/icommandline.h"
-#include "tier1/utlstringmap.h"
+#include "tier1/UtlStringMap.h"
 #include "tier2/fileutils.h"
 
 #include "iscratchpad3d.h"

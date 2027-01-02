@@ -11,7 +11,7 @@
 #include "tier1/utlstring.h"
 #include "tier2/tier2.h"
 
-#include "appframework/appframework.h"
+#include "appframework/AppFramework.h"
 #include "dmserializers/idmserializers.h"
 #include "datamodel/dmattribute.h"
 #include "datamodel/dmelement.h"

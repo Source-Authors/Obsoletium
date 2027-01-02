@@ -12,7 +12,7 @@
 //=============================================================================
 
 #include "winlite.h"
-#include "appframework/appframework.h"
+#include "appframework/AppFramework.h"
 #include "networksystem/inetworksystem.h"
 #include "networksystem/inetworkmessage.h"
 #include "bitbuf.h"

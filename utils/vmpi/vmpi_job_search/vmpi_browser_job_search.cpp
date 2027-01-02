@@ -8,7 +8,7 @@
 // vmpi_browser_job_search.cpp : Defines the class behaviors for the application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "vmpi_browser_job_search.h"
 #include "JobSearchDlg.h"
 

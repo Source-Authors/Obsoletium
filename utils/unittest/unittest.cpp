@@ -7,7 +7,7 @@
 
 #include "unitlib/unitlib.h"
 #include "appframework/IAppSystemGroup.h"
-#include "appframework/appframework.h"
+#include "appframework/AppFramework.h"
 #include "tier0/dbg.h"
 #include <cstdio>
 #include "vstdlib/iprocessutils.h"

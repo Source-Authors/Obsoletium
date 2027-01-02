@@ -18,6 +18,6 @@ vs.1.1
 # SKIP: !$DETAIL && $SEPARATEDETAILUVS
 
 
-#include "UnlitGeneric_inc.vsh"
+#include "unlitgeneric_inc.vsh"
 
 &UnlitGeneric( $DETAIL, $ENVMAP, $ENVMAPCAMERASPACE, $ENVMAPSPHERE, $VERTEXCOLOR, $SEPARATEDETAILUVS );

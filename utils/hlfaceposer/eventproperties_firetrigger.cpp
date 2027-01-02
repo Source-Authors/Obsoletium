@@ -6,7 +6,7 @@
 //=============================================================================//
 #include "cbase.h"
 #include "eventproperties_firetrigger.h"
-#include "EventProperties.h"
+#include "eventproperties.h"
 #include <mxtk/mx.h>
 #include <cstdio>
 #include "resource.h"

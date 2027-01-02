@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 #include "cbase.h"
-#include "SoundLookup.h"
+#include "soundlookup.h"
 #include "mxtk/mx.h"
 #include "resource.h"
 #include "mdlviewer.h"

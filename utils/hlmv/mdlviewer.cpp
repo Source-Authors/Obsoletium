@@ -25,10 +25,10 @@
 #include "mdlviewer.h"
 
 #include <mxtk/mx.h>
-#include <mxtk/mxTga.h>
+#include <mxtk/mxtga.h>
 #include <mxtk/mxevent.h>
 
-#include "appframework/appframework.h"
+#include "appframework/AppFramework.h"
 
 #include "tier0/icommandline.h"
 #include "tier0/threadtools.h"
@@ -46,13 +46,13 @@
 #include "SoundEmitterSystem/isoundemittersystembase.h"
 #include "soundsystem/isoundsystem.h"
 
-#include "ViewerSettings.h"
-#include "MatSysWin.h"
-#include "ControlPanel.h"
-#include "StudioModel.h"
-#include "FileAssociation.h"
+#include "viewersettings.h"
+#include "matsyswin.h"
+#include "controlpanel.h"
+#include "studiomodel.h"
+#include "fileassociation.h"
 #include "filesystem.h"
-#include "ifilesystemopendialog.h"
+#include "IFileSystemOpenDialog.h"
 #include "istudiorender.h"
 #include "vphysics_interface.h"
 #include "filesystem_init.h"

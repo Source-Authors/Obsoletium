@@ -7,7 +7,7 @@
 #include <mxtk/mx.h>
 #include <cstdio>
 #include "resource.h"
-#include "WaveProperties.h"
+#include "waveproperties.h"
 #include "SoundEmitterSystem/isoundemittersystembase.h"
 #include "soundentry.h"
 #include "cmdlib.h"

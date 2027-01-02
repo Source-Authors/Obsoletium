@@ -9,10 +9,10 @@
 #include "materialsystem/imaterialsystem.h"
 #include <KeyValues.h>
 #include "materialsystem/imaterialvar.h"
-#include "C_BaseTFPlayer.h"
+#include "c_basetfplayer.h"
 #include "functionproxy.h"
-#include "C_PlayerResource.h"
-#include "Weapon_CombatShield.h"
+#include "c_playerresource.h"
+#include "weapon_combatshield.h"
 
 // for the 2/5/03 demo
 #include "c_demo_entities.h"

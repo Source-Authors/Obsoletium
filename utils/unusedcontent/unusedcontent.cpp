@@ -9,8 +9,8 @@
 #include <sys/stat.h>
 
 #include "filesystem.h"
-#include "FileSystem_Tools.h"
-#include "FileSystem_Helpers.h"
+#include "filesystem_tools.h"
+#include "filesystem_helpers.h"
 #include "cmdlib.h"
 #include "scriplib.h"
 #include "tier0/icommandline.h"

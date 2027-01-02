@@ -11,7 +11,7 @@
 #pragma once
 #endif
 
-#include "CommanderOverlay.h"
+#include "commanderoverlay.h"
 #include "c_baseobject.h"
 
 class C_ResourceZone;

@@ -10,7 +10,7 @@
 #pragma once
 #endif
 
-#include "mxBitmapTools.h"
+#include "mxbitmaptools.h"
 #include "mxtk/mxwindow.h"
 
 //-----------------------------------------------------------------------------

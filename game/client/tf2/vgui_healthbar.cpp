@@ -7,8 +7,8 @@
 // $NoKeywords: $
 //=============================================================================//
 #include "cbase.h"
-#include "vgui_HealthBar.h"
-#include "CommanderOverlay.h"
+#include "vgui_healthbar.h"
+#include "commanderoverlay.h"
 #include "vgui_controls/Controls.h"
 #include "vgui/ISurface.h"
 

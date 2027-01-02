@@ -6,12 +6,12 @@
 //=============================================================================//
 #include "cbase.h"
 #include "eventproperties_gesture.h"
-#include "EventProperties.h"
+#include "eventproperties.h"
 #include <mxtk/mx.h>
 #include "resource.h"
 #include "mdlviewer.h"
 #include "choreoevent.h"
-#include "StudioModel.h"
+#include "studiomodel.h"
 #include "faceposer_models.h"
 #include "KeyValues.h"
 

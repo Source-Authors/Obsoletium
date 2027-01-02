@@ -24,7 +24,7 @@
 #include "polylib.h"
 #include "threads.h"
 #include "builddisp.h"
-#include "VRAD_DispColl.h"
+#include "vrad_dispcoll.h"
 #include "iincremental.h"
 #include "raytrace.h"
 #include "tier1/utlmemory.h"

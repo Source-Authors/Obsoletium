@@ -14,7 +14,7 @@
 #ifndef INCLUDED_MXWINDOW
 #include <mxtk/mxwindow.h>
 #endif
-#include <mxtk/mxLineEdit.h>
+#include <mxtk/mxlineedit.h>
 
 
 // Extends the (mostly unimplemented) mxLineEdit control.

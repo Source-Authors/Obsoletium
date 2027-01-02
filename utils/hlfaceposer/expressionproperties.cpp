@@ -4,7 +4,7 @@
 //
 // $NoKeywords: $
 //=============================================================================//
-#include "ExpressionProperties.h"
+#include "expressionproperties.h"
 #include <mxtk/mx.h>
 #include "resource.h"
 #include "mdlviewer.h"

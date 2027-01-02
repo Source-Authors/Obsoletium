@@ -15,7 +15,7 @@
 #include "snd_audio_source.h"
 #include "snd_wave_source.h"
 #include "ifaceposersound.h"
-#include "AudioWaveOutput.h"
+#include "audiowaveoutput.h"
 #include "tier2/riff.h"
 
 #include "winlite.h"

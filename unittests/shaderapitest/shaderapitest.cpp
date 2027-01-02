@@ -13,7 +13,7 @@
 
 #include "winlite.h"
 #include "appframework/tier2app.h"
-#include "shaderapi/ishaderdevice.h"
+#include "shaderapi/IShaderDevice.h"
 #include "shaderapi/ishaderutil.h"
 #include "shaderapi/ishaderapi.h"
 #include "materialsystem/materialsystem_config.h"
@@ -24,7 +24,7 @@
 #include "tier0/icommandline.h"
 #include "tier1/KeyValues.h"
 #include "tier1/utlbuffer.h"
-#include "tier1/lzmadecoder.h"
+#include "tier1/lzmaDecoder.h"
 #include "materialsystem/imesh.h"
 #include "materialsystem/shader_vcs_version.h"
 #include "bzip2/bzlib.h"

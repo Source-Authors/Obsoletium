@@ -10,7 +10,7 @@
 #pragma once
 #endif
 
-#include "mxtk/mxListView.h"
+#include "mxtk/mxlistview.h"
 #include "tier1/utldict.h"
 #include "tier1/UtlSortVector.h"
 #include "faceposertoolwindow.h"

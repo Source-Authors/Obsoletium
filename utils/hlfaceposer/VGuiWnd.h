@@ -11,7 +11,7 @@
 #endif
 
 #include "mxtk/mx.h"
-#include "color.h"
+#include "Color.h"
 
 namespace vgui
 {

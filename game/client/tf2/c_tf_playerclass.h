@@ -44,7 +44,7 @@ protected:
 };
 
 
-#include "TFClassData_Shared.h"
+#include "tfclassdata_shared.h"
 
 
 #endif // C_TF_PLAYERCLASS_H

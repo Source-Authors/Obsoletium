@@ -12,7 +12,7 @@
 #endif
 
 #include "utlvector.h"
-#include "mxBitmapTools.h"
+#include "mxbitmaptools.h"
 #include "hlfaceposer.h"
 #include "studio.h"
 

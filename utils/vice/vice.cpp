@@ -25,7 +25,7 @@
 #include "tier1/strtools.h"
 #include "tier1/utlbuffer.h"
 
-#include "mathlib/IceKey.h"
+#include "mathlib/IceKey.H"
 #include "filesystem_tools.h"
 
 #define FF_TRYAGAIN 1

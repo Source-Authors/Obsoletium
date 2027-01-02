@@ -6,8 +6,8 @@
 
 #include "mathlib/mathlib.h"
 #include "bitmap/imageformat.h"
-#include "bitmap/TGAWriter.h"
-#include "bitmap/TGALoader.h"
+#include "bitmap/tgawriter.h"
+#include "bitmap/tgaloader.h"
 #include "tier1/strtools.h"
 #include "tier1/utlbuffer.h"
 #include "tier2/tier2.h"

@@ -8,12 +8,12 @@
 // ServicesDlg.cpp : implementation file
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "ServicesDlg.h"
 #include "vmpi.h"
 #include "bitbuf.h"
 #include "tier1/strtools.h"
-#include "patchtimeout.h"
+#include "PatchTimeout.h"
 #include "SetPasswordDlg.h"
 #include "vmpi_browser_helpers.h"
 #include <io.h>

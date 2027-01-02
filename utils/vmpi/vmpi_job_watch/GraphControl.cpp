@@ -8,7 +8,7 @@
 // GraphControl.cpp : implementation file
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "vmpi_browser_job_watch.h"
 #include "GraphControl.h"
 #include "mathlib/mathlib.h"

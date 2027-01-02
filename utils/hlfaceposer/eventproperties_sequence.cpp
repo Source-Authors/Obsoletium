@@ -6,11 +6,11 @@
 //=============================================================================//
 #include "cbase.h"
 #include "eventproperties_sequence.h"
-#include "EventProperties.h"
+#include "eventproperties.h"
 #include <mxtk/mx.h>
 #include "resource.h"
 #include "mdlviewer.h"
-#include "StudioModel.h"
+#include "studiomodel.h"
 #include "faceposer_models.h"
 
 static CEventParams g_Params;

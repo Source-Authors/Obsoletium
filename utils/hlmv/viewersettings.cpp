@@ -22,7 +22,7 @@
 // email:          mete@swissquake.ch
 // web:            https://chumba.ch/chumbalum-soft/hlmv/index.html
 //
-#include "ViewerSettings.h"
+#include "viewersettings.h"
 #include "studiomodel.h"
 #include "winlite.h"
 

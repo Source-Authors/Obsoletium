@@ -12,7 +12,7 @@
 #endif
 
 #include "utlvector.h"
-#include "IGameMovement.h"
+#include "igamemovement.h"
 #include "tf_gamemovement.h"
 #include "tf_gamemovement_recon.h"
 #include "tf_gamemovement_commando.h"

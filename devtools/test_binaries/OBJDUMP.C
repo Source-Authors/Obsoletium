@@ -5,8 +5,8 @@
 //--------------------
 #include <windows.h>
 #include <stdio.h>
-#include "common.h"
-#include "extrnvar.h"
+#include "COMMON.H"
+#include "EXTRNVAR.H"
 
 typedef struct _i386RelocTypes
 {

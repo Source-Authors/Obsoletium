@@ -6,7 +6,7 @@
 //=============================================================================//
 #include "cbase.h"
 #include "hud.h"
-#include "CommanderOverlay.h"
+#include "commanderoverlay.h"
 #include "c_baseobject.h"
 #include "tf_shareddefs.h"
 #include "c_basetfplayer.h"

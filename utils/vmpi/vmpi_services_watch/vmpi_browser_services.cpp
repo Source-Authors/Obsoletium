@@ -8,7 +8,7 @@
 // vmpi_browser_services.cpp : Defines the class behaviors for the application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "vmpi_browser_services.h"
 #include "ServicesDlg.h"
 

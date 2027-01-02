@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
-#include "mxExpressionTab.h"
+#include "mxexpressiontab.h"
 #include "hlfaceposer.h"
 #include "mdlviewer.h"
 #include "expressions.h"

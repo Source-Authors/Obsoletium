@@ -8,7 +8,7 @@
 // pingpong.cpp : Defines the entry point for the console application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include <cstdlib>
 #include "tcpsocket.h"
 #include "tier0/fasttimer.h"

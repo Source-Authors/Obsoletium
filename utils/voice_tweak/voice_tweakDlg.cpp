@@ -2,7 +2,7 @@
 //
 // voice_tweakDlg.cpp : implementation file
 
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include "voice_tweak.h"
 #include "voice_tweakDlg.h"

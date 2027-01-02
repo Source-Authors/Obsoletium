@@ -18,12 +18,12 @@
 #include "vgui_controls/Menu.h"
 #include "vgui/ISurface.h"
 #include "vgui/ILocalize.h"
-#include "vgui_controls/button.h"
+#include "vgui_controls/Button.h"
 #include "vgui/ISystem.h"
 #include "vgui/IVGui.h"
 #include "vgui/IInput.h"
 #include <KeyValues.h>
-#include <FileSystem.h>
+#include <filesystem.h>
 #include <io.h>
 #include "CreateModWizard.h"
 #include "filesystem_tools.h"

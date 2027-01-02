@@ -4,7 +4,7 @@
 //
 // $NoKeywords: $
 //=============================================================================//
-#include "PhonemeProperties.h"
+#include "phonemeproperties.h"
 #include "hlfaceposer.h"
 #include <mxtk/mx.h>
 #include "resource.h"

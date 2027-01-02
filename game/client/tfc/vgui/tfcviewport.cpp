@@ -29,7 +29,7 @@
 
 // viewport definitions
 #include <baseviewport.h>
-#include "TFCViewport.h"
+#include "tfcviewport.h"
 #include "tfcteammenu.h"
 
 #include "vguicenterprint.h"

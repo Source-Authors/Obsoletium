@@ -8,7 +8,7 @@
 // vmpi_browser_job_watch.cpp : Defines the class behaviors for the application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "vmpi_service_install.h"
 #include "ServiceInstallDlg.h"
 

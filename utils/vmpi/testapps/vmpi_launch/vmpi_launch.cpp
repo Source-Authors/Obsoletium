@@ -8,7 +8,7 @@
 // vmpi_launch.cpp : Defines the entry point for the console application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "iphelpers.h"
 #include "bitbuf.h"
 #include "vmpi.h"

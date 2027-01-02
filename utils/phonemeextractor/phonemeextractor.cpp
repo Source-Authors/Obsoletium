@@ -1,6 +1,6 @@
 //========= Copyright Valve Corporation, All rights reserved. ============//
 
-#include "phonemeextractor/PhonemeExtractor.h"
+#include "phonemeextractor/phonemeextractor.h"
 
 // Face poser and util includes
 #include "tier0/wchartypes.h"
@@ -8,7 +8,7 @@
 #include "tier0/icommandline.h"
 #include "tier1/utlvector.h"
 
-#include "PhonemeConverter.h"
+#include "phonemeconverter.h"
 #include "sentence.h"
 #include "filesystem.h"
 

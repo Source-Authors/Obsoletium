@@ -3,7 +3,7 @@
 #ifndef SE_UTILS_SMP_STEAM_WMP_EVENT_DISPATCH_H_
 #define SE_UTILS_SMP_STEAM_WMP_EVENT_DISPATCH_H_
 
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include <wmpids.h>
 #include <wmp.h>

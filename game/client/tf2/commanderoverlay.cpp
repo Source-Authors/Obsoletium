@@ -6,7 +6,7 @@
 // $NoKeywords: $
 //=============================================================================//
 #include "cbase.h"
-#include "CommanderOverlay.h"
+#include "commanderoverlay.h"
 #include "utlsymbol.h"
 
 //-----------------------------------------------------------------------------

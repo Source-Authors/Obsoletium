@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "shell_icon_mgr.h"
 #include "tier1/strtools.h"
 #include "tier0/dbg.h"

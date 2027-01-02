@@ -13,7 +13,7 @@
 #include <winlite.h>
 #include <cstdio>
 
-#include "common.h"
+#include "COMMON.H"
 
 #include "tier0/platform.h"
 #include "tier1/strtools.h"

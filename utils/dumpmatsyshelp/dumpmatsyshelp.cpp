@@ -6,12 +6,12 @@
 //
 //===========================================================================//
 #include "materialsystem/imaterialsystem.h"
-#include "materialsystem/MaterialSystem_Config.h"
+#include "materialsystem/materialsystem_config.h"
 #include "tier0/dbg.h"
 #include "winlite.h"
 #include "filesystem.h"
-#include "FileSystem_Tools.h"
-#include "../materialsystem/ishadersystem.h"
+#include "filesystem_tools.h"
+#include "../materialsystem/IShaderSystem.h"
 #include "utlvector.h"
 #include "tier0/icommandline.h"
 #include "tier2/tier2.h"

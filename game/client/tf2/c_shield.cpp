@@ -6,7 +6,7 @@
 // $NoKeywords: $
 //=============================================================================//
 #include "cbase.h"
-#include "C_Shield.h"
+#include "c_shield.h"
 #include "clienteffectprecachesystem.h"
 #include "clientmode.h"
 #include "materialsystem/imesh.h"

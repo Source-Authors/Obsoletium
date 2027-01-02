@@ -6,7 +6,7 @@
 //=============================================================================//
 #include "cbase.h"
 #include "hud.h"
-#include "CommanderOverlay.h"
+#include "commanderoverlay.h"
 #include "c_baseobject.h"
 #include "vgui_healthbar.h"
 #include "ObjectControlPanel.h"

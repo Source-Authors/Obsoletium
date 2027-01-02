@@ -8,7 +8,7 @@
 #include "CreateModWizard.h"
 #include "sdklauncher_main.h"
 #include "filesystem_tools.h"
-#include "sdklauncherdialog.h"
+#include "SDKLauncherDialog.h"
 #include "configs.h"
 #include "vgui_controls/WizardSubPanel.h"
 #include "vgui_controls/DirectorySelectDialog.h"

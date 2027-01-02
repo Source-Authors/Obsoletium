@@ -17,6 +17,6 @@ vs.1.1
 # decal is by itself
 # SKIP: $DECAL && ( $DETAIL || $ENVMAP || $ENVMAPCAMERASPACE || $ENVMAPSPHERE )
 
-#include "VertexLitGeneric_inc.vsh"
+#include "vertexlitgeneric_inc.vsh"
 
 &VertexLitGeneric( 1, $ENVMAP, $ENVMAPCAMERASPACE, $ENVMAPSPHERE, 0 );

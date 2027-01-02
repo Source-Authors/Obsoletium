@@ -10,8 +10,8 @@
 #include <cstdio>
 #include <cmath>
 #include "snd_audio_source.h"
-#include "AudioWaveOutput.h"
-#include "ISceneManagerSound.h"
+#include "audiowaveoutput.h"
+#include "iscenemanagersound.h"
 #include "utlvector.h"
 #include "filesystem.h"
 #include "sentence.h"

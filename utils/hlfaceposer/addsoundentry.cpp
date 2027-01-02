@@ -4,7 +4,7 @@
 //
 //=============================================================================//
 #include "cbase.h"
-#include "AddSoundEntry.h"
+#include "addsoundentry.h"
 #include "mxtk/mx.h"
 #include "resource.h"
 #include "mdlviewer.h"

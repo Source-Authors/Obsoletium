@@ -7,7 +7,7 @@
 //=============================================================================//
 #include "cbase.h"
 #include "vgui_entityimagepanel.h"
-#include "CommanderOverlay.h"
+#include "commanderoverlay.h"
 
 
 

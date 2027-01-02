@@ -8,7 +8,7 @@
 #include "DemoPage.h"
 
 #include "vgui/IVGui.h"
-#include <Keyvalues.h>
+#include <KeyValues.h>
 #include "vgui_controls/Controls.h"
 
 #include "vgui_controls/CheckButton.h"

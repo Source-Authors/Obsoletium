@@ -4,9 +4,9 @@
 //
 // $NoKeywords: $
 //=============================================================================//
-#include "ChannelProperties.h"
+#include "channelproperties.h"
 #include "resource.h"
-#include "ChoreoView.h"
+#include "choreoview.h"
 #include "choreoactor.h"
 #include "choreoscene.h"
 #include "mdlviewer.h"

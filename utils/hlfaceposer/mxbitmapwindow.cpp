@@ -6,7 +6,7 @@
 //
 //=============================================================================//
 
-#include "mxBitmapWindow.h"
+#include "mxbitmapwindow.h"
 #include <mxtk/mxwindow.h>
 #include "tier0/dbg.h"
 #include "winlite.h"

@@ -2,7 +2,7 @@
 //
 // MainFrm.cpp : implementation of the CMainFrame class
 
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include "vkeyedit.h"
 #include "vkeyeditView.h"

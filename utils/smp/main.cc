@@ -1,6 +1,6 @@
 // Copyright Valve Corporation, All rights reserved.
 
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include "steam_wmp_host.h"
 #include "steam_wmp_event.h"

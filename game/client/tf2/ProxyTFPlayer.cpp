@@ -9,9 +9,9 @@
 #include "materialsystem/imaterialsystem.h"
 #include <KeyValues.h>
 #include "materialsystem/imaterialvar.h"
-#include "C_BaseTFPlayer.h"
+#include "c_basetfplayer.h"
 #include "functionproxy.h"
-#include "C_PlayerResource.h"
+#include "c_playerresource.h"
 
 
 //-----------------------------------------------------------------------------

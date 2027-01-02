@@ -4,7 +4,7 @@
 //
 //=============================================================================
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "tier1/utldict.h"
 #include <pdh.h>
 #include <pdhmsg.h>

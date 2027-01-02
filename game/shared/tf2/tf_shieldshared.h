@@ -15,7 +15,7 @@
 #include "mathlib/vector.h"
 #include "mathlib/vmatrix.h"
 #include "utlvector.h"
-#include "SheetSimulator.h"
+#include "sheetsimulator.h"
 #include "predictable_entity.h"
 
 

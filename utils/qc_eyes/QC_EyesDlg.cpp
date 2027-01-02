@@ -2,7 +2,7 @@
 //
 // QC_EyesDlg.cpp : implementation file
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "QC_Eyes.h"
 #include "QC_EyesDlg.h"
 #include "tier1/strtools.h"

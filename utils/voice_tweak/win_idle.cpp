@@ -2,7 +2,7 @@
 //
 // Class for sending idle messages to a window
 
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include "win_idle.h"
 

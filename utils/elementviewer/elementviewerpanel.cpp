@@ -18,7 +18,7 @@
 
 #include "dme_controls/inotifyui.h"
 #include "dme_controls/ElementPropertiesTree.h"
-#include "dme_controls/filelistmanager.h"
+#include "dme_controls/FileListManager.h"
 #include "dme_controls/dmecontrols.h"
 
 using namespace vgui;

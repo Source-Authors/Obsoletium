@@ -6,7 +6,7 @@
 
 #include <vector>
 #include <d3dcompiler.h>
-#include <D3DX9Shader.h>
+#include <d3dx9shader.h>
 
 #ifdef DX_PROXY_EXPORTS
 #define SE_DX_PROXY_API extern "C" __declspec( dllexport )

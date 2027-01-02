@@ -13,7 +13,7 @@
 
 #include "tf_vehicleshared.h"
 #include "c_baseplayer.h"
-#include "CommanderOverlay.h"
+#include "commanderoverlay.h"
 #include "hud_minimap.h"
 #include "hud_targetreticle.h"
 #include "c_tfplayerlocaldata.h"

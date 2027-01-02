@@ -2,7 +2,7 @@
 //
 // Vkeylistview.cpp : implementation file
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "vkeyedit.h"
 #include "Vkeylistview.h"
 

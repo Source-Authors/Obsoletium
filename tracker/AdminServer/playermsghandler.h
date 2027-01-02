@@ -13,7 +13,7 @@
 
 #include "Socket.h"
 #include "utlvector.h"
-#include "player.h"
+#include "Player.h"
 #include "rcon.h"
 
 class CPlayerList;

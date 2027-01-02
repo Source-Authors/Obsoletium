@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
-#include "HardwareMatrixState.h"
+#include "hardwarematrixstate.h"
 
 #include "studio.h"
 #include "studiomdl.h"

@@ -13,7 +13,7 @@
 #include "vgui_controls/Menu.h" 
 #include "vgui_controls/MenuItem.h"
 #include "vgui_controls/MenuButton.h"
-#include <Keyvalues.h>
+#include <KeyValues.h>
 #include "vgui_controls/Label.h"
 
 using namespace vgui;

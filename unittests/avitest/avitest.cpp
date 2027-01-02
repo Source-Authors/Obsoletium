@@ -11,13 +11,13 @@
 // Material editor
 //=============================================================================
 #include "winlite.h"
-#include "appframework/vguimatsysapp.h"
+#include "appframework/VguiMatSysApp.h"
 #include "filesystem.h"
 #include "materialsystem/imaterialsystem.h"
 #include "materialsystem/imesh.h"
 #include "vgui/ISurface.h"
 #include "vgui/IVGui.h"
-#include "vgui_controls/controls.h"
+#include "vgui_controls/Controls.h"
 #include "VGuiMatSurface/IMatSystemSurface.h"
 #include "vgui/ILocalize.h"
 #include "vgui/IScheme.h"

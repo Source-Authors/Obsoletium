@@ -13,7 +13,7 @@
 
 #include "tier0/basetypes.h"
 #include <mxtk/mxwindow.h>
-#include <mxtk/mxCheckBox.h>
+#include <mxtk/mxcheckbox.h>
 
 FORWARD_DECLARE_HANDLE(HDC);
 using RECT = struct tagRECT;

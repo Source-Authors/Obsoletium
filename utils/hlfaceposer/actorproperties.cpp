@@ -4,9 +4,9 @@
 //
 // $NoKeywords: $
 //=============================================================================//
-#include "ActorProperties.h"
+#include "actorproperties.h"
 #include "resource.h"
-#include "ChoreoView.h"
+#include "choreoview.h"
 #include "choreoactor.h"
 #include "mdlviewer.h"
 

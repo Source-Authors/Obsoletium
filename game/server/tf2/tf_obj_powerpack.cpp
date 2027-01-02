@@ -17,7 +17,7 @@
 #include "tf_stats.h"
 #include "rope.h"
 #include "tf_shareddefs.h"
-#include "VGuiScreen.h"
+#include "vguiscreen.h"
 #include "hierarchy.h"
 
 #define POWERPACK_MODEL	"models/objects/human_obj_powerpack.mdl"

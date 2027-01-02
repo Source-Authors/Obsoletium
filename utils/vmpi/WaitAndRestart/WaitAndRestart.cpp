@@ -8,7 +8,7 @@
 // WaitAndRestart.cpp : Defines the entry point for the console application.
 //
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "tier1/strtools.h"
 #include "vmpi_defs.h"
 

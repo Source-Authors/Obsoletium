@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 #include "cbase.h"
-#include "EventProperties.h"
+#include "eventproperties.h"
 #include <mxtk/mx.h>
 #include "resource.h"
 #include "mdlviewer.h"

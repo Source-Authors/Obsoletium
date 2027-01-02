@@ -4,7 +4,7 @@
 //
 // $NoKeywords: $
 //=============================================================================//
-#include "mxExpressionSlider.h"
+#include "mxexpressionslider.h"
 #include "expressiontool.h"
 #include "mathlib/mathlib.h"
 #include "hlfaceposer.h"

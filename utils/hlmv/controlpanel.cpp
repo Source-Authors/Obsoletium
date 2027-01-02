@@ -22,26 +22,26 @@
 // email:          mete@swissquake.ch
 // web:            https://chumba.ch/chumbalum-soft/hlmv/index.html
 //
-#include "ControlPanel.h"
+#include "controlpanel.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 #include <mxtk/mx.h>
-#include <mxtk/mxBmp.h>
+#include <mxtk/mxbmp.h>
 
-#include "ViewerSettings.h"
-#include "StudioModel.h"
-#include "IStudioRender.h"
-#include "MatSysWin.h"
+#include "viewersettings.h"
+#include "studiomodel.h"
+#include "istudiorender.h"
+#include "matsyswin.h"
 #include "vphysics/constraints.h"
 #include "physmesh.h"
 #include "sys.h"
 #include "vphysics_interface.h"
 #include "utlvector.h"
 #include "utlsymbol.h"
-#include "UtlBuffer.h"
+#include "utlbuffer.h"
 #include "attachments_window.h"
 #include "studio_render.h"
 #include "SoundEmitterSystem/isoundemittersystembase.h"

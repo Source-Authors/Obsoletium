@@ -12,7 +12,7 @@
 #include "ObjectControlPanel.h"
 #include "tf_shareddefs.h"
 #include "vgui_bitmapbutton.h"
-#include "C_Func_Resource.h"
+#include "c_func_resource.h"
 
 // memdbgon must be the last include file in a .cpp file!!!
 #include "tier0/memdbgon.h"

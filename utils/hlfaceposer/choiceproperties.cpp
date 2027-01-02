@@ -5,7 +5,7 @@
 // $NoKeywords: $
 //=============================================================================//
 
-#include "ChoiceProperties.h"
+#include "choiceproperties.h"
 #include "resource.h"
 #include <mxtk/mx.h>
 #include "mdlviewer.h"

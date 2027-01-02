@@ -27,7 +27,7 @@
 
 #include "vgui/ILocalize.h"
 #include "vgui/IVGui.h"
-#include "vgui_controls/controls.h"
+#include "vgui_controls/Controls.h"
 
 #include "filesystem.h"
 #include "cmdlib.h"

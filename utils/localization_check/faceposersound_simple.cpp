@@ -11,7 +11,7 @@
 #include <cstdio>
 #include <cmath>
 #include "snd_audio_source.h"
-#include "AudioWaveOutput.h"
+#include "audiowaveoutput.h"
 #include "ifaceposersound.h"
 #include "utlvector.h"
 #include "filesystem.h"

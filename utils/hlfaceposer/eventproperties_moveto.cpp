@@ -6,7 +6,7 @@
 //=============================================================================//
 #include "cbase.h"
 #include "eventproperties_moveto.h"
-#include "EventProperties.h"
+#include "eventproperties.h"
 #include <mxtk/mx.h>
 #include "resource.h"
 #include "mdlviewer.h"

@@ -11,7 +11,7 @@
 #pragma once
 #endif
 
-#include "CommanderOverlay.h"
+#include "commanderoverlay.h"
 #include "vgui_controls/Panel.h"
 
 #define TACTICAL_ZOFFSET	100	

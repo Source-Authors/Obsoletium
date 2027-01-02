@@ -36,30 +36,30 @@
 // web:            https://chumba.ch/chumbalum-soft/hlmv/index.html
 //
 #include <mxtk/mx.h>
-#include <mxtk/mxMessageBox.h>
-#include <mxtk/mxTga.h>
-#include <mxtk/mxPcx.h>
-#include <mxtk/mxBmp.h>
-#include <mxtk/mxMatSysWindow.h>
+#include <mxtk/mxmessagebox.h>
+#include <mxtk/mxtga.h>
+#include <mxtk/mxpcx.h>
+#include <mxtk/mxbmp.h>
+#include <mxtk/mxmatsyswindow.h>
 // #include "gl.h"
 // #include <GL/glu.h>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <cstring>
-#include "MatSysWin.h"
-#include "MDLViewer.h"
-#include "StudioModel.h"
-#include "ControlPanel.h"
-#include "ViewerSettings.h"
+#include "matsyswin.h"
+#include "mdlviewer.h"
+#include "studiomodel.h"
+#include "controlpanel.h"
+#include "viewersettings.h"
 #include "materialsystem/imaterialsystem.h"
 #include "materialsystem/imaterialproxyfactory.h"
 #include "filesystem.h"
-#include <keyvalues.h>
+#include <KeyValues.h>
 #include "materialsystem/imesh.h"
-#include "materialsystem/IMaterialSystemHardwareConfig.h"
+#include "materialsystem/imaterialsystemhardwareconfig.h"
 #include "materialsystem/itexture.h"
-#include "materialsystem/MaterialSystem_Config.h"
+#include "materialsystem/materialsystem_config.h"
 #include "tier0/dbg.h"
 #include "istudiorender.h"
 #include "tier0/icommandline.h"

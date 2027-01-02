@@ -2,7 +2,7 @@
 //
 // Valve Visible Information Set launcher.
 
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include <filesystem>
 #include <system_error>

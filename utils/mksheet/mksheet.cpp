@@ -11,7 +11,7 @@
 #include "tier0/dbg.h"
 #include "tier0/platform.h"
 #include "tier0/progressbar.h"
-#include "tier1/utlstringmap.h"
+#include "tier1/UtlStringMap.h"
 #include "tier1/strtools.h"
 #include "tier1/utlmap.h"
 #include "tier2/fileutils.h"

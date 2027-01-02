@@ -1,10 +1,10 @@
 // Copyright Valve Corporation, All rights reserved.
 
-#include "stdafx.h"
+#include "StdAfx.h"
 #include "FileSystemOpenDlg.h"
 
 #include "tier1/utldict.h"
-#include "ifilesystemopendialog.h"
+#include "IFileSystemOpenDialog.h"
 
 #include "resource.h"
 

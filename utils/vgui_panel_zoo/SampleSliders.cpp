@@ -7,7 +7,7 @@
 #include "DemoPage.h"
 
 #include "vgui/IVGui.h"
-#include <Keyvalues.h>
+#include <KeyValues.h>
 #include "vgui_controls/Slider.h"
 #include "vgui_controls/Label.h"
 

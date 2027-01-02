@@ -1,6 +1,6 @@
 // Copyright Valve Corporation, All rights reserved.
 
-#include "stdafx.h"
+#include "StdAfx.h"
 
 #include "voice_tweak.h"
 #include "waveout.h"

@@ -6,7 +6,7 @@
 //=============================================================================//
 
 #include "cbase.h"
-#include "BaseAnimating.h"
+#include "baseanimating.h"
 #include "tf_shieldgrenade.h"
 #include "tf_shieldshared.h"
 #include "tf_shield_flat.h"

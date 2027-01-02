@@ -6,7 +6,7 @@
 //
 //=============================================================================//
 #include "cbase.h"
-#include "../eventlog.h"
+#include "../EventLog.h"
 #include <KeyValues.h>
 
 class CTF2EventLog : public CEventLog

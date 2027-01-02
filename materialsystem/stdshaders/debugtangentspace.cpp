@@ -26,7 +26,7 @@
 #endif
 
 #else
-#include "debugtangentspace.inc"
+#include "DebugTangentSpace.inc"
 #endif
 
 // memdbgon must be the last include file in a .cpp file!!!

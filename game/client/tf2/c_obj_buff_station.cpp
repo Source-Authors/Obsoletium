@@ -7,7 +7,7 @@
 #include "cbase.h"
 #include "c_baseobject.h"
 #include "tf_shareddefs.h"
-#include "C_BaseTFPlayer.h"
+#include "c_basetfplayer.h"
 #include "ObjectControlPanel.h"
 #include "vgui_bitmapbutton.h"
 	    

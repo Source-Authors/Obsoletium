@@ -7,10 +7,10 @@
 #include <cstdio>
 #include "tier0/dbg.h"
 #include "utldict.h"
-#include "tier1/UtlLinkedList.h"
+#include "tier1/utllinkedlist.h"
 #include "tier1/strtools.h"
 #include "filesystem.h"
-#include "FileSystem_Tools.h"
+#include "filesystem_tools.h"
 #include "KeyValues.h"
 #include "cmdlib.h"
 #include "scriplib.h"
