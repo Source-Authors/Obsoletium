@@ -8,7 +8,7 @@ on:
 
 env:
   HL2_SOLUTION_NAME: hl2
-  HL2_LOASTCOAST_SOLUTION_NAME: loastcoast
+  HL2_LOSTCOAST_SOLUTION_NAME: lostcoast
   HL2_EPISODIC_SOLUTION_NAME: episodic
   HL2_DEATHMATCH_SOLUTION_NAME: hl2mp
   PORTAL_SOLUTION_NAME: portal
@@ -39,8 +39,8 @@ jobs:
         configuration-name: ${{matrix.configuration}}
         solution-name: ${{env.HL2_SOLUTION_NAME}}
 
-  build_hl2_loastcoast:
-    name: 'Build Half-Life 2: Loast Coast'
+  build_hl2_lostcoast:
+    name: 'Build Half-Life 2: Lost Coast'
     runs-on: windows-2025-vs2026
     strategy:
       matrix:
@@ -48,7 +48,7 @@ jobs:
         configuration: [Debug, Release]
 
     steps:
-    - name: 'Checkout Half-Life 2: Loast Coast repo & submodules'
+    - name: 'Checkout Half-Life 2: Lost Coast repo & submodules'
       uses: actions/checkout@v6
       with:
         fetch-depth: 0
@@ -59,7 +59,7 @@ jobs:
       with:
         platform-name: ${{matrix.platform}}
         configuration-name: ${{matrix.configuration}}
-        solution-name: ${{env.HL2_LOASTCOAST_SOLUTION_NAME}}
+        solution-name: ${{env.HL2_LOSTCOAST_SOLUTION_NAME}}
 
   build_hl2_episodic:
     name: 'Build Half-Life 2: Episode 1 & 2'

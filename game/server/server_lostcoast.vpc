@@ -19,7 +19,7 @@ $Configuration
 
 	$Resources
 	{
-		$AdditionalIncludeDirectories		"$BASE;.\loastcoast"
+		$AdditionalIncludeDirectories		"$BASE;.\lostcoast"
 	}
 }
 

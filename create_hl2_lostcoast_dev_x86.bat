@@ -1,8 +1,8 @@
 @ECHO OFF
 
-CALL build_game_thirdparty.bat x64
+CALL build_game_thirdparty.bat x86
 IF ERRORLEVEL 1 (
-  ECHO Building thirdparty x64 failed.
+  ECHO Building thirdparty x86 failed.
   EXIT /B 1
 )
 
@@ -18,8 +18,8 @@ IF ERRORLEVEL 1 (
   EXIT /B 1
 )
 
-CALL create_game_projects.bat loastcoast x64
+CALL create_game_projects.bat lostcoast x86
 IF ERRORLEVEL 1 (
-  ECHO Generating Half-Life 2: Loast Coast x64 hl2_loastcoast.sln failed.
+  ECHO Generating Half-Life 2: Lost Coast x86 hl2_lostcoast.sln failed.
   EXIT /B 1
 )
