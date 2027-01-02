@@ -7,12 +7,12 @@
 
 #include "BaseVSShader.h"
 #include "common_hlsl_cpp_consts.h"
-#include "HDRCombineTo16Bit_ps20.inc"
+#include "hdrcombineto16bit_ps20.inc"
 #ifdef STDSHADER_DX11
 #include "hdrcombineto16bit_ps50.inc"
 #include "hdrcombineto16bit_vs50.inc"
 #else
-#include "HDRCombineTo16Bit_ps20b.inc"
+#include "hdrcombineto16bit_ps20b.inc"
 #include "HDRCombineTo16Bit_vs20.inc"
 #endif
 #include "convar.h"

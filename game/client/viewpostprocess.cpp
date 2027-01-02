@@ -1222,7 +1222,7 @@ void CEnginePostMaterialProxy::SetupEnginePostMaterialAA( bool bPerformSoftwareA
 		//  - how much to allow 1-pixel lines to be blurred (from 0 to 1)
 		//  - pick one of the two quality modes (5-tap or 9-tap filter)
 		//  - optionally enable one of several debug modes (via dynamic combos)
-		// NOTE: this order matches pixel shader constants in Engine_Post_ps2x.fxc
+		// NOTE: this order matches pixel shader constants in engine_post_ps2x.fxc
 		s_vBloomAAValues[0]  = flAAStrength;
 		s_vBloomAAValues[1]  = 1.0f - mat_software_aa_blur_one_pixel_lines.GetFloat();
 		s_vBloomAAValues[2]  = mat_software_aa_quality.GetFloat();

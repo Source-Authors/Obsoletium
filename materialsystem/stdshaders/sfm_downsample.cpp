@@ -8,11 +8,11 @@
 #include "BaseVSShader.h"
 #include "common_hlsl_cpp_consts.h"
 
-#include "Downsample_ps20.inc"
+#include "downsample_ps20.inc"
 #ifdef STDSHADER_DX11
 #include "downsample_ps50.inc"
 #else
-#include "Downsample_ps20b.inc"
+#include "downsample_ps20b.inc"
 #endif
 
 BEGIN_VS_SHADER_FLAGS( sfm_downsample_shader, "Help for Downsample", SHADER_NOT_EDITABLE )

@@ -12,11 +12,11 @@
 #else
 #include "screenspaceeffect_vs20.inc"
 #endif
-#include "Bloom_ps20.inc"
+#include "bloom_ps20.inc"
 #ifdef STDSHADER_DX11
 #include "bloom_ps50.inc"
 #else
-#include "Bloom_ps20b.inc"
+#include "bloom_ps20b.inc"
 #endif
 
 BEGIN_VS_SHADER_FLAGS( Bloom, "Help for Bloom", SHADER_NOT_EDITABLE )

@@ -8,11 +8,11 @@
 #include "BaseVSShader.h"
 #include "common_hlsl_cpp_consts.h"
 
-#include "HDRSelectRange_ps20.inc"
+#include "hdrselectrange_ps20.inc"
 #ifdef STDSHADER_DX11
 #include "hdrselectrange_ps50.inc"
 #else
-#include "HDRSelectRange_ps20b.inc"
+#include "hdrselectrange_ps20b.inc"
 #endif
 
 
@@ -53,7 +53,7 @@ BEGIN_VS_SHADER_FLAGS( HDRSelectRange, "Help for HDRSelectRange", SHADER_NOT_EDI
 #ifdef STDSHADER_DX11
 			pShaderShadow->SetVertexShader( "hdrselectrange_vs50", 0 );
 #else
-			pShaderShadow->SetVertexShader( "HDRSelectRange_vs20", 0 );
+			pShaderShadow->SetVertexShader( "hdrselectrange_vs20", 0 );
 #endif
 
 			if( g_pHardwareConfig->SupportsPixelShaders_2_b() )
