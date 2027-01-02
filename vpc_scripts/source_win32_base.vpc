@@ -74,5 +74,11 @@ $Configuration
 		// Zc:__cplusplus makes the compiler use the real value for the __cplusplus macro
 		// normally, MSVC sets it to C++97, for VC6 compatibility. This is stupid. and C++97 doesn't even exist!
 		$AdditionalOptions	"$BASE /Zc:__cplusplus"
+
+		// dimhotepus: /std:c++20 also turns on strict conformance (/permissive-),
+		// which the code base is not ready for yet.  /permissive turns it off, but
+		// only after /std:c++20 on the command line: $AdditionalOptions go last.
+		// $ConformanceMode "No" passes /permissive before /std:c++20, which wins.
+		$AdditionalOptions	"$BASE /permissive"
 	}
 }

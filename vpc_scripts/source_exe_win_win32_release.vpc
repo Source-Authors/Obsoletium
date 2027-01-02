@@ -106,7 +106,9 @@ $Configuration "Release"
 		$EnableFloatingPointExceptions
 
 		// Language
-		$LanguageStandard					"ISO C++17 Standard (std:c++17)"
+		// dimhotepus: C++20 for coroutines (async loading).  /permissive in
+		// source_win32_base.vpc keeps MSVC in today's conformance mode.
+		$LanguageStandard					"ISO C++20 Standard (std:c++20)"
 		$DisableLanguageExtensions
 		$DefaultCharUnsigned					"No"
 		$TreatWCHAR_TAsBuiltInType

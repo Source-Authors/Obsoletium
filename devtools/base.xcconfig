@@ -10,10 +10,10 @@ DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
 DEAD_CODE_STRIPPING = YES
 PRESERVE_DEAD_CODE_INITS_AND_TERMS = YES
 
-// dimhotepus: Pinned language standards, the same on every platform (C++17,
-// as on Windows).  Were gnu99 and c++11.
+// dimhotepus: Pinned language standards, the same on every platform (C++20
+// for coroutines).  Were gnu99 and c++11.
 GCC_C_LANGUAGE_STANDARD = gnu17
-CLANG_CXX_LANGUAGE_STANDARD = c++17
+CLANG_CXX_LANGUAGE_STANDARD = c++20
 GCC_ENABLE_OBJC_EXCEPTIONS = YES
 GCC_SYMBOLS_PRIVATE_EXTERN = YES
 GCC_INLINES_ARE_PRIVATE_EXTERN = YES

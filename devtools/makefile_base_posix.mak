@@ -31,8 +31,9 @@
 # LINUX_TOOLS_PATH (a directory with cp, ar, ..., for cross builds) is still
 # read from the environment, as before: the generated makefiles use it too.
 #
-# Toolchain: GCC 14.  Build x86-64 inside the Steam Runtime 4 SDK container and
-# ARM64 inside a Debian 13 one: both have GCC 14 and the same glibc.
+# Toolchain: GCC 14 (C++20 coroutines need GCC 11+).  Build x86-64 inside the
+# Steam Runtime 4 SDK container and ARM64 inside a Debian 13 one: both have
+# GCC 14 and the same glibc.
 
 ifneq "$(LINUX_TOOLS_PATH)" ""
 TOOL_PATH = $(LINUX_TOOLS_PATH)/
@@ -86,8 +87,7 @@ NON_DEFAULT_BUILD :=
 
 # GCC major version of the default toolchain.
 GCC_MAJOR := 14
-# Oldest compilers accepted on the command line (they also build C++20
-# coroutines, the next step).
+# Oldest compilers which build the code base (C++20 coroutines).
 GCC_MAJOR_MIN := 11
 CLANG_MAJOR_MIN := 14
 
@@ -227,9 +227,9 @@ else
 endif
 
 # dimhotepus: The language standards are pinned, compiler defaults change
-# (GCC 15 compiles C as C23).  C++17, as on Windows.
+# (GCC 15 compiles C as C23).  C++20 for coroutines, as on Windows.
 C_STANDARD_FLAGS = -std=gnu17
-BASE_CXXFLAGS = -std=c++17
+BASE_CXXFLAGS = -std=c++20
 
 # dimhotepus: CPU baselines.  linux32 is gone: the Steam Runtime 4 has no 32 bit
 # libraries.
