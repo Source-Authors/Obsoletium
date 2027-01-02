@@ -560,7 +560,8 @@ public:
 	}
 
 	//only returns false if we ran out of buffer space.
-	bool TranslatePointer( const void * const pAddress, tchar *pTranslationOut, intp &iTranslationBufferLength, TranslateStackInfo_StyleFlags_t style )
+	// dimhotepus: The length is by value: the caller subtracts what was written itself.
+	bool TranslatePointer( const void * const pAddress, tchar *pTranslationOut, intp iTranslationBufferLength, TranslateStackInfo_StyleFlags_t style )
 	{
 		//AUTO_LOCK( m_Mutex );
 
@@ -685,7 +686,9 @@ public:
 						return false;
 					}
 
-					memcpy( pWrite, szFileName, iLength + 1 );
+					// dimhotepus: Copy the shortened path, not the start of the full one: it
+					// is longer, so it was cut without a terminator.
+					memcpy( pWrite, pShortened, iLength + 1 );
 					pWrite += iLength;
 					iTranslationBufferLength -= iLength;
 				}

@@ -54,6 +54,10 @@ typedef void * HINSTANCE;
 #if !defined(MAX_PATH) && defined(PATH_MAX)
 #define MAX_PATH PATH_MAX
 #endif
+// dimhotepus: Game code uses _MAX_PATH too (from the Windows CRT <stdlib.h>).
+#if !defined(_MAX_PATH) && defined(PATH_MAX)
+#define _MAX_PATH PATH_MAX
+#endif
 #ifndef __cdecl
 #define __cdecl
 #endif

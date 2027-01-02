@@ -42,7 +42,8 @@ $Configuration
 		
 		$PreprocessorDefinitions		"$BASE;GL_GLEXT_PROTOTYPES;DX_TO_GL_ABSTRACTION"			[$GL]
 		$PreprocessorDefinitions		"$BASE;USE_SDL"										[$SDL]
-		$AdditionalIncludeDirectories		"$BASE;$SRCDIR\thirdparty\SDL"					[$SDL || $DEDICATED]
+		// dimhotepus: SDL3 headers include each other as <SDL3/...>, so include is needed too.
+		$AdditionalIncludeDirectories		"$BASE;$SRCDIR\thirdparty\SDL;$SRCDIR\thirdparty\SDL\include"	[$SDL || $DEDICATED]
 	}
 
 	// dimhotepus: Windows batch commands, but $SDL is set for GL builds:

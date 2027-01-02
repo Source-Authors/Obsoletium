@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstddef>      // offsetof
 #include <cstdint>      // uintptr_t
+#include <cstring>      // memcpy
 #ifndef NDEBUG
 #include <unordered_set>
 #endif
@@ -25,12 +26,7 @@
 
 #if defined( PLATFORM_64BITS )
 
-#if defined (PLATFORM_WINDOWS) && defined( PLATFORM_SSE_INTRINSICS )
-#else  // PLATFORM_WINDOWS
-using int128 = __int128_t;
-#define int128_zero() 0
-#endif// PLATFORM_WINDOWS
-
+// dimhotepus: int128 comes from threadtools.h, the copy here missed a platform.
 #define TSLIST_HEAD_ALIGNMENT 16
 #define TSLIST_NODE_ALIGNMENT 16
 
@@ -252,11 +248,16 @@ static_assert( sizeof( TSLHead_t::Value_t::Sequence ) == 4, "64-bit: 32-bit ABA 
 // snapshot simply fails the CAS, which then returns the current value - and the CAS is
 // inline. Same algorithm and ABA protection; measured ~11% faster per push/pop (x86-64).
 // The storage stays std::atomic<TSLHead_t> (same layout, AccessUnprotected() unchanged).
-// MSVC keeps the std::atomic path.
 #if ( defined( __GNUC__ ) || defined( __clang__ ) ) && \
 	( ( defined( PLATFORM_64BITS ) && defined( __GCC_HAVE_SYNC_COMPARE_AND_SWAP_16 ) ) || \
 	  ( !defined( PLATFORM_64BITS ) && defined( __GCC_HAVE_SYNC_COMPARE_AND_SWAP_8 ) ) )
 #define TSLIST_INLINE_HEAD_CAS 1
+// dimhotepus: 64-bit MSVC too.  Its std::atomic of 16 bytes is never lock-free: a spinlock
+// next to the value, 32 bytes in all.  So the head is the raw TSLHead_t there, swapped with
+// one 16-byte CAS as before std::atomic.  32-bit MSVC is lock-free with std::atomic.
+#elif defined( _MSC_VER ) && !defined( __clang__ ) && defined( PLATFORM_64BITS )
+#define TSLIST_INLINE_HEAD_CAS 1
+#define TSLIST_RAW_HEAD_STORAGE 1
 #endif
 
 // Lock-free only if std::atomic<TSLHead_t> is lock-free on the target platform
@@ -273,6 +274,12 @@ static_assert( sizeof( TSLHead_t::Value_t::Sequence ) == 4, "64-bit: 32-bit ABA 
 class TSLIST_HEAD_ALIGN CTSListBase
     : public CAlignedNewDelete<TSLIST_HEAD_ALIGNMENT> {
  public:
+#ifdef TSLIST_RAW_HEAD_STORAGE
+  using HeadStorage_t = TSLHead_t;
+#else
+  using HeadStorage_t = std::atomic<TSLHead_t>;
+#endif
+
   CTSListBase() : head_{TSLHead_t{{nullptr, 0, 0}}} {
     if ((reinterpret_cast<size_t>(&head_)) % TSLIST_HEAD_ALIGNMENT != 0) {
       Error("CTSListBase: Misaligned list head.\n");
@@ -338,7 +345,7 @@ class TSLIST_HEAD_ALIGN CTSListBase
   }
 
   [[nodiscard]] [[deprecated("Unprotected access is unsafe and should not be used")]]
-  std::atomic<TSLHead_t> *AccessUnprotected() {
+  HeadStorage_t *AccessUnprotected() {
     return &head_;
   }
 
@@ -354,8 +361,8 @@ class TSLIST_HEAD_ALIGN CTSListBase
 
  private:
 #ifdef TSLIST_INLINE_HEAD_CAS
-  static_assert(sizeof(std::atomic<TSLHead_t>) == sizeof(TSLHead_t),
-                "Inline head CAS needs std::atomic<TSLHead_t> to be just the value");
+  static_assert(sizeof(HeadStorage_t) == sizeof(TSLHead_t),
+                "Inline head CAS needs the head storage to be just the value");
 
   TSLHead_t *RawHead() { return reinterpret_cast<TSLHead_t *>(&head_); }
   const TSLHead_t *RawHead() const { return reinterpret_cast<const TSLHead_t *>(&head_); }
@@ -373,6 +380,17 @@ class TSLIST_HEAD_ALIGN CTSListBase
   // Full barrier (acq_rel) like the std::atomic version. On failure, expected receives
   // the current head.
   bool CompareExchangeHead(TSLHead_t &expected, const TSLHead_t &desired) {
+#ifdef TSLIST_RAW_HEAD_STORAGE
+    // Low half is Next, high half is Depth and Sequence.
+    __int64 exchange[2];
+    static_assert(sizeof(exchange) == sizeof(TSLHead_t));
+    memcpy(exchange, &desired, sizeof(exchange));
+
+    // expected is the comparand and receives the current head.
+    return _InterlockedCompareExchange128(
+               reinterpret_cast<volatile __int64 *>(RawHead()), exchange[1],
+               exchange[0], reinterpret_cast<__int64 *>(&expected)) != 0;
+#else
     const auto old = __sync_val_compare_and_swap(&RawHead()->value64x128,
                                                  expected.value64x128,
                                                  desired.value64x128);
@@ -381,6 +399,7 @@ class TSLIST_HEAD_ALIGN CTSListBase
     }
     expected.value64x128 = old;
     return false;
+#endif
   }
 #else
   TSLHead_t LoadHead() const {
@@ -394,11 +413,11 @@ class TSLIST_HEAD_ALIGN CTSListBase
   }
 #endif
 
-  std::atomic<TSLHead_t> head_;
+  HeadStorage_t head_;
 };
 
 static_assert( alignof( CTSListBase ) >= TSLIST_HEAD_ALIGNMENT, "List object must keep its head CAS-aligned" );
-static_assert( sizeof( std::atomic<TSLHead_t> ) >= sizeof( TSLHead_t ), "std::atomic must store the whole head" );
+static_assert( sizeof( CTSListBase::HeadStorage_t ) >= sizeof( TSLHead_t ), "The storage must hold the whole head" );
 
 // Lock free simple stack.
 template <typename T>

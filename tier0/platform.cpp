@@ -63,6 +63,11 @@ namespace {
 
 void InitTime()
 {
+	// dimhotepus: Once.  Static constructors of tier0 run before its DllMain and may
+	// read the time: a second init moved the clock start, time went back.
+	if ( s_bTimeInitted.load( std::memory_order_acquire ) )
+		return;
+
 	// Always succeeds since Windows Vista.
 	(void)QueryPerformanceFrequency(&g_PerformanceFrequency);
 
@@ -283,15 +288,6 @@ template <typename TFunction>
 		: nullptr;
 }
 
-[[nodiscard]] static bool IsConsoleMode()
-{
-	// No graphics and sound in launcher.
-	static bool bResult = CommandLine()->HasParm( _T("-textmode") ) ||
-		// Console mode for dedicated server.
-		CommandLine()->HasParm( _T("-console") );
-	return bResult;
-}
-
 }  // namespace
 
 Plat_MessageBoxButton Plat_MessageBox( IN_Z const char* title,
@@ -301,7 +297,7 @@ Plat_MessageBoxButton Plat_MessageBox( IN_Z const char* title,
 									   Plat_MessageBoxIcon icon )
 {
 	// dimhotepus: Running in console mode should not issue GUI dialogs.
-	if ( IsConsoleMode() )
+	if ( Plat_IsConsoleMode() )
 	{
 		// dimhotepus: %s with nullptr is UB, the args are optional here.
 		Warning( "%s:%s - %s\n", title ? title : "", mainInstruction ? mainInstruction : "",

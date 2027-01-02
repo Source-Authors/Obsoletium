@@ -140,17 +140,19 @@ BitwiseClear(OUT_WRITES_ALL_BYTES(sizeof(src)) T (&src)[size]) noexcept {
 }
 
 /**
- * @brief Type-safe memory clear.  Note src size should be >= size.
+ * @brief Type-safe memory clear.  Note src size in bytes should be >= size.
  * @tparam T Type.
  * @param src Source.
- * @param size Source size to clear.
+ * @param size Size in bytes (not in T's) to clear.
  * @return void.
  */
 template <typename T>
 std::enable_if_t<std::is_trivially_copyable_v<T> &&
                  std::is_trivially_constructible_v<T>>
 BitwiseClear(OUT_WRITES_ALL_BYTES(size) T* src, size_t size) noexcept {
-  assert(sizeof(*src) >= size);
+  // dimhotepus: Was sizeof(*src) >= size: fired for every buffer larger than one
+  // T (BITMAPINFO with its palette).  The real buffer size is not known here.
+  assert(src);
   std::memset(src, 0, size);
 }
 

@@ -245,8 +245,8 @@ void Plat_ApplyHardwareDataBreakpointsToNewThread( ThreadId_t dwThreadID )
 	// dimhotepus: On Windows we have 4-byte thread ids.
 	static_assert( sizeof( ThreadId_t ) == sizeof( DWORD ) );
 
-	AUTO_LOCK(s_BreakpointStateMutex);
-
+	// dimhotepus: Do not lock s_BreakpointStateMutex here: X86_64ApplyBreakpointsToThread
+	// locks it, and below it runs on a worker thread we wait for: deadlock.
 	if ( dwThreadID != GetCurrentThreadId() )
 	{
 		X86_64ApplyBreakpointsToThread( dwThreadID );

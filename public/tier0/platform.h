@@ -425,6 +425,12 @@ PLATFORM_INTERFACE void Plat_SetCommandLine( const char *cmdLine );
 #endif
 PLATFORM_INTERFACE MUST_CHECK_RETURN const char *Plat_GetCommandLineA();
 
+// dimhotepus: In console mode message boxes and asserts go to the console, not
+// to GUI dialogs.  The dedicated server sets it: for the client -console means
+// the developer console, its dialogs must stay.  -textmode turns it on for all.
+PLATFORM_INTERFACE void Plat_SetConsoleMode( bool bConsoleMode );
+PLATFORM_INTERFACE MUST_CHECK_RETURN bool Plat_IsConsoleMode();
+
 //-----------------------------------------------------------------------------
 // Security related functions
 //-----------------------------------------------------------------------------

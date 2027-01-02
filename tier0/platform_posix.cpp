@@ -35,6 +35,10 @@
 #include <sys/sysctl.h>
 #endif
 
+#ifdef PLATFORM_FREEBSD
+#include <sys/sysctl.h>  // KERN_PROC_ARGS for Plat_GetCommandLine.
+#endif
+
 #ifndef NO_HOOK_MALLOC
 // dimhotepus: Memory logging includes moved here from the middle of the file,
 // so they are seen before memdbgon.h (which may #define malloc / free).
@@ -60,15 +64,14 @@
 #include "tier0/dbg.h"
 // dimhotepus: Cross-platform minidump for Plat_ExitProcessWithError, as on Windows.
 #include "tier0/scoped_breakpad_handler.h"
-
-#ifndef NO_HOOK_MALLOC
-// dimhotepus: Explicit include for CThreadFastMutex / AUTO_LOCK used by the
-// memory logging code (previously relied on transitively).
+// dimhotepus: Explicit include for CThreadFastMutex / AUTO_LOCK.  Not only for
+// the memory logging code: the command line and the watchdog use them too, and
+// the makefiles define NO_HOOK_MALLOC.
 #include "tier0/threadtools.h"
+
 // dimhotepus: tier1/utlintrusivelist.h dropped.  tier0 must not depend on
 // tier1, and it pulled tier1/utlmemory.h -> mathlib -> DirectXMath into the
 // lowest layer.  Two tiny local lists below do the same job.
-#endif
 
 #include "tier0/memdbgon.h"
 
@@ -287,15 +290,6 @@ void TrimIncompleteUtf8( char *text ) noexcept
 	}
 }
 
-[[nodiscard]] static bool IsConsoleMode()
-{
-	// No graphics and sound in launcher.
-	static bool bResult = CommandLine()->HasParm( _T("-textmode") ) ||
-		// Console mode for dedicated server.
-		CommandLine()->HasParm( _T("-console") );
-	return bResult;
-}
-
 }  // namespace
 
 Plat_MessageBoxButton Plat_MessageBox( IN_Z const char      *title,
@@ -305,7 +299,7 @@ Plat_MessageBoxButton Plat_MessageBox( IN_Z const char      *title,
                                        Plat_MessageBoxIcon   icon )
 {
 	// dimhotepus: Running in console mode should not issue GUI dialogs.
-	if ( IsConsoleMode() )
+	if ( Plat_IsConsoleMode() )
 	{
 		// dimhotepus: %s with nullptr is UB, the args are optional here.
 		Warning( "%s:%s - %s\n", title ? title : "", mainInstruction ? mainInstruction : "",
@@ -783,6 +777,8 @@ void LoadCommandLine()
 		AppendArgument( commandLine, argv[i] );
 	}
 #elif defined( LINUX )
+	std::string raw;
+
 	// dimhotepus: Read the whole file.  The old code only converted when
 	// everything fit in 2047 bytes; for longer command lines it returned just
 	// argv[0].
@@ -791,7 +787,6 @@ void LoadCommandLine()
 	{
 		RunCodeAtScopeExit( close( fd ) );
 
-		std::string raw;
 		char chunk[4096];
 		for ( ;; )
 		{
@@ -809,25 +804,45 @@ void LoadCommandLine()
 				break;
 			}
 		}
+	}
+#elif defined( PLATFORM_FREEBSD )
+	std::string raw;
 
-		// Arguments are NUL-terminated, one after another.
-		for ( std::size_t begin = 0; begin < raw.size(); )
+	// dimhotepus: /proc is not mounted on FreeBSD by default, ask the kernel.  Same
+	// format as /proc/self/cmdline.
+	int mib[]{ CTL_KERN, KERN_PROC, KERN_PROC_ARGS, static_cast<int>( getpid() ) };
+	std::size_t size{ 0 };
+	if ( sysctl( mib, std::size( mib ), nullptr, &size, nullptr, 0 ) == 0 && size > 0 )
+	{
+		raw.resize( size );
+		if ( sysctl( mib, std::size( mib ), raw.data(), &size, nullptr, 0 ) != 0 )
 		{
-			const std::size_t end{ raw.find( '\0', begin ) };
-			const std::string argument{ raw.substr( begin,
-				end == std::string::npos ? std::string::npos : end - begin ) };
-			AppendArgument( commandLine, argument.c_str() );
-			if ( end == std::string::npos )
-			{
-				break;
-			}
-			begin = end + 1;
+			size = 0;
 		}
+		raw.resize( size );
 	}
 #endif
 
-	Assert( !commandLine.empty() );
+#if defined( LINUX ) || defined( PLATFORM_FREEBSD )
+	// Arguments are NUL-terminated, one after another.
+	for ( std::size_t begin = 0; begin < raw.size(); )
+	{
+		const std::size_t end{ raw.find( '\0', begin ) };
+		const std::string argument{ raw.substr( begin,
+			end == std::string::npos ? std::string::npos : end - begin ) };
+		AppendArgument( commandLine, argument.c_str() );
+		if ( end == std::string::npos )
+		{
+			break;
+		}
+		begin = end + 1;
+	}
+#endif
+
 	StoreCommandLine( commandLine.c_str() );
+	// dimhotepus: After the store: the assert dialog looks for switches in the
+	// command line, before it that loaded the command line again, without end.
+	Assert( !commandLine.empty() );
 }
 
 }  // namespace

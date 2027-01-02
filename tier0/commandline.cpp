@@ -3,6 +3,10 @@
 #include "stdafx.h"
 #include "tier0/icommandline.h"
 #include "tier0/dbg.h"
+#include "command_line_switch.h"
+
+#include <atomic>
+#include <cstring>
 
 #ifdef POSIX
 #include <climits>
@@ -18,7 +22,13 @@
 class CCommandLine final : public ICommandLine
 {
 public:
-	CCommandLine();
+	// dimhotepus: constexpr for constinit below.
+	constexpr CCommandLine() noexcept :
+		m_pszCmdLine{ nullptr },
+		m_nParmCount{ 0 },
+		m_ppParms{}
+	{
+	}
 	virtual ~CCommandLine();
 
 	void                      CreateCmdLine( const char *commandline ) override;
@@ -66,21 +76,22 @@ private:
 //-----------------------------------------------------------------------------
 // Instance singleton and expose interface to rest of code
 //-----------------------------------------------------------------------------
-static CCommandLine g_CmdLine;
+// dimhotepus: constinit: ready before any dynamic initializer runs, asserts and
+// message boxes from static constructors use it.
+constinit static CCommandLine g_CmdLine;
 ICommandLine       *CommandLine_Tier0()
 {
 	return &g_CmdLine;
 }
 
-CCommandLine::CCommandLine() :
-	m_pszCmdLine{ nullptr },
-	m_nParmCount{ 0 }
-{
-	BitwiseClear( m_ppParms );
-}
+// dimhotepus: Asserts in static destructors still ask for switches.  Not a member:
+// the compiler drops stores to members of an object being destroyed.
+static bool g_bCmdLineDestroyed{ false };
 
 CCommandLine::~CCommandLine()
 {
+	g_bCmdLineDestroyed = true;
+
 	CleanUpParms();
 	delete[] m_pszCmdLine;
 }
@@ -723,4 +734,52 @@ const char *CCommandLine::ParmValueByIndex( int nIndex, const char *pDefaultVal 
 	const char *arg = m_ppParms[nIndex + 1];
 	// dimhotepus: Use parm value detection which support negative numbers now.
 	return IsParmValue( arg ) ? arg : pDefaultVal;
+}
+
+bool HasCommandLineSwitch( const char *name )
+{
+	if ( !g_bCmdLineDestroyed && g_CmdLine.GetCmdLine() )
+	{
+		return g_CmdLine.HasParm( name );
+	}
+
+	// dimhotepus: No CreateCmdLine yet (static constructors, early start), or never
+	// (small tools): look at the command line of the process.
+	const char *commandLine{ Plat_GetCommandLineA() };
+	if ( !commandLine )
+	{
+		return false;
+	}
+
+	constexpr char kSeparators[]{ " \t\"" };
+	const size_t nameLength{ strlen( name ) };
+
+	// Whole arguments only: -console is not -consolelog.
+	for ( const char *it{ commandLine }; *it; )
+	{
+		it += strspn( it, kSeparators );
+
+		const size_t length{ strcspn( it, kSeparators ) };
+		if ( length == nameLength && !_strnicmp( it, name, length ) )
+		{
+			return true;
+		}
+		it += length;
+	}
+
+	return false;
+}
+
+static std::atomic_bool g_bConsoleMode{ false };
+
+void Plat_SetConsoleMode( bool bConsoleMode )
+{
+	g_bConsoleMode.store( bConsoleMode, std::memory_order_relaxed );
+}
+
+MUST_CHECK_RETURN bool Plat_IsConsoleMode()
+{
+	return g_bConsoleMode.load( std::memory_order_relaxed ) ||
+		// No graphics and sound in launcher.
+		HasCommandLineSwitch( "-textmode" );
 }

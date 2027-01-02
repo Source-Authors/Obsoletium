@@ -24,7 +24,7 @@
 #include "tier0/valve_on.h"
 
 #include "resource.h"
-#include "tier0/icommandline.h"
+#include "command_line_switch.h"
 #include "tier0/threadtools.h"
 
 #if defined( USE_SDL )
@@ -115,25 +115,16 @@ BOOL WINAPI DllMain( HINSTANCE m, DWORD fdwReason, LPVOID lpvReserved )
 
 [[nodiscard]] static bool IsDebugBreakEnabled()
 {
-	static bool bResult = CommandLine()->HasParm( _T("-debugbreak") ) ||
-		CommandLine()->HasParm( _T("-raiseonassert") ) ||
+	// dimhotepus: Not cached in a static: an assert before CreateCmdLine cached
+	// "no" for the whole run.
+	return HasCommandLineSwitch( "-debugbreak" ) ||
+		HasCommandLineSwitch( "-raiseonassert" ) ||
 		getenv( "RAISE_ON_ASSERT" );
-	return bResult;
 }
 
 [[nodiscard]] static bool AreAssertsDisabled()
 {
-	static bool bResult = CommandLine()->HasParm( _T("-noassert") );
-	return bResult;
-}
-
-[[nodiscard]] static bool IsConsoleMode()
-{
-	// No graphics and sound in launcher.
-	static bool bResult = CommandLine()->HasParm( _T("-textmode") ) ||
-		// Console mode for dedicated server.
-		CommandLine()->HasParm( _T("-console") );
-	return bResult;
+	return HasCommandLineSwitch( "-noassert" );
 }
 
 [[nodiscard]] static bool AreAssertsEnabledInFileLine( CAssertDisable *&pAssertDisables, const tchar *pFilename, int iLine )
@@ -487,8 +478,7 @@ DBG_INTERFACE SDL_Window* GetAssertDialogParent()
 
 DBG_INTERFACE bool ShouldUseNewAssertDialog()
 {
-	static bool bMPIWorker = CommandLine()->HasParm( _T("-mpi_worker") );
-	if ( bMPIWorker )
+	if ( HasCommandLineSwitch( "-mpi_worker" ) )
 	{
 		return false;
 	}
@@ -632,7 +622,7 @@ DBG_INTERFACE bool DoNewAssertDialog( const tchar *pFilename, int line, const tc
 	};
 
 	// dimhotepus: No GUI in console mode, assert to console.
-	if ( IsConsoleMode() )
+	if ( Plat_IsConsoleMode() )
 	{
 		return consoleAssertFallback();
 	}

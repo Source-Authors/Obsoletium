@@ -513,6 +513,9 @@ bool DedicatedSteamApp::Create()
  */
 int BootMain( int argc, char **argv, bool is_console_mode, ISystem *system )
 {
+	// dimhotepus: No GUI dialogs from tier0 in console mode: nobody can close them.
+	Plat_SetConsoleMode( is_console_mode );
+
 	// Dump compiler / libs / app versions.
 	DumpAppInformation( argc, argv );
 

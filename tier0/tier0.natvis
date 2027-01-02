@@ -405,11 +405,11 @@
   <Type Name="CTSListBase">
     <AlternativeType Name="CTSSimpleList&lt;*&gt;" />
     <AlternativeType Name="CTSList&lt;*&gt;" />
-    <Intrinsic Name="size" Expression="head_.value().value.Depth" />
-    <DisplayString Condition="head_.value().value.Next == nullptr">empty</DisplayString>
-    <DisplayString Condition="head_.value().value.Next != nullptr">{{ size={head_.value().value.Depth} }}</DisplayString>
+    <Intrinsic Name="size" Expression="((TSLHead_t*)&amp;head_)-&gt;value.Depth" />
+    <DisplayString Condition="((TSLHead_t*)&amp;head_)-&gt;value.Next == nullptr">empty</DisplayString>
+    <DisplayString Condition="((TSLHead_t*)&amp;head_)-&gt;value.Next != nullptr">{{ size={((TSLHead_t*)&amp;head_)-&gt;value.Depth} }}</DisplayString>
     <Expand>
-      <Item Name="[next]">head_.value().value.Next</Item>
+      <Item Name="[next]">((TSLHead_t*)&amp;head_)-&gt;value.Next</Item>
     </Expand>
   </Type>
 
@@ -421,11 +421,11 @@
   </Type>
 
   <Type Name="CTSPool&lt;*&gt;">
-    <Intrinsic Name="size" Expression="head_.value().value.Depth" />
-    <DisplayString Condition="head_.value().value.Next == nullptr">empty</DisplayString>
-    <DisplayString Condition="head_.value().value.Next != nullptr">{{ size={head_.value().value.Depth} }}</DisplayString>
+    <Intrinsic Name="size" Expression="((TSLHead_t*)&amp;head_)-&gt;value.Depth" />
+    <DisplayString Condition="((TSLHead_t*)&amp;head_)-&gt;value.Next == nullptr">empty</DisplayString>
+    <DisplayString Condition="((TSLHead_t*)&amp;head_)-&gt;value.Next != nullptr">{{ size={((TSLHead_t*)&amp;head_)-&gt;value.Depth} }}</DisplayString>
     <Expand>
-      <Item Name="[next]">head_.value().value.Next</Item>
+      <Item Name="[next]">((TSLHead_t*)&amp;head_)-&gt;value.Next</Item>
     </Expand>
   </Type>
 
@@ -444,11 +444,11 @@
   </Type>
 
   <Type Name="CTSListWithFreeList&lt;*&gt;">
-    <Intrinsic Name="size" Expression="head_.value().value.Depth" />
-    <DisplayString Condition="head_.value().value.Next == nullptr">empty</DisplayString>
-    <DisplayString Condition="head_.value().value.Next != nullptr">{{ size={head_.value().value.Depth} }}</DisplayString>
+    <Intrinsic Name="size" Expression="((TSLHead_t*)&amp;head_)-&gt;value.Depth" />
+    <DisplayString Condition="((TSLHead_t*)&amp;head_)-&gt;value.Next == nullptr">empty</DisplayString>
+    <DisplayString Condition="((TSLHead_t*)&amp;head_)-&gt;value.Next != nullptr">{{ size={((TSLHead_t*)&amp;head_)-&gt;value.Depth} }}</DisplayString>
     <Expand>
-      <Item Name="[next]">head_.value().value.Next</Item>
+      <Item Name="[next]">((TSLHead_t*)&amp;head_)-&gt;value.Next</Item>
       <Item Name="[free]">m_FreeList</Item>
     </Expand>
   </Type>

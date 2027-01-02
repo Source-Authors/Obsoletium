@@ -52,7 +52,9 @@ $Configuration
 		$OutputFile						"$(OBJ_DIR)/$_IMPLIB_PREFIX$OUTBINNAME$_DLL_EXT"
 	}
 
-	$PostBuildEvent [!$ANALYZE && $SDL]
+	// dimhotepus: Windows batch commands, but $SDL is set for GL builds (Linux,
+	// macOS) too: the lines broke the generated makefile, "missing separator".
+	$PostBuildEvent [!$ANALYZE && $SDL && $WINDOWS]
 	{
 		$CommandLine		"IF NOT EXIST $QUOTE$OUTBINDIR$QUOTE MKDIR $QUOTE$OUTBINDIR$QUOTE" "\n" \
 							"COPY $SDL3OUTDIR\SDL3.dll $OUTBINDIR\SDL3.dll" "\n"					\
@@ -60,6 +62,12 @@ $Configuration
 							"IF EXIST $SDL3OUTDIR\SDL3.pdb COPY $SDL3OUTDIR\SDL3.pdb $OUTBINDIR\SDL3.pdb" "\n"					\
 							"IF ERRORLEVEL 1 GOTO BuildEventFailed" "\n" \
 							"$BASE"
+	}
+
+	// dimhotepus: libtier0 needs libSDL3.so.0 next to it, as SDL3.dll on Windows.
+	$PostBuildEvent [$LINUXALL]
+	{
+		$CommandLine		"mkdir -p $OUTBINDIR && cp -Lf $SDL3OUTDIR/libSDL3.so.0 $OUTBINDIR/libSDL3.so.0"
 	}
 }
 
@@ -193,6 +201,7 @@ $Project "tier0"
 	$Folder	"Header Files"
 	{
 		$File	"$SRCDIR\common\windows\dpi_wnd_behavior.h"
+		$File	"command_line_switch.h"
 		$File	"stdafx.h"
 		$File	"resource.h"
 		$File	"mem_helpers.h"
@@ -221,7 +230,10 @@ $Project "tier0"
 
 	$Folder	"Link Libraries"
 	{
-		$Libexternal	"$SDL3OUTDIR/SDL3" [!$SDL]
+		$Libexternal	"$SDL3OUTDIR/SDL3" [!$SDL && !$LINUXALL]
+		// dimhotepus: Plat_MessageBox uses SDL3 on Linux (dedicated too), link
+		// failed without it.
+		$ImpLibexternal	"$SDL3OUTDIR/SDL3" [$LINUXALL]
 		$Lib	"$LIBCOMMON/breakpad"
 	}
 }

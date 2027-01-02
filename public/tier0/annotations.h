@@ -202,6 +202,29 @@
 #ifndef _Analysis_assume_
 #define _Analysis_assume_(expr) ANALYSIS_ASSUME(expr)
 #endif
+// dimhotepus: memoverride.cpp replaces CRT functions (_malloc_dbg & co.) on
+// POSIX too, and repeats the annotations of the CRT headers.
+#ifndef _Check_return_
+#define _Check_return_ MUST_CHECK_RETURN
+#endif
+#ifndef _Ret_maybenull_
+#define _Ret_maybenull_ RET_MAY_BE_NULL
+#endif
+#ifndef _In_opt_z_
+#define _In_opt_z_ IN_OPT_Z
+#endif
+#ifndef _Post_writable_byte_size_
+#define _Post_writable_byte_size_(size)
+#endif
+#ifndef _Pre_maybenull_
+#define _Pre_maybenull_
+#endif
+#ifndef _Pre_notnull_
+#define _Pre_notnull_
+#endif
+#ifndef _Post_invalid_
+#define _Post_invalid_
+#endif
 
 #endif  // defined(_MSC_VER)
 

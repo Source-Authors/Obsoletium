@@ -6,6 +6,10 @@
 // $NoKeywords: $
 //=============================================================================//
 
+// dimhotepus: For PLATFORM_HAS_ASAN: it was checked before any header defined it,
+// so the overrides stayed on in ASAN builds.
+#include "tier0/compiler.h"
+
 // dimhotepus: ASAN doesn't support default alloc functions replacement.
 #if !defined(PLATFORM_HAS_ASAN) && !defined(STEAM) && !defined(NO_MALLOC_OVERRIDE)
 
@@ -45,6 +49,7 @@
 
 #include <cstring>
 #include <cstdio>
+#include <memory>
 
 #include "memdbgoff.h"
 
@@ -76,8 +81,10 @@ const char *MakeModuleFileName(_Out_z_cap_(MAX_PATH) char (&moduleName)[MAX_PATH
 				char *pSlash = strrchr( moduleName, '\\' );
 				if ( pSlash )
 				{
-					memmove( moduleName, pSlash + 1, moduleName + std::size(moduleName) - pSlash - 1 );
+					// dimhotepus: Cut the extension before the move: after it the name is
+					// somewhere else, so ".dll" stayed.
 					*pDot = '\0';
+					memmove( moduleName, pSlash + 1, moduleName + std::size(moduleName) - pSlash - 1 );
 				}
 			}
 
@@ -106,11 +113,12 @@ const char *GetModuleFileName()
 		return nullptr;
 #endif
 
-	// dimhotepus: Simplify getting
+	// dimhotepus: Ask once, also when there is no owner (release heap): without it
+	// every unattributed allocation asked again.  The static initializer also keeps
+	// other threads from seeing a half written name.
 	static char owner[MAX_PATH];
-	if (owner[0]) return owner;
-
-	return MakeModuleFileName(owner);
+	static const char *const pszOwner{ MakeModuleFileName(owner) };
+	return pszOwner;
 }
 
 
@@ -516,87 +524,36 @@ void* __cdecl operator new[]( std::size_t nSize, std::align_val_t align, std::no
 	return MemAlloc_AllocAligned( nSize, static_cast<size_t>(align) );
 }
 
-void __cdecl operator delete( void* pMem, std::align_val_t align ) noexcept
+// dimhotepus: Always MemAlloc_FreeAligned, also for 16 bytes.  The aligned new
+// above returns a pointer shifted inside the block (MemAlloc_AllocAligned) for
+// every alignment, a plain Free of it corrupts the heap.
+void __cdecl operator delete( void* pMem, std::align_val_t ) noexcept
 {
-#ifdef _WIN32
-	// dimhotepus: Windows allocator has 16 bytes alignment by default, so use default free.
-	if ( static_cast<size_t>(align) == 16 )
-	{
-		g_pMemAlloc->Free( pMem );
-		return;
-	}
-#endif
-
 	MemAlloc_FreeAligned( pMem );
 }
 
-void __cdecl operator delete( void* pMem, std::align_val_t align, std::nothrow_t const& ) noexcept //-V835
+void __cdecl operator delete( void* pMem, std::align_val_t, std::nothrow_t const& ) noexcept //-V835
 {
-#ifdef _WIN32
-	// dimhotepus: Windows allocator has 16 bytes alignment by default, so use default free.
-	if ( static_cast<size_t>(align) == 16 )
-	{
-		g_pMemAlloc->Free( pMem );
-		return;
-	}
-#endif
-
 	MemAlloc_FreeAligned( pMem );
 }
 
-void __cdecl operator delete( void *ptr, [[maybe_unused]] size_t size, std::align_val_t align) noexcept
+void __cdecl operator delete( void *ptr, [[maybe_unused]] size_t size, std::align_val_t ) noexcept
 {
-#ifdef _WIN32
-	// dimhotepus: Windows allocator has 16 bytes alignment by default, so use default free.
-	if ( static_cast<size_t>(align) == 16 )
-	{
-		g_pMemAlloc->Free( ptr );
-		return;
-	}
-#endif
-
 	MemAlloc_FreeAligned(ptr);
 }
 
-void __cdecl operator delete[]( void* ptr, std::align_val_t align ) noexcept
+void __cdecl operator delete[]( void* ptr, std::align_val_t ) noexcept
 {
-#ifdef _WIN32
-	// dimhotepus: Windows allocator has 16 bytes alignment by default, so use default free.
-	if ( static_cast<size_t>(align) == 16 )
-	{
-		g_pMemAlloc->Free( ptr );
-		return;
-	}
-#endif
-
 	MemAlloc_FreeAligned(ptr);
 }
 
-void __cdecl operator delete[]( void* ptr, std::align_val_t align, std::nothrow_t const& ) noexcept //-V835
+void __cdecl operator delete[]( void* ptr, std::align_val_t, std::nothrow_t const& ) noexcept //-V835
 {
-#ifdef _WIN32
-	// dimhotepus: Windows allocator has 16 bytes alignment by default, so use default free.
-	if ( static_cast<size_t>(align) == 16 )
-	{
-		g_pMemAlloc->Free( ptr );
-		return;
-	}
-#endif
-
 	MemAlloc_FreeAligned(ptr);
 }
 
-void __cdecl operator delete[]( void *ptr, [[maybe_unused]] size_t size, std::align_val_t align) noexcept
+void __cdecl operator delete[]( void *ptr, [[maybe_unused]] size_t size, std::align_val_t ) noexcept
 {
-#ifdef _WIN32
-	// dimhotepus: Windows allocator has 16 bytes alignment by default, so use default free.
-	if ( static_cast<size_t>(align) == 16 )
-	{
-		g_pMemAlloc->Free( ptr );
-		return;
-	}
-#endif
-
 	MemAlloc_FreeAligned(ptr);
 }
 
@@ -694,6 +651,8 @@ class CAttibCRT {
 #define AttribIfCrt() CAttibCRT _attrib(nBlockUse)
 #elif defined(POSIX)
 #define AttribIfCrt()
+// dimhotepus: Comes from the Windows CRT headers only.
+#define _CRTALLOCATOR
 #endif // _WIN32
 
 
@@ -866,7 +825,8 @@ _Check_return_ size_t __cdecl _aligned_msize
   _In_ size_t
 ) 
 {
-	return g_pMemAlloc->GetSize(block);
+	// dimhotepus: The block starts before the aligned pointer, GetSize of it reads garbage.
+	return MemAlloc_GetSizeAligned(block);
 }
 
 _Success_(return != 0) _Check_return_ _Ret_maybenull_ _Post_writable_byte_size_(size)
@@ -1056,24 +1016,36 @@ void __cdecl VPureCall()
 	WriteMiniDumpOrBreak( 0, "PureClass" );
 }
 
+// dimhotepus: We are inside extern "C", such functions can't return C++ classes.
+extern "C++"
+{
+
 // dimhotepus: wchar_t -> mbcs.
-char *Wide2Multibyte( const wchar_t* wide )
+static std::unique_ptr<char[]> Wide2Multibyte( const wchar_t* wide )
 {
 	if ( wide != nullptr )
 	{
 		const size_t expected_count{ wcstombs( nullptr, wide, 0 ) };
-		char *mb{ new char[expected_count] };
-		[[maybe_unused]] const size_t actual_count{ wcstombs( mb, wide, expected_count ) };
-
-		Assert(expected_count == actual_count);
-		if (expected_count == actual_count)
+		// dimhotepus: -1 when a character has no multibyte form: new char[-1] threw.
+		if ( expected_count != static_cast<size_t>( -1 ) )
 		{
-			return mb;
+			// dimhotepus: The count excludes the terminator, %s read past the buffer.
+			const size_t buffer_size{ expected_count + 1 };
+			auto mb = std::make_unique<char[]>( buffer_size );
+			const size_t actual_count{ wcstombs( mb.get(), wide, buffer_size ) };
+
+			Assert(expected_count == actual_count);
+			if (expected_count == actual_count)
+			{
+				return mb;
+			}
 		}
 	}
 
-	return new char[4]{"NA"}; //-V112
+	return std::unique_ptr<char[]>{ new char[3]{"NA"} };
 }
+
+} // end extern "C++"
 
 void VInvalidParameterHandler( const wchar_t* expression,
    const wchar_t* function, 
@@ -1081,23 +1053,20 @@ void VInvalidParameterHandler( const wchar_t* expression,
    unsigned int line, 
    [[maybe_unused]] uintptr_t pReserved)
 {
-	char *mb_expression{ Wide2Multibyte( expression ) };
-	RunCodeAtScopeExit(delete[] mb_expression);
+	const auto mb_expression = Wide2Multibyte( expression );
 
-	char *mb_function{ Wide2Multibyte( function ) };
-	RunCodeAtScopeExit(delete[] mb_function);
+	const auto mb_function = Wide2Multibyte( function );
 
-	char *mb_file{ Wide2Multibyte( file ) };
-	RunCodeAtScopeExit(delete[] mb_file);
+	const auto mb_file = Wide2Multibyte( file );
 
 	char buffer[1024];
 	snprintf( buffer,
 		std::size(buffer),
 		"%s(%u)_%s_%s_InvalidParameterHandler",
-		mb_file,
+		mb_file.get(),
 		line,
-		mb_function,
-		mb_expression );
+		mb_function.get(),
+		mb_expression.get() );
 
 	// dimhotepus: Better prefix for invalid parameter handler.
 	WriteMiniDumpOrBreak( 1, buffer );

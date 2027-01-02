@@ -2413,6 +2413,12 @@ unsigned __stdcall CThread::ThreadProc(LPVOID pv)
 		{
 			Warning( "Thread exception occured: %s", e.what() );
 		}
+		// dimhotepus: Stop() ends this thread with throw exitCode, it must not leave
+		// ThreadProc: std::terminate.  Not catch ( ... ): glibc aborts the process when
+		// the unwind of pthread_cancel (Terminate) is swallowed.
+		catch ( int )
+		{
+		}
 	}
 	else
 	{

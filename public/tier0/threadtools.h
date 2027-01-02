@@ -357,6 +357,16 @@ PLATFORM_INTERFACE bool ThreadInterlockedAssignPointerIf( void * volatile *, voi
 #if defined(_WIN32) && defined(PLATFORM_SSE_INTRINSICS)
 using int128 = __m128i;
 inline int128 int128_zero()	{ return _mm_setzero_si128(); }
+#elif defined(_MSC_VER) && !defined(__clang__)
+// dimhotepus: MSVC on ARM64: no __m128i, no __int128_t.  Only the unit of a 16-byte CAS,
+// no arithmetic.
+struct alignas(16) int128
+{
+	int64 low;
+	int64 high;
+};
+static_assert( sizeof(int128) == 16 );
+inline int128 int128_zero()	{ return int128{ 0, 0 }; }
 #else
 using int128 = __int128_t;
 #define int128_zero() 0
@@ -686,8 +696,19 @@ public:
 
 	CInterlockedIntT& operator+=( T add ) noexcept { m_value += add; return *this; }
 	CInterlockedIntT& operator-=( T subtract ) noexcept { m_value -= subtract; return *this; }
-	CInterlockedIntT& operator*=( T multiplier ) noexcept { m_value *= multiplier; return *this; }
-	CInterlockedIntT& operator/=( T divisor ) noexcept { m_value /= divisor; return *this; }
+	// dimhotepus: std::atomic has no *= and /=, these did not compile when used.
+	CInterlockedIntT& operator*=( T multiplier ) noexcept
+	{
+		T value{ m_value.load( std::memory_order_relaxed ) };
+		while ( !m_value.compare_exchange_weak( value, static_cast<T>( value * multiplier ) ) ) {}
+		return *this;
+	}
+	CInterlockedIntT& operator/=( T divisor ) noexcept
+	{
+		T value{ m_value.load( std::memory_order_relaxed ) };
+		while ( !m_value.compare_exchange_weak( value, static_cast<T>( value / divisor ) ) ) {}
+		return *this;
+	}
 
 	T operator+( T rhs ) const noexcept { return m_value + rhs; }
 	T operator-( T rhs ) const noexcept { return m_value - rhs; }

@@ -21,7 +21,9 @@ $Configuration
 	{
 		// General
 		$AdditionalIncludeDirectories	"$BASE;$SRCDIR/thirdparty/breakpad/src"
-		$PreprocessorDefinitions		"$BASE;HAVE_A_OUT_H;BPLOG_MINIMUM_SEVERITY=SEVERITY_ERROR"	[$LINUX]
+		// dimhotepus: HAVE_GETCONTEXT: use getcontext from glibc.  Breakpad has its
+		// own only as assembly (breakpad_getcontext.S), makefiles do not build .S.
+		$PreprocessorDefinitions		"$BASE;HAVE_A_OUT_H;HAVE_GETCONTEXT;BPLOG_MINIMUM_SEVERITY=SEVERITY_ERROR"	[$LINUX]
 		$PreprocessorDefinitions		"$BASE;HAVE_MACH_O_NLIST_H;BPLOG_MINIMUM_SEVERITY=SEVERITY_ERROR"	[$OSX]
 
 		// Language
@@ -57,7 +59,6 @@ $Project "breakpad"
 		$File	"$SRCDIR/thirdparty/breakpad/src/common/linux/linux_libc_support.cc"
 		$File	"$SRCDIR/thirdparty/breakpad/src/common/linux/memory_mapped_file.cc"
 		$File	"$SRCDIR/thirdparty/breakpad/src/common/linux/safe_readlink.cc"
-		$File	"$SRCDIR/thirdparty/breakpad/src/common/linux/breakpad_getcontext.cc"
 		$File	"$SRCDIR/thirdparty/breakpad/src/common/linux/scoped_tmpfile.cc"
 		$File	"$SRCDIR/thirdparty/breakpad/src/client/linux/crash_generation/crash_generation_client.cc"
 		$File	"$SRCDIR/thirdparty/breakpad/src/client/linux/crash_generation/crash_generation_server.cc"

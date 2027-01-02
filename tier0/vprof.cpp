@@ -528,7 +528,8 @@ static void DumpSorted( CVProfile::StreamOut_t outputStream, const tchar *pszHea
 	size_t i{0};
 	for ( const auto &sum : sortedSums )
     {
-		if ( i >= maxLen ) break;
+		// dimhotepus: Count the rows: i was never incremented, so maxLen did not limit them.
+		if ( i++ >= maxLen ) break;
 
 		double avg = sum.calls ? sum.time / (double)sum.calls : 0.0;
 		double avgLessChildren = sum.calls ? sum.timeLessChildren / (double)sum.calls : 0.0;
