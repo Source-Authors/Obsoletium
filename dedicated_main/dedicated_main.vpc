@@ -70,7 +70,8 @@ $Project "dedicated_main"
 		$File	"$SRCDIR\common\windows\scoped_process_error_mode.h" [$WINDOWS]
 	}
 
-	$Folder	"Resources"
+	// dimhotepus: Windows only, as in launcher_main.
+	$Folder	"Resources" [$WINDOWS]
 	{
 		$File	"resources\app.ico"
 		$File	"$SRCDIR\out\manifests\enable-visual-styles.manifest"

@@ -40,8 +40,8 @@ $Project "vaudio_celt"
 
 	$Folder	"Link Libraries"
 	{
-		$File "source/osx/libcelt.a" [$OSXALL]
-		$File "source/linux/libcelt.a" [$LINUX]
+		// dimhotepus: Built by celt\celt.vpc.  Were prebuilt libraries, not in the tree.
+		$Lib celt [$POSIX]
 	}
 
 	$Folder "Link Libraries"

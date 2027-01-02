@@ -46,7 +46,8 @@ $Configuration
 		$SystemLibraries				"iconv" [$OSXALL]
 	}
 
-	$PostBuildEvent
+	// dimhotepus: Windows batch commands, broke the makefile on Linux.
+	$PostBuildEvent [$WINDOWS]
 	{
 		$CommandLine		"IF NOT EXIST $QUOTE$OUTBINDIR$QUOTE MKDIR $QUOTE$OUTBINDIR$QUOTE" "\n" \
 							"COPY $QUOTE$LUAOUTDIRDEBUG\lua_shared.dll$QUOTE $QUOTE$OUTBINDIR\lua_shared.dll$QUOTE" "\n"					\

@@ -1,0 +1,48 @@
+//-----------------------------------------------------------------------------
+//	CELT.VPC
+//
+//	CELT as a static library for Linux and macOS.  Windows builds it with
+//	thirdparty\celt\win32\VS2022\libcelt\libcelt.vcxproj: same files and same
+//	options (win32\config.h), the voice data must be compatible.
+//-----------------------------------------------------------------------------
+
+$Macro SRCDIR		".."
+$Macro OUTLIBNAME	"celt"
+
+$Include "$SRCDIR\vpc_scripts\source_lib_base.vpc"
+
+$Configuration
+{
+	$Compiler
+	{
+		$AdditionalIncludeDirectories	"$BASE;$SRCDIR/thirdparty/celt/libcelt"
+		$PreprocessorDefinitions		"$BASE;FLOATING_POINT;CUSTOM_MODES;USE_ALLOCA;HAVE_ALLOCA_H;HAVE_STDINT_H;HAVE_LRINT;HAVE_LRINTF"
+		$CompileAs						"Compile as C Code (/TC)"
+		// dimhotepus: Same float math as on Windows, which builds it without /fp:fast.
+		$GCC_ExtraCompilerFlags			"$BASE -fno-fast-math"
+	}
+}
+
+$Project "celt"
+{
+	$Folder	"Source Files"
+	{
+		$File	"$SRCDIR/thirdparty/celt/libcelt/bands.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/celt.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/cwrs.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/entcode.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/entdec.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/entenc.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/header.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/kiss_fft.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/laplace.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/mathops.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/mdct.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/modes.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/pitch.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/plc.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/quant_bands.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/rate.c"
+		$File	"$SRCDIR/thirdparty/celt/libcelt/vq.c"
+	}
+}

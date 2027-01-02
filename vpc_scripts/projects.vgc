@@ -125,6 +125,13 @@ $Project "cryptopp"
 	"thirdparty\cryptopp\cryptopp.vpc" [$POSIX]
 }
 
+// dimhotepus: celt (voice codec).  Windows builds it with
+// thirdparty\celt\win32\VS2022\libcelt\libcelt.vcxproj.
+$Project "celt"
+{
+	"celt\celt.vpc" [$POSIX]
+}
+
 $Project "cubelight"
 {
 	"utils\cubelight\cubelight.vpc" [$WINDOWS]

@@ -40,7 +40,8 @@ $Configuration
 		$IgnoreImportLibrary			"TRUE"
 	}
 
-	$PostBuildEvent [!$ANALYZE]
+	// dimhotepus: Windows batch commands, broke the makefile on Linux.
+	$PostBuildEvent [!$ANALYZE && $WINDOWS]
 	{
 		$CommandLine		"IF NOT EXIST $QUOTE$OUTBINDIR$QUOTE MKDIR $QUOTE$OUTBINDIR$QUOTE" "\n" \
 									"COPY $OPENVRSRCDIR\bin\$OPENVRLIBDIR\openvr_api.dll $OUTBINDIR\openvr_api.dll" "\n"					\

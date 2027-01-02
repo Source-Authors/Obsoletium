@@ -40,7 +40,8 @@ $Configuration
 		$DelayLoadedDLL				"$BASE User32.dll"
 	}
 
-	$PostBuildEvent [!$ANALYZE && $SDL]
+	// dimhotepus: Windows batch commands, broke the makefile on Linux.
+	$PostBuildEvent [!$ANALYZE && $SDL && $WINDOWS]
 	{
 		$CommandLine		"IF NOT EXIST $QUOTE$OUTBINDIR$QUOTE MKDIR $QUOTE$OUTBINDIR$QUOTE" "\n"	\
 					"COPY $SDL3OUTDIR\SDL3.dll $OUTBINDIR\SDL3.dll" "\n"	\

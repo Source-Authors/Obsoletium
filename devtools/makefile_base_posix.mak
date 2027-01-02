@@ -22,7 +22,7 @@
 #   make EXTRA_CFLAGS=...          added to C compiles
 #   make EXTRA_CXXFLAGS=...        added to C++ compiles
 #   make EXTRA_LDFLAGS=...         added to links
-#   make LIBSTDCXX=shared          libstdc++ and libgcc shared (default static)
+#   make LIBSTDCXX=shared          libstdc++ shared (default static)
 #   make SIGN_COMMAND="cmd args"   run as "cmd args <file>" on each final binary
 #   make NO_PROJECT_DEPS=1         do not build the projects this one depends on
 #
@@ -126,16 +126,19 @@ else
 	override EXTRA_LDFLAGS :=
 endif
 
-# How libstdc++ and libgcc are linked: static (default) or shared.
+# How libstdc++ is linked: static (default) or shared.
+# dimhotepus: libgcc is always shared.  With a copy of its unwinder in every
+# module an exception (CThread::Stop) or a thread cancel (CThread::Terminate)
+# which passes from one module to another aborts the process.
 ifeq ($(origin LIBSTDCXX),command line)
 	NON_DEFAULT_BUILD += LIBSTDCXX=$(LIBSTDCXX)
 else
 	override LIBSTDCXX := static
 endif
 ifeq ($(LIBSTDCXX),static)
-	STDLIB_LDFLAGS = -static-libstdc++ -static-libgcc
+	STDLIB_LDFLAGS = -static-libstdc++ -shared-libgcc
 else ifeq ($(LIBSTDCXX),shared)
-	STDLIB_LDFLAGS =
+	STDLIB_LDFLAGS = -shared-libgcc
 else
     $(error LIBSTDCXX is "$(LIBSTDCXX)", must be static or shared)
 endif
